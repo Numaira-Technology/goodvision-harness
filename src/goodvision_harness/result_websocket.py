@@ -11,10 +11,13 @@ from starlette.websockets import WebSocketDisconnect
 
 from .grounding import DETECTION_EVENT_LABELS
 
+CUSTOM_FEATURE = "{feature}"
 RESULT_SOCKET_PATHS = {
     "/results/ws": None,
     "/results/overall/ws": "overall",
     **{f"/results/{feature}/ws": feature for feature in DETECTION_EVENT_LABELS},
+    # Configured custom events; resolved against the vocabulary per request.
+    "/results/{feature}/ws": CUSTOM_FEATURE,
 }
 POLL_SECONDS = 0.1
 HEARTBEAT_SECONDS = 15.0
@@ -275,11 +278,36 @@ async def proxy_results(socket, origin, path, *, camera_id=None):
         await _close(socket)
 
 
+def socket_channel(suffix, runtime):
+    """Return (rejected, channel) for a result socket suffix.
+
+    Built-in suffixes map as listed; /results/<label>/ws is accepted only for
+    labels in this deployment's event vocabulary.
+    """
+
+    if suffix in RESULT_SOCKET_PATHS and RESULT_SOCKET_PATHS[suffix] != CUSTOM_FEATURE:
+        return False, RESULT_SOCKET_PATHS[suffix]
+    parts = suffix.split("/")
+    if len(parts) == 4 and parts[1] == "results" and parts[3] == "ws":
+        if parts[2] in runtime._event_vocabulary().labels():
+            return False, parts[2]
+    return True, None
+
+
 def install_result_socket_routes(application):
     def endpoint(channel):
         async def subscribe(socket: WebSocket):
             await socket.accept()
-            await stream_results(socket, socket.app.state.runtime, channel)
+            runtime = socket.app.state.runtime
+            selected = channel
+            if channel == CUSTOM_FEATURE:
+                rejected, selected = socket_channel(
+                    socket.scope["path"].removeprefix("/v1"), runtime,
+                )
+                if rejected:
+                    await reject_subscription(socket, "unsupported feature")
+                    return
+            await stream_results(socket, runtime, selected)
 
         return subscribe
 
@@ -301,12 +329,12 @@ def install_fleet_result_socket_routes(application, controller):
             return
         suffix = socket.scope["path"][len(PREFIX.format(camera_id=camera_id)) :]
         if index == controller.camera_index:
-            await stream_results(
-                socket,
-                application.state.runtime,
-                RESULT_SOCKET_PATHS[suffix],
-                camera_id=camera_id,
-            )
+            runtime = application.state.runtime
+            rejected, channel = socket_channel(suffix, runtime)
+            if rejected:
+                await reject_subscription(socket, "unsupported feature", camera_id=camera_id)
+                return
+            await stream_results(socket, runtime, channel, camera_id=camera_id)
         else:
             if controller.dynamic is not None:
                 try:

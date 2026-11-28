@@ -6065,6 +6065,33 @@ def create_app(
             name=f"{feature}_result_events",
         )
 
+    # Events declared under events.definitions are selectable too. The literal
+    # routes above win for built-ins; anything else must be in the vocabulary.
+    @application.get("/v1/results/{feature}/latest", name="latest_custom_result")
+    async def custom_feature_latest(
+        request: Request, feature: str, allow_empty: bool = False
+    ) -> Response:
+        runtime = _runtime(request)
+        return _latest_result_response(
+            runtime,
+            feature=_selectable_feature(runtime, feature),
+            allow_empty=allow_empty,
+        )
+
+    @application.get("/v1/results/{feature}/events", name="custom_result_events")
+    async def custom_feature_events(
+        request: Request,
+        feature: str,
+        after: int = Query(default=0, ge=0),
+    ) -> StreamingResponse:
+        runtime = _runtime(request)
+        return _result_events_response(
+            request,
+            runtime,
+            after=after,
+            feature=_selectable_feature(runtime, feature),
+        )
+
     @application.get("/assets/console_i18n.js", include_in_schema=False)
     async def console_i18n_script() -> Response:
         return Response(
@@ -6213,6 +6240,14 @@ def create_app(
 
 def _runtime(request: Request) -> HarnessRuntime:
     return request.app.state.runtime
+
+
+def _selectable_feature(runtime: HarnessRuntime, feature: str) -> str:
+    """Reject result paths for labels outside this deployment's vocabulary."""
+
+    if feature not in runtime._event_vocabulary().labels():
+        raise HTTPException(status_code=404, detail=f"unsupported feature: {feature}")
+    return feature
 
 
 def _feature_result_payload(
