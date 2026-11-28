@@ -19,7 +19,7 @@ from tools import object_cards as tool
 
 ROOT = Path(__file__).resolve().parents[1]
 BEFORE = json.loads(
-    (ROOT / "tests/fixtures/object_presets_before_cards.json").read_text()
+    (ROOT / "tests/fixtures/object_presets_before_cards.json").read_text(encoding="utf-8")
 )
 
 
@@ -145,7 +145,7 @@ def test_only_live_engines_can_be_offered_live():
 def test_cards_sharing_a_recipe_must_share_its_window(tmp_path):
     for cid in ("bag_knife", "bag_alcohol_bottle"):
         shutil.copy(oc.CARD_DIR / f"{cid}.json", tmp_path)
-    other = json.loads((tmp_path / "bag_knife.json").read_text())
+    other = json.loads((tmp_path / "bag_knife.json").read_text(encoding="utf-8"))
     other["recipe"]["window"]["step_seconds"] = 0.5
     (tmp_path / "bag_knife.json").write_text(json.dumps(other))
     with pytest.raises(oc.CardError, match="disagree"):
@@ -169,7 +169,7 @@ def test_verify_passes_on_the_shipped_cards(capsys):
 def test_verify_detects_a_drifted_benchmark_question(tmp_path):
     profiles = tmp_path / "profiles"
     shutil.copytree(tool.PROFILES, profiles)
-    profile = json.loads((profiles / "videojev.json").read_text())
+    profile = json.loads((profiles / "videojev.json").read_text(encoding="utf-8"))
     profile["question_template"][4]["query_parts"][-1] += " "
     (profiles / "videojev.json").write_text(json.dumps(profile))
     assert any("drifted" in p for p in tool.check_card(card(), profiles=profiles))
@@ -179,7 +179,7 @@ def test_verify_detects_a_drifted_benchmark_question(tmp_path):
 def test_verify_detects_a_drifted_clip_text_pair(tmp_path):
     profiles = tmp_path / "profiles"
     shutil.copytree(tool.PROFILES, profiles)
-    profile = json.loads((profiles / "clip.json").read_text())
+    profile = json.loads((profiles / "clip.json").read_text(encoding="utf-8"))
     profile["prompts"]["bag_knife"][1] = "An empty bag."
     (profiles / "clip.json").write_text(json.dumps(profile))
     assert any(
@@ -191,7 +191,7 @@ def test_verify_detects_a_drifted_clip_text_pair(tmp_path):
 
 
 def test_verify_checks_a_threshold_against_its_frozen_artifact(tmp_path):
-    model = json.loads((tool.PROFILES / "clip.json").read_text())["model"]
+    model = json.loads((tool.PROFILES / "clip.json").read_text(encoding="utf-8"))["model"]
     artifact = tmp_path / "thresholds.json"
     artifact.write_text(
         json.dumps(

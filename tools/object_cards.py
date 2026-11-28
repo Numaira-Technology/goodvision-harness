@@ -34,7 +34,7 @@ def _profile(alias: str, profiles: Path) -> dict:
     path = profiles / f"{alias}.json"
     if not path.is_file():
         raise ValueError(f"benchmark profile {alias} not found")
-    profile = json.loads(path.read_text())
+    profile = json.loads(path.read_text(encoding="utf-8"))
     if profile.get("alias") != alias:
         raise ValueError(f"benchmark profile {alias} has a different alias")
     return profile
@@ -122,7 +122,7 @@ def _check_thresholds(card: dict, path: Path, profiles: Path) -> list[str]:
         return [f"card has no frozen threshold yet; {path} sha256 is {digest}"]
     if digest != decision["thresholds_sha256"]:
         return ["thresholds.json sha256 differs from the card"]
-    artifact = json.loads(Path(path).read_text())
+    artifact = json.loads(Path(path).read_text(encoding="utf-8"))
     profile = _profile(source["profile"], profiles)
     problems = []
     if artifact.get("validation_only") is not True:
