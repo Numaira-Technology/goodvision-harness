@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import HTTPException, WebSocket
@@ -221,6 +222,14 @@ async def proxy_results(socket, origin, path, *, camera_id=None):
     from websockets.asyncio.client import connect
     from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
+    # ASGI path parameters are decoded. Keep a dynamic label from becoming a
+    # URL query/fragment when the server-selected path is assembled upstream.
+    # Vocabulary membership remains the target camera runtime's responsibility.
+    feature = socket.path_params.get("feature")
+    if feature is not None and re.fullmatch(r"[a-z][a-z0-9_]{0,47}", feature) is None:
+        await reject_subscription(socket, "unsupported feature", camera_id=camera_id)
+        return
+
     parts = urlsplit(origin)
     url = urlunsplit(
         (
@@ -332,7 +341,9 @@ def install_fleet_result_socket_routes(application, controller):
             runtime = application.state.runtime
             rejected, channel = socket_channel(suffix, runtime)
             if rejected:
-                await reject_subscription(socket, "unsupported feature", camera_id=camera_id)
+                await reject_subscription(
+                    socket, "unsupported feature", camera_id=camera_id,
+                )
                 return
             await stream_results(socket, runtime, channel, camera_id=camera_id)
         else:

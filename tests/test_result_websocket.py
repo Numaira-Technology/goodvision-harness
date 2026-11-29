@@ -1,7 +1,9 @@
 """Result subscriptions replay safely and remain independent of analysis control."""
 
 import asyncio
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
+from urllib.parse import quote
 
 import pytest
 from fastapi import HTTPException
@@ -376,3 +378,75 @@ def test_snapshot_epoch_bounds_and_payload_are_isolated():
     reset = bus.snapshot_after(0)
     assert reset.epoch != snapshot.epoch
     assert (reset.oldest_cursor, reset.cursor, reset.records) == (4, 3, ())
+
+
+@pytest.fixture(params=["fleet", "gateway", "fleet_gateway"])
+def custom_socket_proxy(request, monkeypatch):
+    if request.param == "fleet":
+        return (
+            make_app(monkeypatch),
+            "/v1/fleet/cameras/camera02/results/",
+            "ws://harness-02:8080/v1/results/",
+            "camera02",
+        )
+    from goodvision_harness.analysis_gateway import create_app as gateway_app
+
+    monkeypatch.setenv("HARNESS_VIDEO_PULL_LOCATION", "gpu")
+    prefix = (
+        "/v1/results/" if request.param == "gateway"
+        else "/v1/fleet/cameras/camera02/results/"
+    )
+    return gateway_app("http://gpu:8080"), prefix, "ws://gpu:8080" + prefix, None
+
+
+@pytest.mark.parametrize("label", ["unknown?label", "unknown#label"])
+def test_malformed_custom_socket_label_is_not_forwarded(
+    monkeypatch, custom_socket_proxy, label,
+):
+    import websockets.asyncio.client
+
+    def unexpected_connect(*_args, **_kwargs):
+        pytest.fail("a malformed feature must not reach the upstream connection")
+
+    monkeypatch.setattr(websockets.asyncio.client, "connect", unexpected_connect)
+    app, prefix, _, camera_id = custom_socket_proxy
+    with TestClient(app) as client:
+        with client.websocket_connect(prefix + quote(label, safe="") + "/ws") as ws:
+            expected = {"type": "error", "message": "unsupported feature"}
+            if camera_id is not None:
+                expected["camera_id"] = camera_id
+            assert ws.receive_json() == expected
+            with pytest.raises(WebSocketDisconnect) as error:
+                ws.receive_json()
+            assert error.value.code == 1008
+
+
+def test_well_formed_custom_socket_label_reaches_target_validation(
+    monkeypatch, custom_socket_proxy,
+):
+    import websockets.asyncio.client
+
+    seen = []
+
+    class Remote:
+        close_code = 1008
+
+        async def __aiter__(self):
+            # The target deployment, not the coordinator, decides membership.
+            yield '{"type":"error","message":"unsupported feature"}'
+
+    @asynccontextmanager
+    async def connect(url, **_kwargs):
+        seen.append(url)
+        yield Remote()
+
+    monkeypatch.setattr(websockets.asyncio.client, "connect", connect)
+    app, prefix, upstream, camera_id = custom_socket_proxy
+    suffix = "opens_door/ws?after=2"
+    with TestClient(app) as client:
+        with client.websocket_connect(prefix + suffix) as ws:
+            expected = {"type": "error", "message": "unsupported feature"}
+            if camera_id is not None:
+                expected["camera_id"] = camera_id
+            assert ws.receive_json() == expected
+    assert seen == [upstream + suffix]
