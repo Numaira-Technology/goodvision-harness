@@ -45,6 +45,9 @@ OUTPUT_PATHS = (
         for feature in DETECTION_EVENT_LABELS
         for kind in ("latest", "events")
     ),
+    # Configured custom events; the native route checks the vocabulary.
+    "/results/{feature}/latest",
+    "/results/{feature}/events",
     "/rich-labels/latest",
     "/faces/fast",
     "/vlm/status",

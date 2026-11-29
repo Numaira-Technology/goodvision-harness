@@ -257,6 +257,50 @@ def test_shipped_config_lists_hanging_and_leaves_it_off(monkeypatch):
     assert workflow_item["default_enabled"] is False
 
 
+def test_a_declared_custom_event_has_its_own_result_routes(monkeypatch):
+    """The workbench task card polls /results/<label>/latest for every
+    selected event, so a declared custom event needs the same routes as a
+    built-in one. Labels outside the vocabulary stay 404."""
+
+    monkeypatch.setenv("HARNESS_AUTOSTART", "false")
+    runtime = service.HarnessRuntime(load_config(ROOT / "config.yaml"))
+    with TestClient(service.create_app(lambda: runtime)) as client:
+        empty = client.get("/v1/results/hanging/latest?allow_empty=true")
+        assert empty.status_code == 204
+        runtime.results.publish(
+            {
+                "message_id": "hanging-1",
+                "frame": {"source_frame_index": 1, "timestamp_seconds": 1.0},
+                "judgments": [
+                    {
+                        "event_label": "hanging",
+                        "detected": True,
+                        "confidence": 0.95,
+                        "description": "rope around the neck",
+                        "object_ids": [],
+                    }
+                ],
+                "objects": [],
+            }
+        )
+        latest = client.get("/v1/results/hanging/latest")
+        assert latest.status_code == 200
+        assert latest.headers["X-Result-Feature"] == "hanging"
+        assert latest.json()["judgments"][0]["detected"] is True
+        assert client.get("/v1/results/fight/latest").status_code == 404
+        unknown = client.get("/v1/results/opens_door/latest")
+        assert unknown.status_code == 404
+        assert "unsupported feature" in unknown.json()["detail"]
+        assert client.get("/v1/results/opens_door/events").status_code == 404
+        with client.websocket_connect("/v1/results/hanging/ws") as socket:
+            assert socket.receive_json()["type"] == "hello"
+            assert socket.receive_json()["data"]["message_id"] == "hanging-1"
+        with client.websocket_connect("/v1/results/opens_door/ws") as socket:
+            assert socket.receive_json() == {
+                "type": "error", "message": "unsupported feature",
+            }
+
+
 def _confirm_and_end(scene, label, *, start_sequence=0):
     """Drive one event through the whole state machine, one source frame each."""
 
