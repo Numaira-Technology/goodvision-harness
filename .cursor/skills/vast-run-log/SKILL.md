@@ -136,8 +136,8 @@ The interval is 2 seconds.
 
 Missing numbers are `unknown`, not 0. Idle PCIe gen 1, a low SM clock such as
 210 MHz, and 0% utilization are power-saving, not throttling. The sampler uses
-only `nvidia-smi`, `/proc`, and `sh` on the image. No pip on the GPU. The log
-is not uploaded to R2. Offer search, prompts, scoring, thresholds, frames,
+only `nvidia-smi`, `/proc`, and `sh` on the image. No pip on the GPU. The
+finished run is copied to R2 (see "Shared copy in R2"). Offer search, prompts, scoring, thresholds, frames,
 retry, and client concurrency stay unchanged. A recorder failure is printed
 and does not change the rental or the eval exit code.
 
@@ -157,10 +157,34 @@ who, status, machine, GPU, price, location, score) and `samples` (a path, or
 `unknown`). `entry.json` `hardware.samples` has the path, the one-time driver
 / CUDA / CPU record, and the per-phase min, median, and p95.
 
+## Shared copy in R2
+
+When the run finishes, `tools/run_log_r2.py` copies the run folder to
+`run-logs/<alias>/<run-id>/` in the R2 bucket, then writes `row.json` (the
+manifest row plus alias, launcher, engine, commit, rent and release times).
+It reads `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` and
+`R2_SECRET_ACCESS_KEY` from the environment or the checkout's `.env`, without
+loading `.env` into the process. `GOODVISION_RUN_LOG_BUCKET` picks another
+bucket. `GOODVISION_RUN_LOG_R2=0` turns the copy off; the test suite sets it.
+
+The copy is best-effort, like the rest of the recorder. No credentials, a key
+without write access, or a network error prints one `run log: R2 upload ...`
+line and the local log stays. The rental and the eval exit code do not change.
+
+See every team run, newest last, with hours and cost from rent to release:
+
+```sh
+python -m tools.run_log_r2 list --since 2026-11-01
+python -m tools.run_log_r2 list --alias videojev_sweep --json
+```
+
+Attempts that never rented are hidden unless `--all` is given.
+
 ## Verify
 
 After the run, stderr contains a `run log:` line with the `entry.json` path.
-That file exists. On a rental, `vast-offer.json` has the machine and no
+That file exists. The next `run log:` line says `uploaded to r2://...`, or why
+the copy was skipped. On a rental, `vast-offer.json` has the machine and no
 secrets. `outputs/run-logs/<alias>/logs/manifest.json` has a new row whose
 `who.display` is `GOODVISION_OPERATOR` or `git user.name`. A run that exits
 before create has `status` `not_rented`. When sampling ran,
@@ -189,5 +213,6 @@ launcher's check, not an `attach()` argument.
 - `GOODVISION_OPERATOR` is unset unless it should override `git user.name`.
 - `GOODVISION_RUN_LOG_ROOT` is unset unless logs should leave `outputs/run-logs`.
 - `tools/start_qwen8b_r2.py` was not edited.
-- No copied probe, no opt-out flag, no R2 upload, no offer or scoring change.
+- No copied probe, no opt-out flag for recording, no offer or scoring change.
+- R2 copy goes through `tools/run_log_r2.py` only; tests keep `GOODVISION_RUN_LOG_R2=0`.
 - `tests/test_vast_run_log.py::test_every_vast_rental_calls_the_recorder` passes.

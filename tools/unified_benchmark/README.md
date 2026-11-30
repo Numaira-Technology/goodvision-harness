@@ -453,7 +453,9 @@ eval's own exit code. Offer search, filters, sort, prompts, and scoring are
 unchanged. Concurrent index writes require the manifest lock. If a writer cannot
 acquire it, the index update is skipped with a warning while the per-run entry is
 retained. A lock left by a crashed process needs removal after confirming that
-no writer is active. This log is not uploaded to R2 yet.
+no writer is active. When R2 credentials are present, the finished run is also
+copied to `run-logs/<alias>/<run-id>/` in R2; `python -m tools.run_log_r2 list`
+shows every team run (see `.cursor/skills/vast-run-log/SKILL.md`).
 
 Example shape (not a measured run):
 

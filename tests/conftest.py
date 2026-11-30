@@ -20,3 +20,14 @@ def pytest_make_parametrize_id(config, val, argname):
         digest = hashlib.sha256(data).hexdigest()[:12]
         return f"{argname}-{kind}{len(val)}-{digest}"
     return None
+
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _no_run_log_upload(monkeypatch):
+    # tools.vast_run_log copies finished runs to the shared R2 bucket. Tests
+    # finish many fake runs; never let them reach a real bucket, even on a
+    # machine whose .env holds R2 credentials.
+    monkeypatch.setenv("GOODVISION_RUN_LOG_R2", "0")

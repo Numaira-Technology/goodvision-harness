@@ -1314,6 +1314,7 @@ class RunLog:
             self._write_entry()
             self._mirror_report()
             _stderr_line("run log: {}".format(_display(self.run_dir / "entry.json")))
+            _stderr_line("run log: " + self._share())
             if self.logging_errors:
                 _stderr_line(
                     f"run log: {len(self.logging_errors)} warning(s); "
@@ -1411,6 +1412,22 @@ class RunLog:
 
     def _write_entry(self) -> None:
         _atomic_write(self.run_dir / "entry.json", self._entry())
+
+    def _share(self) -> str:
+        """Copy the finished run to R2 for the team listing. Never raises."""
+        try:
+            from tools.run_log_r2 import upload_run
+        except ImportError:
+            from run_log_r2 import upload_run
+        row = {
+            **self._row(),
+            "launcher": self.launcher,
+            "engine": self.engine,
+            "git_commit": self.git_commit,
+            "rent_start_utc": self._timings["rent_start_utc"],
+            "release_utc": self._timings["release_utc"],
+        }
+        return upload_run(self.run_dir, self.model, self.run_id, row)
 
     def _update_manifest(self) -> None:
         _upsert_manifest(self.root / "manifest.json", self._row(), self)
