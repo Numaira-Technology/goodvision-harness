@@ -538,6 +538,7 @@ class Scorer:
             self._finish(work, error=self._gpu_error(exc, raw=raw, timings=timings))
 
     def _score_batch(self, works):
+        recovered_ooms = []
         try:
             for outcome in self.runtime.predict_prepared_batch([
                 {"prepared": work.prepared, "question_template": work.question_template,
@@ -554,7 +555,7 @@ class Scorer:
                 index, result = outcome
                 work = works[index]
                 if isinstance(result, Exception):
-                    self._finish(work, error=self._gpu_error(result, timings=self._timings(work)))
+                    self._finish(work, error=self._gpu_error(result, recovered_ooms=recovered_ooms))
                 else:
                     self._complete_prediction(work, *result)
                 if self._stopping:
@@ -562,7 +563,7 @@ class Scorer:
         except Exception as exc:
             for work in works:
                 if not work.finished:
-                    self._finish(work, error=self._gpu_error(exc, timings=self._timings(work)))
+                    self._finish(work, error=self._gpu_error(exc, recovered_ooms=recovered_ooms))
         finally:
             if self._stopping:
                 for work in works:
@@ -584,7 +585,7 @@ class Scorer:
             "request_id": work.body["request_id"], "raw": raw, "timings": timings,
         })
 
-    def _gpu_error(self, exc, *, raw=None, timings=None):
+    def _gpu_error(self, exc, *, raw=None, timings=None, recovered_ooms=None):
         if getattr(exc, "raw", None) is not None:
             raw = exc.raw
         timings = {**(timings or {}), **(getattr(exc, "timings", None) or {})}
@@ -598,6 +599,11 @@ class Scorer:
             self._stop_shared(error)
         elif "out of memory" in str(exc).lower() or type(exc).__name__ == "OutOfMemoryError":
             error.code = "cuda_out_of_memory"
+            if recovered_ooms is not None:
+                # A failed shared forward yields the same exception for each window.
+                if any(previous is exc for previous in recovered_ooms):
+                    return error
+                recovered_ooms.append(exc)
             try:
                 self.runtime.torch.cuda.empty_cache()
                 self.runtime.torch.cuda.synchronize()
@@ -729,6 +735,10 @@ class Scorer:
 
 def handler(scorer):
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        timeout = scorer.request_timeout
+        disable_nagle_algorithm = True
+
         def log_message(self, *args):
             pass
 
@@ -741,6 +751,8 @@ def handler(scorer):
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
+                if status >= 400 or self.command != "POST":
+                    self.send_header("Connection", "close")
                 self.end_headers()
                 self.wfile.write(data)
             except (BrokenPipeError, ConnectionResetError, TimeoutError):
@@ -748,6 +760,7 @@ def handler(scorer):
 
         def do_HEAD(self):
             self.send_response(200 if scorer.healthy else 503)
+            self.send_header("Connection", "close")
             self.end_headers()
 
         def do_GET(self):
@@ -761,10 +774,12 @@ def handler(scorer):
             request_id = None
             started = time.monotonic()
             try:
-                size = int(self.headers.get("Content-Length", "0"))
+                lengths = self.headers.get_all("Content-Length", [])
+                if self.headers.get("Transfer-Encoding") is not None or len(lengths) != 1:
+                    raise ValueError("expected a single content length")
+                size = int(lengths[0])
                 if not 0 < size <= MAX_BODY_BYTES:
                     raise ValueError("body size")
-                self.connection.settimeout(scorer.request_timeout)
                 payload = self.rfile.read(size)
                 if len(payload) != size:
                     raise ValueError("incomplete body")

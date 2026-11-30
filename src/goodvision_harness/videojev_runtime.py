@@ -124,21 +124,24 @@ class VideoJevRuntime(NativeVideoJevModel):
             return h, w, (n + 1) // 2 * (h // factor) * (w // factor)
 
         low, high = max(1024, math.ceil(vp.size["shortest_edge"] / n)), max_pixels
-        if high < low or geometry(low)[2] > budget:
+        if high < low:
             raise ValueError("complete window cannot fit the context at native resolution")
-        while low < high:
-            middle = (low + high + 1) // 2
-            if geometry(middle)[2] <= budget:
-                low = middle
-            else:
-                high = middle - 1
+        if geometry(high)[2] > budget:
+            if geometry(low)[2] > budget:
+                raise ValueError("complete window cannot fit the context at native resolution")
+            while low < high:
+                middle = (low + high + 1) // 2
+                if geometry(middle)[2] <= budget:
+                    low = middle
+                else:
+                    high = middle - 1
         native = vp(
             videos=[np.stack(frames)],
             video_metadata=[VideoMetadata(
                 total_num_frames=n, fps=fps, frames_indices=list(range(n)),
             )],
             do_sample_frames=False,
-            size={"shortest_edge": vp.size["shortest_edge"], "longest_edge": n * low},
+            size={"shortest_edge": vp.size["shortest_edge"], "longest_edge": n * high},
             return_tensors="pt",
         )
         pixels = native["pixel_values_videos"]
@@ -161,7 +164,7 @@ class VideoJevRuntime(NativeVideoJevModel):
             "processed_height": grid[1] * vp.patch_size,
             "processed_width": grid[2] * vp.patch_size,
             "context": context, "max_pixels": max_pixels,
-            "processor_max_pixels": low,
+            "processor_max_pixels": high,
         })
         prepared = self._keep_ppe_sources(prepared, payloads, question_template)
         prepared.timings["preprocess_seconds"] = time.perf_counter() - start
