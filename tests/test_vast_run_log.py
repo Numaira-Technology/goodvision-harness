@@ -1646,3 +1646,48 @@ def test_native_resume_waiting_for_new_output_never_claims_score(native_log_env)
     (output / "test/report.json").write_text('{"accuracy": 1}')
     run_log.finish_native(session, 0)
     assert session.score == "unknown"
+
+
+EVIDENCE = REPO / "docs" / "validation" / "evidence"
+EVIDENCE_RENTALS = sorted(
+    path
+    for path in EVIDENCE.rglob("*.py")
+    if "from vastai import VastAI" in path.read_text(encoding="utf-8")
+)
+
+
+def test_evidence_rentals_are_found():
+    names = {path.name for path in EVIDENCE_RENTALS}
+    assert {
+        "start_objeval.py",
+        "start_sweep.py",
+        "start_sweep_retest.py",
+        "start_sweep_live05.py",
+    } <= names
+
+
+@pytest.mark.parametrize(
+    "path", EVIDENCE_RENTALS, ids=lambda p: p.relative_to(EVIDENCE).as_posix()
+)
+def test_evidence_rental_records_itself(path, tmp_path, monkeypatch):
+    # attach() only records a registered file name; an unregistered call is a
+    # silent no-op, which is how start_objeval.py went unrecorded.
+    text = path.read_text(encoding="utf-8")
+    assert "vast_run_log import attach" in text
+    assert "\n    attach()\n" in text
+    assert ".create_instance(" not in text
+    assert path.name in LAUNCHERS
+    assert LAUNCHERS[path.name][2] == "videojev"
+    assert LAUNCHERS[path.name][3] is True
+
+    monkeypatch.setenv("GOODVISION_RUN_LOG_ROOT", str(tmp_path / "logs"))
+    monkeypatch.setattr(run_log, "_SESSION", None)
+    for name in ("create_from_offers", "run", "release_instance"):
+        monkeypatch.setattr(start_sam, name, getattr(start_sam, name))
+    namespace = {"__file__": str(path)}
+    attach(namespace)
+    session = run_log._SESSION
+    assert session is not None
+    assert session.model == LAUNCHERS[path.name][1]
+    assert session.sample is True
+    assert getattr(start_sam.create_from_offers, "_gv_wrapped", False)
