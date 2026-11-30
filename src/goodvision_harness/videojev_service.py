@@ -47,7 +47,8 @@ class _Work:
     question_template: QuestionTemplate
     future: Future = field(default_factory=Future)
     state: str = "pending"
-    prepared: object = None
+    # Prepared windows hold tensors; printing them element by element is slow.
+    prepared: object = field(default=None, repr=False)
     preprocess_start: float | None = None
     preprocess_end: float | None = None
     gpu_start: float | None = None
@@ -359,6 +360,16 @@ class Scorer:
         if self._pending.get(work.body["session"]) is work:
             del self._pending[work.body["session"]]
 
+    def _drop_from_pipeline(self, work):
+        # Usually _take_ready has already removed this work. deque.remove would
+        # then build its ValueError message from repr(work), formatting every
+        # prepared tensor on the GPU thread (~46 ms per batch with bound
+        # questions). Match by identity instead.
+        for index, item in enumerate(self._pipeline):
+            if item is work:
+                del self._pipeline[index]
+                return
+
     def _claim_pending(self):
         for session, work in self._pending.items():
             if session not in self._active_sessions:
@@ -656,10 +667,7 @@ class Scorer:
                 self._stop_shared(error, write_log=False)
         with self._condition:
             self._remove_pending(work)
-            try:
-                self._pipeline.remove(work)
-            except ValueError:
-                pass
+            self._drop_from_pipeline(work)
             self._gpu_work = tuple(item for item in self._gpu_work if item is not work)
             if self._active_sessions.get(work.body["session"]) is work:
                 del self._active_sessions[work.body["session"]]

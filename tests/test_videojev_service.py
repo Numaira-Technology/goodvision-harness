@@ -308,3 +308,45 @@ def test_scorer_batches_ready_windows_within_configured_cap(
     assert len(saved) == 5
     assert {row["request_id"] for row in saved} == set(map(str, range(5)))
     assert {row["status"] for row in saved} == {"completed"}
+
+
+def test_finish_never_formats_prepared_tensors(tmp_path):
+    """Finishing work already taken off the pipeline must not repr it.
+
+    deque.remove(missing) builds its ValueError message from repr(work); with
+    bound questions that formatted ~44 small tensors per batch on the GPU
+    thread and cost ~46 ms per batch.
+    """
+    import threading
+    from collections import OrderedDict, deque
+
+    class Prepared:
+        def __repr__(self):
+            raise AssertionError("prepared windows must not be formatted")
+
+    def work(name):
+        item = service._Work(
+            {"request_id": name, "session": name, "fps": 2, "frame_times": [0.0, 0.5],
+             "images": []},
+            0.0, SimpleNamespace(rows=()),
+        )
+        item.prepared = Prepared()
+        return item
+
+    scorer = object.__new__(service.Scorer)
+    scorer._condition = threading.Condition()
+    scorer._log_lock = threading.Lock()
+    scorer._log_failed = False
+    scorer.result_log = tmp_path / "results.jsonl"
+    scorer._pending, scorer._recent = OrderedDict(), OrderedDict()
+    scorer._active_sessions, scorer._jobs, scorer._gpu_work = {}, {}, ()
+    taken, queued = work("taken"), work("queued")
+    scorer._pipeline = deque([queued])
+    assert "Prepared" not in repr(taken)
+
+    scorer._finish(taken, value={"raw": [], "timings": {}})
+    assert list(scorer._pipeline) == [queued]
+    assert taken.future.result(timeout=1)["raw"] == []
+
+    scorer._finish(queued, error=service.WindowError("service_stopped"))
+    assert not scorer._pipeline
