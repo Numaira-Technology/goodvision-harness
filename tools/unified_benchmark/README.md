@@ -453,7 +453,18 @@ eval's own exit code. Offer search, filters, sort, prompts, and scoring are
 unchanged. Concurrent index writes require the manifest lock. If a writer cannot
 acquire it, the index update is skipped with a warning while the per-run entry is
 retained. A lock left by a crashed process needs removal after confirming that
-no writer is active. This log is not uploaded to R2 yet.
+no writer is active. Raw run logs stay local. Optional team summary sharing is
+**off by default**: explicit `GOODVISION_RUN_LOG_R2=1`, an approved private
+`GOODVISION_RUN_LOG_BUCKET`, and environment R2 credentials are required. Existing
+credentials/`R2_BUCKET` or launcher authorization alone do not enable sharing;
+this module never reads `.env`. It uploads only an allowlisted, at-most-8-KiB
+`row.json`, never run files, paths, machine IDs, precise location or inferred
+Git/OS identity. An optional `GOODVISION_RUN_LOG_OPERATOR` is a separately chosen
+sharing label. The upload has a 10-second subprocess deadline with no retry.
+`python -m tools.run_log_r2 list` shows only successfully shared summaries, with
+estimated costs (not invoices), a 60-second deadline and explicit listing caps.
+Legacy rows are sanitized on read; existing raw remote objects are not removed.
+See `.cursor/skills/vast-run-log/SKILL.md` for setup, fields and retention caveats.
 
 Example shape (not a measured run):
 

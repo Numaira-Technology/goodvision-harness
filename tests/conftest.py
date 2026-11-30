@@ -2,6 +2,8 @@
 
 import hashlib
 
+import pytest
+
 # pytest uses string and bytes parameters verbatim as part of the test ID.
 # Oversized-payload tests (1-2 MB bodies) therefore produced multi-megabyte
 # test names, and `pytest -vv` on Windows CI prints each name straight to the
@@ -20,3 +22,10 @@ def pytest_make_parametrize_id(config, val, argname):
         digest = hashlib.sha256(data).hexdigest()[:12]
         return f"{argname}-{kind}{len(val)}-{digest}"
     return None
+
+
+@pytest.fixture(autouse=True)
+def _no_run_log_upload(monkeypatch):
+    # Tests finish fake runs. Keep optional summary sharing off even if the
+    # surrounding environment explicitly enables it for real launchers.
+    monkeypatch.setenv("GOODVISION_RUN_LOG_R2", "0")

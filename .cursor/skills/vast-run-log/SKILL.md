@@ -136,8 +136,8 @@ The interval is 2 seconds.
 
 Missing numbers are `unknown`, not 0. Idle PCIe gen 1, a low SM clock such as
 210 MHz, and 0% utilization are power-saving, not throttling. The sampler uses
-only `nvidia-smi`, `/proc`, and `sh` on the image. No pip on the GPU. The log
-is not uploaded to R2. Offer search, prompts, scoring, thresholds, frames,
+only `nvidia-smi`, `/proc`, and `sh` on the image. No pip on the GPU. The
+raw logs stay local; summary sharing is opt-in (see "Shared summaries in R2"). Offer search, prompts, scoring, thresholds, frames,
 retry, and client concurrency stay unchanged. A recorder failure is printed
 and does not change the rental or the eval exit code.
 
@@ -157,10 +157,71 @@ who, status, machine, GPU, price, location, score) and `samples` (a path, or
 `unknown`). `entry.json` `hardware.samples` has the path, the one-time driver
 / CUDA / CPU record, and the per-phase min, median, and p95.
 
+## Shared summaries in R2
+
+Raw run folders remain local. Sharing is **off by default**, including when
+existing R2 credentials are present. To authorize future summary uploads to an
+approved private team bucket, explicitly set all of:
+
+```sh
+export GOODVISION_RUN_LOG_R2=1
+export GOODVISION_RUN_LOG_BUCKET=<approved-private-summary-bucket>
+# Also supply R2_ENDPOINT (HTTPS), R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY
+# through your normal secure environment configuration. Never commit them.
+# Optional: a non-sensitive label deliberately nominated for sharing:
+export GOODVISION_RUN_LOG_OPERATOR=<team-label>
+```
+
+A launcher authorization note authorizes that launch, not summary sharing.
+Use credentials scoped to the intended private bucket/prefix; do not reuse broad
+access or public dataset storage without approval. `R2_BUCKET` is not a fallback,
+and this module never reads the checkout `.env`. Values other than `1` for
+`GOODVISION_RUN_LOG_R2` leave sharing off. Do not set it in shared defaults.
+
+`tools/run_log_r2.py` writes **one** bounded `row.json` (at most 8 KiB) at
+`run-logs/<alias>/<run-id>/row.json`. It includes only the alias/run id, commit,
+UTC timing and rental status, GPU model/rate, and allowlisted numeric validation
+and test score summaries. An optional `GOODVISION_RUN_LOG_OPERATOR` label must be
+chosen explicitly for sharing. Git/OS usernames, local operator identity, precise
+location, machine/instance IDs, paths, launch arguments, raw files, outputs and
+samples are never copied. The run directory is not read, including symlinks.
+Local logs retain their existing detail and identity rules.
+
+Sharing is best-effort, once per finished run, in a subprocess with a 10-second
+hard deadline and no SDK retry. Missing credentials, denied access or network
+failure leaves local evidence intact and does not change rental/eval results.
+There is no background queue or automatic later re-upload. Concurrent runs have
+separate keys; listing is a point-in-time best-effort view, not an atomic snapshot.
+Object retention/deletion and bucket access policy remain the bucket owner's
+responsibility; this feature sets no retention policy.
+
+List successfully shared summaries, newest last, with **estimated** elapsed-rental
+cost (not a billing invoice):
+
+```sh
+python -m tools.run_log_r2 list --since 2026-11-01
+python -m tools.run_log_r2 list --alias videojev_sweep --json
+```
+
+Explicit listing needs credentials and `GOODVISION_RUN_LOG_BUCKET`, but not
+upload opt-in. It reads at most 10 listing pages / 1,000 summaries, at most 8 KiB
+per row, with a 60-second subprocess deadline. Limits fail the command instead of
+presenting partial results as complete; use `--alias` to narrow. `--since` filters
+validated rows after reading. Malformed/oversized individual rows are ignored.
+Attempts that never rented are hidden unless `--all` is given. Unknown price,
+timing or score is not a measured zero. This is not a record of every team run.
+
+Compatibility: legacy `row.json` objects are projected onto the same allowlist;
+legacy `who`, location and file paths are never displayed, even with `--json`.
+No previous raw object is deleted, rewritten or made private automatically.
+If raw logs were already shared, review their access/retention separately before
+using the bucket. No live credentials or upload are needed for unit tests.
+
 ## Verify
 
 After the run, stderr contains a `run log:` line with the `entry.json` path.
-That file exists. On a rental, `vast-offer.json` has the machine and no
+That file exists. The next `run log:` line says `uploaded summary to r2://...`,
+or that sharing is off/skipped/failed. On a rental, `vast-offer.json` has the machine and no
 secrets. `outputs/run-logs/<alias>/logs/manifest.json` has a new row whose
 `who.display` is `GOODVISION_OPERATOR` or `git user.name`. A run that exits
 before create has `status` `not_rented`. When sampling ran,
@@ -189,5 +250,7 @@ launcher's check, not an `attach()` argument.
 - `GOODVISION_OPERATOR` is unset unless it should override `git user.name`.
 - `GOODVISION_RUN_LOG_ROOT` is unset unless logs should leave `outputs/run-logs`.
 - `tools/start_qwen8b_r2.py` was not edited.
-- No copied probe, no opt-out flag, no R2 upload, no offer or scoring change.
+- No copied probe, no opt-out flag for recording, no offer or scoring change.
+- Optional R2 summary sharing goes through `tools/run_log_r2.py` only; tests
+  keep `GOODVISION_RUN_LOG_R2=0`. Raw logs remain local.
 - `tests/test_vast_run_log.py::test_every_vast_rental_calls_the_recorder` passes.
