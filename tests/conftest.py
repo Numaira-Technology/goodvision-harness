@@ -2,6 +2,8 @@
 
 import hashlib
 
+import pytest
+
 # pytest uses string and bytes parameters verbatim as part of the test ID.
 # Oversized-payload tests (1-2 MB bodies) therefore produced multi-megabyte
 # test names, and `pytest -vv` on Windows CI prints each name straight to the
@@ -22,12 +24,8 @@ def pytest_make_parametrize_id(config, val, argname):
     return None
 
 
-import pytest
-
-
 @pytest.fixture(autouse=True)
 def _no_run_log_upload(monkeypatch):
-    # tools.vast_run_log copies finished runs to the shared R2 bucket. Tests
-    # finish many fake runs; never let them reach a real bucket, even on a
-    # machine whose .env holds R2 credentials.
+    # Tests finish fake runs. Keep optional summary sharing off even if the
+    # surrounding environment explicitly enables it for real launchers.
     monkeypatch.setenv("GOODVISION_RUN_LOG_R2", "0")

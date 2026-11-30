@@ -1414,15 +1414,13 @@ class RunLog:
         _atomic_write(self.run_dir / "entry.json", self._entry())
 
     def _share(self) -> str:
-        """Copy the finished run to R2 for the team listing. Never raises."""
+        """Offer an opt-in summary to R2; raw logs and inferred identity stay local."""
         try:
             from tools.run_log_r2 import upload_run
         except ImportError:
             from run_log_r2 import upload_run
         row = {
             **self._row(),
-            "launcher": self.launcher,
-            "engine": self.engine,
             "git_commit": self.git_commit,
             "rent_start_utc": self._timings["rent_start_utc"],
             "release_utc": self._timings["release_utc"],
