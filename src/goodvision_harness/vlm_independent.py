@@ -587,6 +587,8 @@ def run_vlm_process(
             "neural_server_preprocess_seconds", "neural_server_queue_seconds",
             "neural_model_pipeline_seconds", "neural_server_elapsed_seconds",
             "neural_batch_size",
+            "videojev_gpu_batch_size", "videojev_visual_batch_size",
+            "decision3_gpu_batch_size", "decision3_visual_batch_size",
         ):
             value = measurements.get(name) if isinstance(measurements, dict) else None
             if (
