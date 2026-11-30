@@ -79,6 +79,32 @@ LAUNCHERS = {
         "vllm-diag",
         True,
     ),
+    # One-off VideoJev rentals kept with their evidence (docs/validation/evidence/).
+    # Keyed by file name like the rest; the sweep variants share one alias.
+    "start_objeval.py": (
+        "docs/validation/evidence/object-presence-videojev-20261119/start_objeval.py",
+        "object_presence_videojev",
+        "videojev",
+        True,
+    ),
+    "start_sweep.py": (
+        "docs/validation/evidence/videojev-*-20261122/start_sweep.py",
+        "videojev_sweep",
+        "videojev",
+        True,
+    ),
+    "start_sweep_retest.py": (
+        "docs/validation/evidence/videojev-compile-batch-20261122/start_sweep_retest.py",
+        "videojev_sweep",
+        "videojev",
+        True,
+    ),
+    "start_sweep_live05.py": (
+        "docs/validation/evidence/videojev-compile-batch-20261122/start_sweep_live05.py",
+        "videojev_sweep",
+        "videojev",
+        True,
+    ),
 }
 # Armed by tools/__init__.py because that launcher file must not be edited.
 _AUTO_ARM = {"start_qwen8b_r2.py"}

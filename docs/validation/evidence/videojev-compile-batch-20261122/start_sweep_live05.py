@@ -116,6 +116,9 @@ one() {{
 
 
 def main():
+    from tools.vast_run_log import attach
+
+    attach()
     from dotenv import load_dotenv
     from vastai import VastAI
 
