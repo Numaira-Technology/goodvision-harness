@@ -80,14 +80,14 @@ Every pull request also runs the PR guard (`tools/pr_guard.py`). It comments
 and adds the `needs-human-review` label when a change deletes tests or test
 functions, deletes or heavily rewrites a doc, or adds an `except` that silently
 ignores the error. It only reports and is not a required check. Analysis runs
-trusted default-branch code with read-only permissions; PR files are read as
-Git objects, never executed.
+the guard from the PR's base commit on main with read-only permissions; PR files
+are read as Git objects, never executed. PRs from forks get the report in the
+job summary only.
 A separate job publishes the report only if its head and base still match the PR.
 The review label is sticky: a clean run updates the bot comment but does not
 remove the label, because a person may have set it as a review hold. A maintainer
 clears the label after review.
-Until the guard exists on the default branch, it skips safely without claiming a
-clean result. Changes to the guard itself take effect after merging. If ignoring an
+Changes to the guard script take effect after merging. If ignoring an
 error is deliberate, say why on the `except` line with
 `# pr-guard: allow <reason>`. To see the report before pushing:
 

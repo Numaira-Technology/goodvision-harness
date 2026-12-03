@@ -342,12 +342,12 @@ def test_workflow_keeps_analysis_read_only_and_publisher_checkout_free():
         (Path(__file__).parents[1] / ".github/workflows/pr-guard.yml").read_text(),
         Loader=yaml.BaseLoader,
     )
-    assert set(workflow["on"]) == {"pull_request_target"}
+    assert set(workflow["on"]) == {"pull_request"}
     assert workflow["permissions"] == {}
     guard = workflow["jobs"]["guard"]
     assert guard["permissions"] == {"contents": "read"}
     checkout = guard["steps"][0]["with"]
-    assert checkout["ref"] == "${{ github.sha }}"
+    assert checkout["ref"] == "${{ github.event.pull_request.base.sha }}"
     assert checkout["persist-credentials"] == "false"
     scan = next(s["run"] for s in guard["steps"] if s.get("id") == "scan")
     assert "if [ ! -f tools/pr_guard.py ]" in scan
@@ -355,6 +355,7 @@ def test_workflow_keeps_analysis_read_only_and_publisher_checkout_free():
     assert "refs/remotes/pr-guard/head" in scan
     publisher = workflow["jobs"]["publish"]
     assert publisher["needs"] == "guard"
+    assert "github.event.pull_request.head.repo.full_name == github.repository" in publisher["if"]
     assert len(publisher["steps"]) == 1
     step = publisher["steps"][0]
     assert step["uses"] == "actions/github-script@v7"
