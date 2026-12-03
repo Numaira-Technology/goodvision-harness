@@ -1,9 +1,13 @@
 name: PR guard
 
-# Run only trusted default-branch code. PR objects are data, never a checkout.
-# Findings are advisory; operational failures remain visible in the job summary.
+# Run only trusted code: the guard script from the PR's base commit on main.
+# PR objects are data, never a checkout. Findings are advisory; operational
+# failures remain visible in the job summary.
+# Trigger is pull_request, not pull_request_target: GitHub blocks
+# pull_request_target on public repositories unless an admin allows it, and
+# fork PRs get a read-only token here, so only same-repo PRs get a comment.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, ready_for_review, edited]
 
 permissions: {}
@@ -25,8 +29,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # pull_request_target's SHA is trusted default-branch code, NOT PR code.
-          ref: ${{ github.sha }}
+          # The PR's base commit on main: trusted code, NOT the PR's code.
+          ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -80,7 +84,8 @@ jobs:
   publish:
     name: Publish PR guard report
     needs: guard
-    if: ${{ needs.guard.outputs.report != '' }}
+    # Fork PRs get a read-only token; their report stays in the job summary.
+    if: ${{ needs.guard.outputs.report != '' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
