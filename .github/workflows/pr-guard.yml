@@ -1,0 +1,135 @@
+name: PR guard
+
+# Run only trusted default-branch code. PR objects are data, never a checkout.
+# Findings are advisory; operational failures remain visible in the job summary.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions: {}
+
+concurrency:
+  group: pr-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: PR guard (report only)
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      report: ${{ steps.scan.outputs.report }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # pull_request_target's SHA is trusted default-branch code, NOT PR code.
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check the change with trusted code
+        id: scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          # Bootstrap: do not fall back to the script supplied by this PR.
+          if [ ! -f tools/pr_guard.py ]; then
+            echo "PR guard unavailable on the trusted default branch; no report published." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Temporary read-only credential helper. No credential is saved in Git.
+          # Fetch objects only; do not checkout, install, import or run PR files.
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            fetch --no-tags origin \
+            "+refs/pull/$PR/head:refs/remotes/pr-guard/head" "$BASE_SHA"
+          if [ "$(git rev-parse refs/remotes/pr-guard/head)" != "$HEAD_SHA" ]; then
+            echo "PR head changed during analysis; leaving publication to the newer run." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          unset GH_TOKEN
+          python -I tools/pr_guard.py --base "$BASE_SHA" --head "$HEAD_SHA" \
+            --repo-url "$REPO_URL" --markdown "$RUNNER_TEMP/pr-guard.md" \
+            --json "$RUNNER_TEMP/pr-guard.json" > /dev/null
+          cat "$RUNNER_TEMP/pr-guard.md" >> "$GITHUB_STEP_SUMMARY"
+          python -I - <<'PYTHON'
+          import json
+          import os
+          from pathlib import Path
+
+          report_dir = Path(os.environ["RUNNER_TEMP"])
+          data = json.loads((report_dir / "pr-guard.json").read_text())
+          report = json.dumps({
+              "head": os.environ["HEAD_SHA"],
+              "base": os.environ["BASE_SHA"],
+              "flagged": data["flagged"],
+              "body": (report_dir / "pr-guard.md").read_text(),
+          }, ensure_ascii=True)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write("report=" + report + "\n")
+          PYTHON
+
+  publish:
+    name: Publish PR guard report
+    needs: guard
+    if: ${{ needs.guard.outputs.report != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+      issues: write
+    steps:
+      # No checkout, artifact download, PR script or shell interpolation here.
+      - uses: actions/github-script@v7
+        continue-on-error: true
+        env:
+          REPORT: ${{ needs.guard.outputs.report }}
+        with:
+          script: |
+            const report = JSON.parse(process.env.REPORT);
+            const marker = '<!-- pr-guard -->';
+            if (typeof report.flagged !== 'boolean' ||
+                typeof report.body !== 'string' || report.body.length > 60000 ||
+                !report.body.startsWith(marker + '\n') ||
+                !/^[0-9a-f]{40}$/.test(report.head) ||
+                !/^[0-9a-f]{40}$/.test(report.base)) {
+              throw new Error('Invalid trusted guard report');
+            }
+            const {owner, repo} = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            const {data: pr} = await github.rest.pulls.get({owner, repo, pull_number: issue_number});
+            if (pr.state !== 'open' || pr.draft ||
+                pr.head.sha !== report.head || pr.base.sha !== report.base) {
+              core.info('Stale report or inactive PR; no publication.');
+              return;
+            }
+            const comments = await github.paginate(github.rest.issues.listComments,
+              {owner, repo, issue_number, per_page: 100});
+            const comment = comments.find(c => c.user?.login === 'github-actions[bot]' &&
+              c.user?.type === 'Bot' && c.body?.startsWith(marker + '\n'));
+            const name = 'needs-human-review';
+            if (report.flagged) {
+              try {
+                await github.rest.issues.createLabel({owner, repo, name, color: 'D93F0B',
+                  description: 'PR guard: tests removed, docs rewritten or errors swallowed'});
+              } catch (error) {
+                if (error.status !== 422) throw error;
+              }
+              await github.rest.issues.addLabels({owner, repo, issue_number, labels: [name]});
+            }
+            // The label is sticky: a human may also have applied it as a hold.
+            // A clean report updates our comment but never clears a review flag.
+            if (comment) {
+              await github.rest.issues.updateComment({owner, repo, comment_id: comment.id,
+                body: report.body});
+            } else if (report.flagged) {
+              await github.rest.issues.createComment({owner, repo, issue_number, body: report.body});
+            }
