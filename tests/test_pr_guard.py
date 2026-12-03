@@ -335,102 +335,149 @@ def test_render_stays_within_comment_budget():
     )
 
 
-def test_workflow_keeps_analysis_read_only_and_publisher_checkout_free():
+def _workflow():
     import yaml
 
-    workflow = yaml.load(
+    return yaml.load(
         (Path(__file__).parents[1] / ".github/workflows/pr-guard.yml").read_text(),
         Loader=yaml.BaseLoader,
     )
-    assert set(workflow["on"]) == {"pull_request_target"}
+
+
+def test_workflow_is_summary_only_and_uses_default_branch_scanner():
+    workflow = _workflow()
+    assert set(workflow["on"]) == {"pull_request"}
     assert workflow["permissions"] == {}
+    assert set(workflow["jobs"]) == {"guard"}
     guard = workflow["jobs"]["guard"]
     assert guard["permissions"] == {"contents": "read"}
+    assert "outputs" not in guard
     checkout = guard["steps"][0]["with"]
-    assert checkout["ref"] == "${{ github.sha }}"
+    assert checkout["ref"] == "${{ github.event.repository.default_branch }}"
     assert checkout["persist-credentials"] == "false"
-    scan = next(s["run"] for s in guard["steps"] if s.get("id") == "scan")
-    assert "if [ ! -f tools/pr_guard.py ]" in scan
-    assert "python -I tools/pr_guard.py" in scan
-    assert "refs/remotes/pr-guard/head" in scan
-    publisher = workflow["jobs"]["publish"]
-    assert publisher["needs"] == "guard"
-    assert len(publisher["steps"]) == 1
-    step = publisher["steps"][0]
-    assert step["uses"] == "actions/github-script@v7"
-    script = step["with"]["script"]
-    assert "process.env.REPORT" in script
-    assert "${{" not in script
-    assert "pr.head.sha !== report.head" in script
-    assert "pr.base.sha !== report.base" in script
-    assert "c.user?.login === 'github-actions[bot]'" in script
+    prepare = next(s for s in guard["steps"] if s.get("id") == "prepare")
+    scan = next(s for s in guard["steps"] if s.get("id") == "scan")
+    assert "if [ ! -f tools/pr_guard.py ]" in prepare["run"]
+    assert "refs/remotes/pr-guard/head" in prepare["run"]
+    assert "refs/remotes/pr-guard/base" in prepare["run"]
+    assert "GH_TOKEN" in prepare["env"]
+    assert "GH_TOKEN" not in scan["env"]
+    assert "${{ steps.prepare.outputs.ready == 'true' }}" == scan["if"]
+    assert "python -I tools/pr_guard.py" in scan["run"]
+    assert 'cat "$RUNNER_TEMP/pr-guard.md" >> "$GITHUB_STEP_SUMMARY"' in scan["run"]
+    assert "GITHUB_OUTPUT" not in scan["run"]
+    assert "continue-on-error" not in guard
+    for step in guard["steps"]:
+        assert "continue-on-error" not in step
+        assert "secrets." not in json.dumps(step)
+        assert "${{" not in step.get("run", "")
 
 
 @pytest.mark.parametrize(
-    "case", ["flagged", "update", "clean", "clean-update", "stale", "draft"]
+    "case",
+    [
+        "clean",
+        "flagged",
+        "stacked",
+        "stale",
+        "missing-script",
+        "fetch-failure",
+        "scan-failure",
+    ],
 )
-def test_publisher_with_mock_api(case):
+def test_workflow_shell_with_local_git_objects(repo, tmp_path, case):
+    import os
     import shutil
+    import sys
 
-    import yaml
-
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("Node.js is not installed")
-    workflow = yaml.load(
-        (Path(__file__).parents[1] / ".github/workflows/pr-guard.yml").read_text(),
-        Loader=yaml.BaseLoader,
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("Bash is not installed")
+    default = _base(repo)
+    if case != "missing-script":
+        default = _commit(
+            repo,
+            {"tools/pr_guard.py": Path(pr_guard.__file__).read_text()},
+            "default branch scanner",
+        )
+    _git(repo, "checkout", "-qb", "feature")
+    base = default
+    if case == "stacked":
+        base = _commit(repo, {"service/base.py": "BASE = True\n"}, "stacked base")
+    files = (
+        {"tests/test_other.py": None}
+        if case == "flagged"
+        else {"service/new.py": "VALUE = 1\n"}
     )
-    script = workflow["jobs"]["publish"]["steps"][0]["with"]["script"]
-    # Execute only the publisher's static trusted JS, with all APIs mocked.
-    harness = r"""
-const assert = require('node:assert/strict');
-const input = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
-const mode = input.case;
-const body = '<!-- pr-guard -->\n### PR guard\n';
-process.env.REPORT = JSON.stringify({head: 'a'.repeat(40), base: 'b'.repeat(40),
-  flagged: !mode.startsWith('clean'), body});
-const calls = [];
-const issues = {};
-for (const name of ['createLabel', 'addLabels', 'removeLabel', 'updateComment',
-                    'createComment', 'listComments']) {
-  issues[name] = async args => { calls.push([name, args]); return {}; };
-}
-const existing = mode.endsWith('update') ? [
-  {id: 1, body, user: {login: 'maintainer', type: 'User'}},
-  {id: 2, body, user: {login: 'github-actions[bot]', type: 'Bot'}},
-] : [];
-const github = {rest: {issues, pulls: {get: async () => ({data: {
-  state: 'open', draft: mode === 'draft',
-  head: {sha: (mode === 'stale' ? 'c' : 'a').repeat(40)},
-  base: {sha: 'b'.repeat(40)}
-}})}}, paginate: async () => existing};
-const context = {repo: {owner: 'o', repo: 'r'}, payload: {pull_request: {number: 1}}};
-const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
-(async () => {
-  await new AsyncFunction('github', 'context', 'core', input.script)(
-    github, context, {info: () => {}});
-  if (mode === 'stale' || mode === 'draft') assert.equal(calls.length, 0);
-  if (mode === 'flagged') assert.deepEqual(calls.map(c => c[0]),
-    ['createLabel', 'addLabels', 'createComment']);
-  if (mode === 'clean') assert.deepEqual(calls, []);
-  assert.equal(calls.some(c => c[0] === 'removeLabel'), false);
-  if (mode.endsWith('update')) {
-    if (mode === 'clean-update') assert.deepEqual(
-      calls.map(c => c[0]), ['updateComment']);
-    const update = calls.find(c => c[0] === 'updateComment');
-    assert.equal(update[1].comment_id, 2);
-    assert.equal(update[1].body, body);
-  }
-})().catch(error => { console.error(error); process.exit(1); });
-"""
-    subprocess.run(
-        [node, "-e", harness],
-        input=json.dumps({"case": case, "script": script}),
+    head = _commit(repo, files, "PR change")
+    _git(repo, "update-ref", "refs/pull/1/head", head)
+    _git(repo, "checkout", "-q", "main")
+    work = tmp_path / "work"
+    _git(tmp_path, "clone", "-q", "--no-local", str(repo), str(work))
+    assert _git(work, "rev-parse", "HEAD").strip() == default
+
+    summary, output = tmp_path / "summary", tmp_path / "output"
+    env = {
+        "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GITHUB_STEP_SUMMARY": str(summary),
+        "GITHUB_OUTPUT": str(output),
+        "RUNNER_TEMP": str(tmp_path / "missing")
+        if case == "scan-failure"
+        else str(tmp_path),
+        "BASE_SHA": "f" * 40 if case == "fetch-failure" else base,
+        "HEAD_SHA": "f" * 40 if case == "stale" else head,
+        "PR": "1",
+        "REPO_URL": "https://github.com/example/repo",
+    }
+    # The origin is a local fixture; no credentials, network or PR code execution.
+    steps = _workflow()["jobs"]["guard"]["steps"]
+    prepare = next(s["run"] for s in steps if s.get("id") == "prepare")
+    scan = next(s["run"] for s in steps if s.get("id") == "scan")
+    for script in (prepare, scan):
+        subprocess.run([bash, "-n", "-c", script], check=True, capture_output=True)
+    result = subprocess.run(
+        [bash, "-e", "-o", "pipefail", "-c", prepare],
+        cwd=work,
+        env=env,
+        capture_output=True,
         text=True,
-        check=True,
+    )
+    if case == "fetch-failure":
+        assert result.returncode != 0
+        assert not output.exists()
+        assert not (tmp_path / "pr-guard.md").exists()
+        return
+    assert result.returncode == 0, result.stderr
+    if case in {"stale", "missing-script"}:
+        assert not output.exists()
+        note = summary.read_text()
+        assert "No tests removed" not in note
+        assert "changed during analysis" in note or "no analysis performed" in note
+        return
+    assert output.read_text() == "ready=true\n"
+    result = subprocess.run(
+        [bash, "-e", "-o", "pipefail", "-c", scan],
+        cwd=work,
+        env=env,
         capture_output=True,
     )
+    if case == "scan-failure":
+        assert result.returncode != 0
+        assert not summary.exists()
+        return
+    assert result.returncode == 0, result.stderr
+    note = summary.read_text()
+    assert f"base `{base}`, head `{head}`, scanner `{default}`" in note
+    data = json.loads((tmp_path / "pr-guard.json").read_text())
+    assert data["flagged"] is (case == "flagged")
+    assert ("**Tests removed** (1)" in note) is (case == "flagged")
+    assert _git(work, "rev-parse", "HEAD").strip() == default
+    assert _git(work, "status", "--porcelain") == ""
+    assert output.read_text() == "ready=true\n"
 
 
 def test_pure_rename_does_not_flag_existing_silent_handler(repo):
@@ -438,36 +485,3 @@ def test_pure_rename_does_not_flag_existing_silent_handler(repo):
     _git(repo, "mv", "service/legacy.py", "service/renamed.py")
     _git(repo, "commit", "-qam", "rename unchanged handler")
     assert [f for f in _findings(repo, base) if f.rule == "errors"] == []
-
-
-def test_bootstrap_without_trusted_script_publishes_nothing(tmp_path):
-    import os
-    import shutil
-
-    import yaml
-
-    bash = shutil.which("bash")
-    if bash is None:
-        pytest.skip("Bash is not installed")
-    workflow = yaml.load(
-        (Path(__file__).parents[1] / ".github/workflows/pr-guard.yml").read_text(),
-        Loader=yaml.BaseLoader,
-    )
-    script = next(
-        s["run"] for s in workflow["jobs"]["guard"]["steps"] if s.get("id") == "scan"
-    )
-    subprocess.run([bash, "-n", "-c", script], check=True, capture_output=True)
-    summary, output = tmp_path / "summary", tmp_path / "output"
-    subprocess.run(
-        [bash, "-e", "-c", script],
-        cwd=tmp_path,
-        check=True,
-        capture_output=True,
-        env={
-            "PATH": os.environ["PATH"],
-            "GITHUB_STEP_SUMMARY": str(summary),
-            "GITHUB_OUTPUT": str(output),
-        },
-    )
-    assert "unavailable on the trusted default branch" in summary.read_text()
-    assert not output.exists()

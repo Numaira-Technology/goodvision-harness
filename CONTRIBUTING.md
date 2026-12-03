@@ -76,18 +76,25 @@ CI installs Node, FFmpeg and the development extras explicitly. Real model, paid
 customer image checks are separate; use the relevant entries in the
 [tools index](tools/README.md) and record which environment was exercised.
 
-Every pull request also runs the PR guard (`tools/pr_guard.py`). It comments
-and adds the `needs-human-review` label when a change deletes tests or test
-functions, deletes or heavily rewrites a doc, or adds an `except` that silently
-ignores the error. It only reports and is not a required check. Analysis runs
-trusted default-branch code with read-only permissions; PR files are read as
-Git objects, never executed.
-A separate job publishes the report only if its head and base still match the PR.
-The review label is sticky: a clean run updates the bot comment but does not
-remove the label, because a person may have set it as a review hold. A maintainer
-clears the label after review.
-Until the guard exists on the default branch, it skips safely without claiming a
-clean result. Changes to the guard itself take effect after merging. If ignoring an
+Every non-draft pull request also runs the PR guard (`tools/pr_guard.py`). Its
+Actions job summary reports deleted tests or test functions, deleted or heavily
+rewritten docs, and new `except` blocks that silently ignore errors. It is
+advisory, not a required check. Both same-repository and fork PRs get a summary
+only: the workflow never writes comments or adds/removes labels. Existing
+`needs-human-review` labels are left for maintainers to review and clear.
+
+The `pull_request` trigger works without enabling restricted
+`pull_request_target` runs. Because its workflow definition is PR-controlled,
+the workflow requests only read access and is not a tamper-proof merge gate.
+Review changes to the workflow itself. Analysis checks out the default branch's
+scanner, not the PR's code or target branch, even for stacked PRs. It fetches the
+exact base/head Git objects with a temporary read-only credential helper, then
+runs the scanner in a separate step without that credential. The summary records
+the base, head and scanner commit IDs. PR files are read as Git objects, never
+executed. Operational failures fail the job instead of claiming a clean result;
+a missing default-branch scanner or changed PR head is reported as not analyzed.
+
+Changes to the scanner take effect after merging into the default branch. If an
 error is deliberate, say why on the `except` line with
 `# pr-guard: allow <reason>`. To see the report before pushing:
 
