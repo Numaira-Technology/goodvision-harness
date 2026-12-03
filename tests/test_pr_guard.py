@@ -366,7 +366,9 @@ def test_workflow_keeps_analysis_read_only_and_publisher_checkout_free():
     assert "c.user?.login === 'github-actions[bot]'" in script
 
 
-@pytest.mark.parametrize("case", ["flagged", "update", "clean", "stale", "draft"])
+@pytest.mark.parametrize(
+    "case", ["flagged", "update", "clean", "clean-update", "stale", "draft"]
+)
 def test_publisher_with_mock_api(case):
     import shutil
 
@@ -387,14 +389,14 @@ const input = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
 const mode = input.case;
 const body = '<!-- pr-guard -->\n### PR guard\n';
 process.env.REPORT = JSON.stringify({head: 'a'.repeat(40), base: 'b'.repeat(40),
-  flagged: mode !== 'clean', body});
+  flagged: !mode.startsWith('clean'), body});
 const calls = [];
 const issues = {};
 for (const name of ['createLabel', 'addLabels', 'removeLabel', 'updateComment',
                     'createComment', 'listComments']) {
   issues[name] = async args => { calls.push([name, args]); return {}; };
 }
-const existing = mode === 'update' ? [
+const existing = mode.endsWith('update') ? [
   {id: 1, body, user: {login: 'maintainer', type: 'User'}},
   {id: 2, body, user: {login: 'github-actions[bot]', type: 'Bot'}},
 ] : [];
@@ -411,8 +413,11 @@ const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
   if (mode === 'stale' || mode === 'draft') assert.equal(calls.length, 0);
   if (mode === 'flagged') assert.deepEqual(calls.map(c => c[0]),
     ['createLabel', 'addLabels', 'createComment']);
-  if (mode === 'clean') assert.deepEqual(calls.map(c => c[0]), ['removeLabel']);
-  if (mode === 'update') {
+  if (mode === 'clean') assert.deepEqual(calls, []);
+  assert.equal(calls.some(c => c[0] === 'removeLabel'), false);
+  if (mode.endsWith('update')) {
+    if (mode === 'clean-update') assert.deepEqual(
+      calls.map(c => c[0]), ['updateComment']);
     const update = calls.find(c => c[0] === 'updateComment');
     assert.equal(update[1].comment_id, 2);
     assert.equal(update[1].body, body);

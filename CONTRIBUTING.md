@@ -83,6 +83,9 @@ ignores the error. It only reports and is not a required check. Analysis runs
 trusted default-branch code with read-only permissions; PR files are read as
 Git objects, never executed.
 A separate job publishes the report only if its head and base still match the PR.
+The review label is sticky: a clean run updates the bot comment but does not
+remove the label, because a person may have set it as a review hold. A maintainer
+clears the label after review.
 Until the guard exists on the default branch, it skips safely without claiming a
 clean result. Changes to the guard itself take effect after merging. If ignoring an
 error is deliberate, say why on the `except` line with
