@@ -100,6 +100,9 @@ webrtc = [
   "aioice>=0.10.2,<0.15,!=0.11.0",
   "aiohttp>=3.10,<4",
   "aiortc>=1.15,<1.17",
+  # cryptography 51.0.0 (2026-12) breaks aiortc's DTLS handshake: WHEP and
+  # camera-publish tests time out with media_timeout. 50.0.2 is verified.
+  "cryptography<51",
 ]
 diag = [
   "psutil>=5.9,<8",
