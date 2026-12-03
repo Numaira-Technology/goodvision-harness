@@ -76,6 +76,17 @@ CI installs Node, FFmpeg and the development extras explicitly. Real model, paid
 customer image checks are separate; use the relevant entries in the
 [tools index](tools/README.md) and record which environment was exercised.
 
+Every pull request also runs the PR guard (`tools/pr_guard.py`). It comments
+and adds the `needs-human-review` label when a change deletes tests or test
+functions, deletes or heavily rewrites a doc, or adds an `except` that silently
+ignores the error. It only reports and never blocks a merge. If ignoring an
+error is deliberate, say why on the `except` line with
+`# pr-guard: allow <reason>`. To see the report before pushing:
+
+```bash
+python tools/pr_guard.py --base origin/main
+```
+
 ## What belongs in Git
 
 Commit source, tests, schemas, deployment recipes, public configuration

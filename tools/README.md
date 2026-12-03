@@ -130,6 +130,10 @@ repetitions of a clip are not independent samples.
 `check_repo_hygiene.py` checks tracked paths against repository ignore rules;
 run it without arguments locally or in CI.
 
+`pr_guard.py` reports, on every pull request, deleted tests, deleted or heavily
+rewritten docs, and newly added `except` blocks that silently ignore errors
+(`--base origin/main` to run it locally). It only reports; see CONTRIBUTING.md.
+
 Superseded deployment recipes, the old fixed-bundle auditor, and redundant VLM
 probes/fixed comparison cases have been deleted. Their source is available in the
 pre-cleanup main revision `a7e5ec8`; there is no second archive

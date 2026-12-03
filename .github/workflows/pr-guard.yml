@@ -1,0 +1,67 @@
+name: PR guard
+
+# Fixed-rule review: deleted tests, large doc changes, newly swallowed errors.
+# Reports only (comment + label); it never fails, so it never blocks a merge.
+# Rules and how to mark a deliberate ignore: tools/pr_guard.py.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: pr-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: PR guard (report only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check the change
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          python tools/pr_guard.py --base "$BASE_SHA" --head "$HEAD_SHA" \
+            --repo-url "$REPO_URL" --markdown pr-guard.md --json pr-guard.json
+          cat pr-guard.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Comment and label
+        # A fork's token cannot write; the report is still in the job summary.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          flagged=$(python -c "import json; print(json.load(open('pr-guard.json'))['flagged'])")
+          comment_id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+            --jq '[.[] | select(.body | startswith("<!-- pr-guard -->"))][0].id // empty' | head -n1)
+          if [ "$flagged" = "True" ]; then
+            gh label create needs-human-review --repo "$REPO" --color D93F0B \
+              --description "PR guard: tests removed, docs rewritten or errors swallowed" 2>/dev/null || true
+            gh pr edit "$PR" --repo "$REPO" --add-label needs-human-review
+            if [ -n "$comment_id" ]; then
+              gh api -X PATCH "repos/$REPO/issues/comments/$comment_id" -F body=@pr-guard.md >/dev/null
+            else
+              gh pr comment "$PR" --repo "$REPO" --body-file pr-guard.md
+            fi
+          else
+            gh pr edit "$PR" --repo "$REPO" --remove-label needs-human-review 2>/dev/null || true
+            if [ -n "$comment_id" ]; then
+              gh api -X PATCH "repos/$REPO/issues/comments/$comment_id" -F body=@pr-guard.md >/dev/null
+            fi
+          fi
