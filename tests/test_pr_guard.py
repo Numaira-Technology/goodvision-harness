@@ -166,6 +166,12 @@ def test_bare_except_ellipsis_and_ignore_comment_are_flagged(repo):
     ]
 
 
+def test_ignore_text_inside_a_string_is_not_a_comment(repo):
+    base = _base(repo)
+    _commit(repo, {"service/text.py": 'HELP = "# if this fails, just ignore it"\n'}, "string")
+    assert [f for f in _findings(repo, base) if f.rule == "errors"] == []
+
+
 def test_evidence_scripts_under_docs_are_not_checked_for_swallowed_errors(repo):
     base = _base(repo)
     _commit(repo, {"docs/evidence/start_run.py": QUEUE_SWALLOW}, "evidence")

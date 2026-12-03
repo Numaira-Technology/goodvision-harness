@@ -22,10 +22,12 @@ from __future__ import annotations
 
 import argparse
 import ast
+import io
 import json
 import re
 import subprocess
 import sys
+import tokenize
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
 
@@ -186,6 +188,15 @@ def _quiet_body(handler: ast.ExceptHandler) -> bool:
     return isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and stmt.value.value is Ellipsis
 
 
+def _comments(source: str) -> list[tuple[int, str]]:
+    """Real ``#`` comments only, so text inside strings never counts."""
+    try:
+        tokens = tokenize.generate_tokens(io.StringIO(source).readline)
+        return [(tok.start[0], tok.string) for tok in tokens if tok.type == tokenize.COMMENT]
+    except (tokenize.TokenError, SyntaxError):
+        return []
+
+
 def swallowed_errors(source: str, new_lines: set[int]) -> list[tuple[int, str]]:
     """(line, detail) for new silent excepts and ignore-comments in one file."""
     hits: list[tuple[int, str]] = []
@@ -211,8 +222,8 @@ def swallowed_errors(source: str, new_lines: set[int]) -> list[tuple[int, str]]:
                 hits.append((node.lineno, f"{what}: error silently ignored (body is only pass/...)"))
             elif caught is None:
                 hits.append((node.lineno, "bare except: catches everything, including KeyboardInterrupt"))
-    for lineno in sorted(new_lines):
-        if 0 < lineno <= len(lines) and _IGNORE_COMMENT.search(lines[lineno - 1]) and not allowed(lineno):
+    for lineno, comment in _comments(source):
+        if lineno in new_lines and _IGNORE_COMMENT.search(comment) and not allowed(lineno):
             hits.append((lineno, "comment says to ignore an error"))
     hits.sort()
     return hits
