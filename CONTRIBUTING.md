@@ -79,7 +79,12 @@ customer image checks are separate; use the relevant entries in the
 Every pull request also runs the PR guard (`tools/pr_guard.py`). It comments
 and adds the `needs-human-review` label when a change deletes tests or test
 functions, deletes or heavily rewrites a doc, or adds an `except` that silently
-ignores the error. It only reports and never blocks a merge. If ignoring an
+ignores the error. It only reports and is not a required check. Analysis runs
+trusted default-branch code with read-only permissions; PR files are read as
+Git objects, never executed.
+A separate job publishes the report only if its head and base still match the PR.
+Until the guard exists on the default branch, it skips safely without claiming a
+clean result. Changes to the guard itself take effect after merging. If ignoring an
 error is deliberate, say why on the `except` line with
 `# pr-guard: allow <reason>`. To see the report before pushing:
 
