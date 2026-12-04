@@ -11,6 +11,9 @@ fight and a person holding a knife), so a walk can feed the event detectors.
 
 ## Generated halls
 
+[terminal-survey-20261204.md](terminal-survey-20261204.md) compares these halls with
+photos of eleven Chinese airports and lists what is missing.
+
 `generate_terminal.py` builds a departure hall from MuJoCo boxes and
 cylinders: glass facades, an 18 m column grid, check-in islands centred on the
 column lines, a security checkpoint, seating, signs and bins. It also writes a
