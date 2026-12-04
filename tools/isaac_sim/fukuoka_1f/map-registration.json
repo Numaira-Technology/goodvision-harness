@@ -1,0 +1,242 @@
+{
+  "pdf": "https://www.fukuoka-airport.jp/assets/map/file/fukuoka_airport_int_map.pdf",
+  "page": 1,
+  "page_units": "PDF points from upper left",
+  "inset_origin_pdf_pt": [
+    490.5192238011853,
+    701.2176340247845
+  ],
+  "inset_render_px_per_pt": 12,
+  "rounding_inset_px": "up to 1 px from quantizing PDF clip",
+  "scene_transform": "x=(1118-u)*0.030, y=(v-694)*0.030. u,v in inset pixels. Common scale estimated; no surveyed length.",
+  "facade_door_gaps_inset_px": {
+    "8": [
+      784,
+      694
+    ],
+    "9": [
+      1118,
+      694
+    ],
+    "10": [
+      1468,
+      694
+    ]
+  },
+  "bank_map_pin_normalized": [
+    0.5006,
+    0.6435
+  ],
+  "bank_pin_id": "change-money_fukuokabank_intl",
+  "building_footprints_scene_xy": {
+    "BankIsland": [
+      [
+        19.08,
+        -10.41
+      ],
+      [
+        19.08,
+        -5.49
+      ],
+      [
+        5.819999999999999,
+        -5.49
+      ],
+      [
+        5.16,
+        -10.62
+      ],
+      [
+        8.79,
+        -12.12
+      ],
+      [
+        12.809999999999999,
+        -15.84
+      ],
+      [
+        19.08,
+        -10.41
+      ]
+    ],
+    "CentralIsland": [
+      [
+        1.47,
+        -9.99
+      ],
+      [
+        1.95,
+        -6.96
+      ],
+      [
+        -1.56,
+        -6.96
+      ],
+      [
+        -0.99,
+        -9.99
+      ],
+      [
+        1.47,
+        -9.99
+      ]
+    ],
+    "OppositeIsland": [
+      [
+        -5.04,
+        -10.65
+      ],
+      [
+        -5.91,
+        -5.46
+      ],
+      [
+        -19.08,
+        -5.46
+      ],
+      [
+        -19.08,
+        -10.41
+      ],
+      [
+        -12.78,
+        -15.84
+      ],
+      [
+        -9.06,
+        -12.33
+      ],
+      [
+        -5.04,
+        -10.65
+      ]
+    ]
+  },
+  "model_footprints_scene_xy": {
+    "BankIsland": [
+      [
+        19.08,
+        -10.41
+      ],
+      [
+        19.08,
+        -5.49
+      ],
+      [
+        8.698,
+        -5.49
+      ],
+      [
+        6.171,
+        -10.62
+      ],
+      [
+        8.79,
+        -12.12
+      ],
+      [
+        12.81,
+        -15.84
+      ],
+      [
+        19.08,
+        -10.41
+      ]
+    ],
+    "CentralIsland": [
+      [
+        -3.5354262616144956,
+        -10.320533977030623
+      ],
+      [
+        -2.843317840538906,
+        -10.518992873218862
+      ],
+      [
+        -1.47064380857025,
+        -5.731909627446035
+      ],
+      [
+        -2.1627522296458395,
+        -5.533450731257795
+      ],
+      [
+        -3.5354262616144956,
+        -10.320533977030623
+      ]
+    ],
+    "OppositeIsland": [
+      [
+        -5.04,
+        -10.65
+      ],
+      [
+        -5.91,
+        -5.46
+      ],
+      [
+        -19.08,
+        -5.46
+      ],
+      [
+        -19.08,
+        -10.41
+      ],
+      [
+        -12.78,
+        -15.84
+      ],
+      [
+        -9.06,
+        -12.33
+      ],
+      [
+        -5.04,
+        -10.65
+      ]
+    ]
+  },
+  "model_fit_note": "building_footprints_scene_xy preserves the control outlines from the airport plan. model_footprints_scene_xy records the simplified occupied cores after fitting the public frontage to footage; dimensions remain estimates.",
+  "modeled_window_line": {
+    "source_map_y_m": 0,
+    "model_y_m": 2.5,
+    "basis": "v8 trial: full glazed facade and attached furniture moved 1.00 m farther than v7; visual estimate"
+  },
+  "left_counter_model": {
+    "source": "Visual estimate from supplied photo.",
+    "end_panel_top_m": 0.97,
+    "worktop_top_m": 1.025,
+    "counter_outline_xy": [
+      [
+        -3.5753589877137486,
+        -10.423516390025668
+      ],
+      [
+        -2.325718782993934,
+        -10.781844952587766
+      ],
+      [
+        -0.8317643144657985,
+        -5.571806560602078
+      ],
+      [
+        -2.0814045191856128,
+        -5.21347799803998
+      ]
+    ],
+    "stool_centers_xy": [
+      [
+        -1.5802679304751845,
+        -9.778449204899413
+      ],
+      [
+        -1.2880923333091654,
+        -8.759511807204795
+      ],
+      [
+        -0.9959167361431462,
+        -7.7405744095101765
+      ]
+    ]
+  }
+}
