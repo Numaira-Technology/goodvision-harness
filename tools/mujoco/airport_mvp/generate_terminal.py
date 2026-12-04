@@ -7,9 +7,11 @@ colours; the same seed always yields the same scene and route.
     python tools/mujoco/airport_mvp/generate_terminal.py --seed 7 \
         --out outputs/mujoco/terminal-7
 
-Writes scene.xml, scene.json (bounds and counts), route.json, people.json
-(scripts for the walking, queuing and event people) and events.json (the
-staged fall, fight and weapon events), ready for render_route.py.
+Writes layout.json (the hall as named primitives with materials, the input of
+every renderer), scene.xml (the MuJoCo scene written from it by scene_mjcf.py),
+scene.json (bounds and counts), route.json, people.json (scripts for the
+walking, queuing and event people) and events.json (the staged fall, fight and
+weapon events), ready for render_route.py.
 
 Axes: +X along the hall (landside entrance at -X), +Y from the landside
 facade (y = 0) toward airside, +Z up. Units are metres.
@@ -25,7 +27,8 @@ import random
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import people
+import materials
+import scene_mjcf
 
 PALETTES = [
     {
@@ -53,6 +56,8 @@ PALETTES = [
 
 @dataclass
 class Hall:
+    """The hall's size and its objects, each a primitive with a material."""
+
     length: float = 144.0
     depth: float = 60.0
     height: float = 14.0
@@ -60,23 +65,18 @@ class Hall:
     islands: int = 6
     island_length: float = 30.0
     island_width: float = 8.0
-    geoms: list[str] = field(default_factory=list)
+    objects: list[dict] = field(default_factory=list)
 
     def box(
         self,
         name: str,
         centre,
         half,
-        rgba: str,
-        material: str | None = None,
+        material: str,
+        color: str | None = None,
         yaw_deg: float = 0.0,
     ) -> None:
-        mat = f' material="{material}"' if material else ""
-        euler = f' euler="0 0 {yaw_deg:g}"' if yaw_deg else ""
-        self.geoms.append(
-            f'<geom name="{name}" type="box" pos="{centre[0]:.3f} {centre[1]:.3f} {centre[2]:.3f}" '
-            f'size="{half[0]:.3f} {half[1]:.3f} {half[2]:.3f}"{euler} rgba="{rgba}"{mat}/>'
-        )
+        self._add(name, "box", centre, half, material, color, yaw_deg)
 
     def cylinder(
         self,
@@ -85,13 +85,30 @@ class Hall:
         y: float,
         radius: float,
         height: float,
-        rgba: str,
+        material: str,
+        color: str | None = None,
         z0: float = 0.0,
     ) -> None:
-        self.geoms.append(
-            f'<geom name="{name}" type="cylinder" pos="{x:.3f} {y:.3f} {z0 + height / 2:.3f}" '
-            f'size="{radius:.3f} {height / 2:.3f}" rgba="{rgba}"/>'
-        )
+        centre = (x, y, z0 + height / 2)
+        self._add(name, "cylinder", centre, (radius, height / 2), material, color, 0.0)
+
+    def _add(self, name, shape, centre, size, material, color, yaw_deg) -> None:
+        if material not in materials.MATERIALS:
+            raise ValueError(
+                f"{name}: unknown material {material!r}; add it to materials.MATERIALS"
+            )
+        obj = {
+            "name": name,
+            "shape": shape,
+            "pos": [round(float(v), 3) for v in centre],
+            "size": [round(float(v), 3) for v in size],
+            "material": material,
+        }
+        if color is not None:
+            obj["rgba"] = [float(v) for v in color.split()]
+        if yaw_deg:
+            obj["yaw_deg"] = yaw_deg
+        self.objects.append(obj)
 
 
 def build_hall(hall: Hall, rng: random.Random) -> dict:
@@ -100,33 +117,36 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
     x0 = -L / 2
 
     # Shell: floor, ceiling, glass facades, solid end walls.
-    hall.box("floor", (0, D / 2, -0.05), (L / 2, D / 2, 0.05), "1 1 1 1", "floor")
-    hall.box("ceiling", (0, D / 2, H + 0.1), (L / 2, D / 2, 0.1), "0.92 0.92 0.90 1")
+    hall.box("floor", (0, D / 2, -0.05), (L / 2, D / 2, 0.05), "stone_floor")
+    hall.box("ceiling", (0, D / 2, H + 0.1), (L / 2, D / 2, 0.1), "ceiling")
     hall.box(
-        "facade_landside", (0, -0.1, H / 2), (L / 2, 0.1, H / 2), "0.55 0.70 0.80 0.35"
+        "facade_landside",
+        (0, -0.1, H / 2),
+        (L / 2, 0.1, H / 2),
+        "glass",
+        "0.55 0.70 0.80 0.35",
     )
     hall.box(
         "facade_airside",
         (0, D + 0.1, H / 2),
         (L / 2, 0.1, H / 2),
+        "glass",
         "0.55 0.70 0.80 0.35",
     )
-    hall.box(
-        "wall_west", (x0 - 0.2, D / 2, H / 2), (0.2, D / 2, H / 2), "0.80 0.80 0.78 1"
-    )
-    hall.box(
-        "wall_east", (-x0 + 0.2, D / 2, H / 2), (0.2, D / 2, H / 2), "0.80 0.80 0.78 1"
-    )
+    hall.box("wall_west", (x0 - 0.2, D / 2, H / 2), (0.2, D / 2, H / 2), "wall")
+    hall.box("wall_east", (-x0 + 0.2, D / 2, H / 2), (0.2, D / 2, H / 2), "wall")
     for index, x in enumerate(range(int(x0 + 12), int(-x0), 24)):
-        hall.box(
-            f"entrance_{index}", (x, 0.15, 1.6), (2.0, 0.05, 1.6), "0.20 0.22 0.25 1"
-        )
+        hall.box(f"entrance_{index}", (x, 0.15, 1.6), (2.0, 0.05, 1.6), "door")
+
+    # Skylight strips under the ceiling, one per column bay along the hall.
+    for n, y in enumerate(_frange(hall.column_spacing / 2, D, hall.column_spacing)):
+        hall.box(f"skylight_{n}", (0, y, H - 0.05), (L / 2 - 4, 1.2, 0.02), "skylight")
 
     # Column grid, skipping the landside aisle.
     s = hall.column_spacing
     for i, x in enumerate(_frange(x0 + s / 2, -x0, s)):
         for j, y in enumerate(_frange(s, D, s)):
-            hall.cylinder(f"column_{i}_{j}", x, y, 0.6, H, "0.85 0.85 0.83 1")
+            hall.cylinder(f"column_{i}_{j}", x, y, 0.6, H, "plaster")
 
     # Check-in islands: perpendicular to the landside facade, centred on the
     # column lines from the west, so aisles between islands are column-free.
@@ -141,18 +161,20 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
             f"island_{k}_belt",
             (cx, cy, 0.35),
             (0.6, span / 2, 0.35),
-            "0.12 0.12 0.13 1",
+            "rubber",
         )
         hall.box(
             f"island_{k}_backboard",
             (cx, cy, 1.9),
             (0.15, span / 2, 1.9),
+            "panel",
             palette["island"],
         )
         hall.box(
             f"island_{k}_sign",
             (cx, island_y0 - 0.2, 3.4),
             (w / 2, 0.1, 0.6),
+            "sign",
             palette["sign"],
         )
         for side in (-1, 1):
@@ -161,24 +183,23 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
                     f"island_{k}_desk_{side}_{n}",
                     (cx + side * 1.9, y, 0.53),
                     (0.9, 0.8, 0.53),
-                    "0.88 0.86 0.80 1",
+                    "laminate",
                 )
                 hall.box(
                     f"island_{k}_screen_{side}_{n}",
                     (cx + side * 1.3, y, 1.25),
                     (0.03, 0.25, 0.18),
-                    "0.05 0.05 0.08 1",
+                    "screen",
                 )
             # Queue stanchions in front of each counter row.
             qx = cx + side * 4.6
             for n, y in enumerate(_frange(island_y0 + 1, island_y0 + span - 1, 2.0)):
-                hall.cylinder(
-                    f"island_{k}_post_{side}_{n}", qx, y, 0.035, 1.0, "0.6 0.6 0.62 1"
-                )
+                hall.cylinder(f"island_{k}_post_{side}_{n}", qx, y, 0.035, 1.0, "steel")
             hall.box(
                 f"island_{k}_tape_{side}",
                 (qx, island_y0 + span / 2, 0.95),
                 (0.01, span / 2 - 1, 0.03),
+                "fabric",
                 palette["accent"],
             )
 
@@ -187,36 +208,40 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
     lanes = rng.randint(4, 7)
     for n in range(lanes):
         y = 14 + n * 5.0
-        hall.box(f"xray_{n}", (sec_x, y, 0.65), (2.2, 0.55, 0.65), "0.75 0.76 0.78 1")
+        hall.box(f"xray_{n}", (sec_x, y, 0.65), (2.2, 0.55, 0.65), "machine")
         hall.box(
             f"xray_belt_{n}",
             (sec_x - 4.5, y, 0.4),
             (2.3, 0.45, 0.04),
-            "0.15 0.15 0.15 1",
+            "rubber",
         )
         gate_x, gate_y = sec_x + 3.6, y + 1.6
         hall.box(
             f"gate_{n}_l",
             (gate_x, gate_y - 0.45, 1.05),
             (0.25, 0.06, 1.05),
+            "machine",
             "0.85 0.85 0.85 1",
         )
         hall.box(
             f"gate_{n}_r",
             (gate_x, gate_y + 0.45, 1.05),
             (0.25, 0.06, 1.05),
+            "machine",
             "0.85 0.85 0.85 1",
         )
         hall.box(
             f"gate_{n}_top",
             (gate_x, gate_y, 2.15),
             (0.25, 0.51, 0.06),
+            "machine",
             "0.85 0.85 0.85 1",
         )
     hall.box(
         "security_screen",
         (sec_x + 7, 14 + lanes * 2.5, 2.0),
         (0.2, lanes * 2.5 + 2, 2.0),
+        "wall",
         "0.92 0.92 0.92 1",
     )
 
@@ -231,27 +256,34 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
                     f"seat_{z}_{r}_{c}",
                     (px, py, 0.45),
                     (0.28, 0.25, 0.04),
+                    "panel",
                     palette["accent"],
                 )
                 hall.box(
                     f"seat_back_{z}_{r}_{c}",
                     (px, py + 0.25, 0.75),
                     (0.28, 0.03, 0.3),
+                    "panel",
                     palette["accent"],
                 )
             hall.box(
                 f"seat_beam_{z}_{r}",
                 (zx + 3.5 * 0.65, py, 0.22),
                 (2.7, 0.06, 0.22),
+                "steel",
                 "0.3 0.3 0.3 1",
             )
     info_x = rng.uniform(x0 + 20, x0 + 50)
-    hall.cylinder("info_desk", info_x, 2.4, 1.2, 1.1, palette["sign"])
-    hall.box("info_sign", (info_x, 2.4, 4.0), (1.2, 0.1, 0.5), palette["island"])
+    hall.cylinder("info_desk", info_x, 2.4, 1.2, 1.1, "laminate", palette["sign"])
+    hall.box(
+        "info_sign", (info_x, 2.4, 4.0), (1.2, 0.1, 0.5), "sign", palette["island"]
+    )
 
     # Hanging wayfinding signs, bins and planters.
     for n, x in enumerate(_frange(x0 + 15, -x0 - 10, 22)):
-        hall.box(f"wayfinding_{n}", (x, 9.0, 4.6), (2.5, 0.08, 0.45), palette["sign"])
+        hall.box(
+            f"wayfinding_{n}", (x, 9.0, 4.6), (2.5, 0.08, 0.45), "sign", palette["sign"]
+        )
     for n in range(rng.randint(8, 14)):
         hall.cylinder(
             f"bin_{n}",
@@ -259,12 +291,13 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
             rng.choice([3.0, 52.0]),
             0.25,
             0.9,
+            "steel",
             "0.35 0.35 0.37 1",
         )
     for n in range(rng.randint(4, 8)):
         x, y = rng.uniform(x0 + 6, -x0 - 6), rng.choice([2.5, 55.0])
-        hall.cylinder(f"planter_{n}", x, y, 0.6, 0.6, "0.45 0.35 0.25 1")
-        hall.cylinder(f"plant_{n}", x, y, 0.5, 1.4, "0.20 0.50 0.25 1", z0=0.6)
+        hall.cylinder(f"planter_{n}", x, y, 0.6, 0.6, "planter")
+        hall.cylinder(f"plant_{n}", x, y, 0.5, 1.4, "leaf", z0=0.6)
 
     return {"island_xs": island_xs, "island_y0": island_y0, "security_x": sec_x}
 
@@ -426,8 +459,6 @@ def place_people(hall: Hall, layout: dict, rng: random.Random) -> list[dict]:
     return actors
 
 
-# Nearest distance the cameras draw; the Go1 sees the floor from 0.4 m.
-CAMERA_NEAR_M = 0.05
 EVENT_TYPES = ("fall", "fight", "weapon")
 FIGHT_S = 8.0
 SEE_AHEAD_M = 8.0
@@ -541,51 +572,6 @@ def _frange(start: float, stop: float, step: float):
         value += step
 
 
-def write_scene(hall: Hall, out: Path, seed: int, actors: list[dict]) -> None:
-    out.mkdir(parents=True, exist_ok=True)
-    geoms = "\n    ".join(hall.geoms)
-    bodies = "".join(
-        people.humanoid_xml(
-            a["name"],
-            a["scale"],
-            a["shirt"],
-            a["trousers"],
-            a["skin"],
-            a.get("knife", False),
-        )
-        for a in actors
-    )
-    # MuJoCo's clip planes are fractions of the model extent, which the
-    # compiler would otherwise take from the hall (about 200 m), clipping
-    # everything nearer than 2 m. Fix the extent and set absolute distances.
-    extent = math.hypot(hall.length, hall.depth, hall.height) / 2
-    near, far = CAMERA_NEAR_M / extent, (2 * extent + 10) / extent
-    xml = f"""<mujoco model="terminal-{seed}">
-  <statistic extent="{extent:.3f}" center="0 {hall.depth / 2:.1f} {hall.height / 2:.1f}"/>
-  <visual>
-    <global offwidth="1920" offheight="1080"/>
-    <headlight ambient="0.42 0.42 0.42" diffuse="0.30 0.30 0.30" specular="0 0 0"/>
-    <map znear="{near:.6g}" zfar="{far:.6g}"/>
-    <quality shadowsize="4096" numslices="16" numstacks="8"/>
-  </visual>
-  <asset>
-    <texture name="tiles" type="2d" builtin="checker" rgb1="0.80 0.79 0.76" rgb2="0.70 0.69 0.66" width="512" height="512"/>
-    <material name="floor" texture="tiles" texrepeat="1 1" texuniform="true" reflectance="0.15"/>
-  </asset>
-  <default><geom contype="0" conaffinity="0" group="1"/></default>
-  <worldbody>
-    <light directional="true" pos="0 {hall.depth / 2:.1f} 40" dir="0.3 0.4 -1" diffuse="0.55 0.55 0.52" castshadow="true"/>
-    {geoms}
-    {bodies}
-    <body name="robot_camera" mocap="true" pos="0 6 0.66">
-      <camera name="front" fovy="90" xyaxes="0 -1 0 0 0 1"/>
-    </body>
-  </worldbody>
-</mujoco>
-"""
-    (out / "scene.xml").write_text(xml)
-
-
 def generate(
     out: Path,
     seed: int = 0,
@@ -595,8 +581,12 @@ def generate(
     speed: float = 1.2,
     max_seconds: float | None = None,
     events: tuple[str, ...] = EVENT_TYPES,
+    floor_textures: Path | None = None,
 ) -> dict:
-    """Write scene.xml, route.json and scene.json to out; return the report."""
+    """Write layout.json, scene.xml, route, people and events; return the report.
+
+    floor_textures is fetch_textures.py's floor folder; None uses a checker.
+    """
     rng = random.Random(seed)
     hall = Hall(length=length, depth=depth)
     hall.islands = islands or rng.randint(
@@ -614,7 +604,17 @@ def generate(
         hall, layout, waypoints, list(events), events_rng, dresser(events_rng)
     )
     actors += event_actors
-    write_scene(hall, out, seed, actors)
+    out.mkdir(parents=True, exist_ok=True)
+    layout_doc = {
+        "schema": scene_mjcf.LAYOUT_SCHEMA,
+        "version": scene_mjcf.LAYOUT_VERSION,
+        "name": f"terminal-{seed}",
+        "seed": seed,
+        "hall": {"length": hall.length, "depth": hall.depth, "height": hall.height},
+        "objects": hall.objects,
+    }
+    (out / "layout.json").write_text(json.dumps(layout_doc, indent=1) + "\n")
+    scene_mjcf.write_scene(layout_doc, actors, out, floor_textures)
     (out / "people.json").write_text(json.dumps({"actors": actors}, indent=2) + "\n")
     (out / "events.json").write_text(json.dumps({"events": staged}, indent=2) + "\n")
     route = {
@@ -627,7 +627,7 @@ def generate(
     report = {
         "seed": seed,
         "islands": hall.islands,
-        "geoms": len(hall.geoms),
+        "objects": len(hall.objects),
         "people": len(actors),
         "events": [e["type"] for e in staged],
         "route_s": waypoints[-1]["t_s"],
@@ -636,6 +636,12 @@ def generate(
     }
     (out / "scene.json").write_text(json.dumps(report, indent=2) + "\n")
     return report
+
+
+def _fetch_textures(out: Path) -> Path:
+    import fetch_textures  # numpy and Pillow: only the CLI needs them
+
+    return fetch_textures.fetch(out)
 
 
 def main() -> None:
@@ -660,6 +666,15 @@ def main() -> None:
         default=",".join(EVENT_TYPES),
         help="comma-separated events to stage (fall, fight, weapon), or none",
     )
+    parser.add_argument(
+        "--textures",
+        type=Path,
+        default=Path("outputs/mujoco/assets/textures"),
+        help="CC0 floor textures; fetch_textures.py downloads them if missing",
+    )
+    parser.add_argument(
+        "--no-textures", action="store_true", help="checker floor; needs no download"
+    )
     args = parser.parse_args()
     events = () if args.events == "none" else tuple(args.events.split(","))
     unknown = set(events) - set(EVENT_TYPES)
@@ -674,6 +689,7 @@ def main() -> None:
         args.speed,
         args.max_seconds,
         events,
+        None if args.no_textures else _fetch_textures(args.textures),
     )
     print(json.dumps(report))
 

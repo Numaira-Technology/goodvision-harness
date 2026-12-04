@@ -19,6 +19,7 @@ pytest.importorskip("av")
 TOOL = Path(__file__).resolve().parents[1] / "tools/mujoco/airport_mvp"
 sys.path.insert(0, str(TOOL))
 generator = importlib.import_module("generate_terminal")
+materials = importlib.import_module("materials")
 labels = importlib.import_module("labels")
 people = importlib.import_module("people")
 render = importlib.import_module("render_route")
@@ -45,6 +46,7 @@ def scene(actor: dict, wall_x: float | None = None) -> tuple:
     )
     xml = f"""<mujoco>
   <default><geom contype="0" conaffinity="0"/></default>
+  <asset>{materials.mjcf_assets(None)}</asset>
   <worldbody>
     <geom name="floor" type="plane" size="50 50 0.1"/>
     {wall}{body}
@@ -157,7 +159,7 @@ def test_camera_draws_from_the_floor_at_its_feet_to_the_far_wall(
     assert near <= 0.1, (
         f"the camera clips everything nearer than {near:.2f} m, hiding the "
         "floor and people close to the robot; set <map znear> from "
-        "CAMERA_NEAR_M and a fixed <statistic extent> in write_scene"
+        "CAMERA_NEAR_M and a fixed <statistic extent> in scene_mjcf.write_scene"
     )
     hall = json.loads((out / "scene.json").read_text())
     diagonal = math.dist(hall["bounds_min_m"], hall["bounds_max_m"])

@@ -56,8 +56,8 @@ def humanoid_xml(
     # Blade along the hand's +X: forward when the forearm hangs down.
     blade = (
         f"""
-            <geom name="{name}_knife_handle" type="box" pos="0.02 0 {-0.29 * s:.3f}" size="0.05 0.014 0.018" rgba="0.08 0.08 0.08 1"/>
-            <geom name="{name}_knife_blade" type="box" pos="0.19 0 {-0.29 * s:.3f}" size="0.12 0.006 0.022" rgba="0.80 0.82 0.85 1"/>"""
+            <geom name="{name}_knife_handle" type="box" pos="0.02 0 {-0.29 * s:.3f}" size="0.05 0.014 0.018" material="rubber" rgba="0.08 0.08 0.08 1"/>
+            <geom name="{name}_knife_blade" type="box" pos="0.19 0 {-0.29 * s:.3f}" size="0.12 0.006 0.022" material="blade" rgba="0.80 0.82 0.85 1"/>"""
         if knife
         else ""
     )
@@ -66,11 +66,11 @@ def humanoid_xml(
         return f"""
       <body name="{name}_thigh_{side}" pos="0 {y:.3f} 0">
         <joint name="{name}_hip_{side}" type="hinge" axis="0 1 0"/>
-        <geom type="capsule" fromto="0 0 0 0 0 {-0.44 * s:.3f}" size="{0.07 * s:.3f}" rgba="{trousers}"/>
+        <geom type="capsule" fromto="0 0 0 0 0 {-0.44 * s:.3f}" size="{0.07 * s:.3f}" material="cloth" rgba="{trousers}"/>
         <body name="{name}_shin_{side}" pos="0 0 {-0.44 * s:.3f}">
           <joint name="{name}_knee_{side}" type="hinge" axis="0 1 0"/>
-          <geom type="capsule" fromto="0 0 0 0 0 {-0.42 * s:.3f}" size="{0.055 * s:.3f}" rgba="{trousers}"/>
-          <geom type="box" pos="{0.05 * s:.3f} 0 {-0.45 * s:.3f}" size="{0.11 * s:.3f} {0.045 * s:.3f} {0.03 * s:.3f}" rgba="0.12 0.12 0.12 1"/>
+          <geom type="capsule" fromto="0 0 0 0 0 {-0.42 * s:.3f}" size="{0.055 * s:.3f}" material="cloth" rgba="{trousers}"/>
+          <geom type="box" pos="{0.05 * s:.3f} 0 {-0.45 * s:.3f}" size="{0.11 * s:.3f} {0.045 * s:.3f} {0.03 * s:.3f}" material="rubber" rgba="0.12 0.12 0.12 1"/>
         </body>
       </body>"""
 
@@ -79,20 +79,20 @@ def humanoid_xml(
         <body name="{name}_upperarm_{side}" pos="0 {y:.3f} {0.47 * s:.3f}">
           <joint name="{name}_shoulder_{side}" type="hinge" axis="0 1 0"/>
           <joint name="{name}_abduct_{side}" type="hinge" axis="1 0 0"/>
-          <geom type="capsule" fromto="0 0 0 0 0 {-0.29 * s:.3f}" size="{0.045 * s:.3f}" rgba="{shirt}"/>
+          <geom type="capsule" fromto="0 0 0 0 0 {-0.29 * s:.3f}" size="{0.045 * s:.3f}" material="cloth" rgba="{shirt}"/>
           <body name="{name}_forearm_{side}" pos="0 0 {-0.29 * s:.3f}">
             <joint name="{name}_elbow_{side}" type="hinge" axis="0 1 0"/>
-            <geom type="capsule" fromto="0 0 0 0 0 {-0.25 * s:.3f}" size="{0.04 * s:.3f}" rgba="{skin}"/>
-            <geom type="sphere" pos="0 0 {-0.29 * s:.3f}" size="{0.05 * s:.3f}" rgba="{skin}"/>{blade if side == "r" else ""}
+            <geom type="capsule" fromto="0 0 0 0 0 {-0.25 * s:.3f}" size="{0.04 * s:.3f}" material="skin" rgba="{skin}"/>
+            <geom type="sphere" pos="0 0 {-0.29 * s:.3f}" size="{0.05 * s:.3f}" material="skin" rgba="{skin}"/>{blade if side == "r" else ""}
           </body>
         </body>"""
 
     return f"""
     <body name="{name}" pos="0 0 {pelvis_z:.3f}">
       <freejoint name="{name}_root"/>
-      <geom type="capsule" fromto="0 0 0.02 0 0 {0.48 * s:.3f}" size="{0.15 * s:.3f}" rgba="{shirt}"/>
-      <geom type="sphere" pos="0 0 {0.67 * s:.3f}" size="{0.11 * s:.3f}" rgba="{skin}"/>
-      <geom type="sphere" pos="{-0.02 * s:.3f} 0 {0.71 * s:.3f}" size="{0.10 * s:.3f}" rgba="0.10 0.08 0.06 1"/>
+      <geom type="capsule" fromto="0 0 0.02 0 0 {0.48 * s:.3f}" size="{0.15 * s:.3f}" material="cloth" rgba="{shirt}"/>
+      <geom type="sphere" pos="0 0 {0.67 * s:.3f}" size="{0.11 * s:.3f}" material="skin" rgba="{skin}"/>
+      <geom type="sphere" pos="{-0.02 * s:.3f} 0 {0.71 * s:.3f}" size="{0.10 * s:.3f}" material="cloth" rgba="0.10 0.08 0.06 1"/>
       {leg("l", 0.09 * s)}{leg("r", -0.09 * s)}
       <body name="{name}_chest" pos="0 0 0">{arm("l", 0.2 * s)}{arm("r", -0.2 * s)}
       </body>

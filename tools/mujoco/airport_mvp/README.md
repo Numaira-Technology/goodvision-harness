@@ -4,10 +4,37 @@ Renders a robot-dog camera (0.66 m high) walking a patrol route through a
 generated airport departure hall in MuJoCo, as a cheaper alternative to the
 Isaac Sim trial in [`tools/isaac_sim/fukuoka_1f`](../../isaac_sim/fukuoka_1f).
 The camera either glides along the route or rides a simulated Unitree Go1
-that walks it with a trained policy, so the picture shakes with the gait. MuJoCo 4.1 renders on a CPU on macOS and Linux; no GPU is needed.
+that walks it with a trained policy, so the picture shakes with the gait.
+Frames are drawn by MuJoCo's physically based Filament renderer (or its classic
+OpenGL renderer) on an ordinary laptop; no GPU server is needed.
 
 The halls have walking and queuing people and three staged events (a fall, a
 fight and a person holding a knife), so a walk can feed the event detectors.
+
+## Pipeline
+
+Stages hand over files, so each can be replaced without touching the others:
+
+| Stage | Module | Writes | Replaceable by |
+| --- | --- | --- | --- |
+| Layout | `generate_terminal.py` | `layout.json`: the hall as named boxes and cylinders, each with a material | a BIM or CAD import writing the same file |
+| People and events | `generate_terminal.py`, `people.py` | `people.json`, `events.json`: scripts on the route's clock | motion capture clips behind the same scripts |
+| Scene | `scene_mjcf.py`, `materials.py` | `scene.xml`: the MuJoCo scene, the only MJCF writer | another engine's scene writer reading `layout.json` |
+| Robot | `walk_robot.py` | `robot-trace.csv`: camera pose per frame | another robot and policy |
+| Render | `render_route.py` | `walk.mp4`, `result.json` | `--renderer filament` or `classic`; a new backend is one class with `render(data)` |
+| Labels | `labels.py` | `labels.json`, `event-visibility.csv` | independent of the renderer: rays on the same geometry |
+
+`layout.json` carries `schema` and `version`; `scene_mjcf.write_scene` refuses
+any other version. Materials are physical (`roughness`, `metallic`, planar
+`reflectance`), so the classic renderer and Filament shade the same scene.
+Every object must name a material from `materials.MATERIALS`; an unknown one
+stops the generator.
+
+Lens distortion and sensor effects (noise, motion blur, exposure, compression)
+belong to a sensor stage between rendering and labels, applied to the frames
+and to the label projection alike: the classic renderer ignores MuJoCo's
+camera `distortion`, and Filament does not apply it yet. It waits for
+calibration against the real robot's videos.
 
 ## Generated halls
 
@@ -20,6 +47,13 @@ column lines, a security checkpoint, seating, signs and bins. It also writes a
 patrol route: the landside aisle, then a serpentine through the aisles between
 islands at 1.2 m/s. The seed sets the island count, zone positions and colours;
 the same seed always gives the same scene and route.
+
+Materials follow the photographed halls: a polished light granite floor in
+1.2 m tiles (a CC0 texture from ambientCG, which `fetch_textures.py` downloads
+at a pinned SHA-256 and tiles; `--no-textures` uses a checker instead),
+skylight strips in every column bay, brushed steel stanchions, bins and
+seating. Filament lights the hall with the skylit environment, ceiling
+downlights every 12 m and the sun through the facades.
 
 ## People
 
@@ -78,10 +112,12 @@ body itself is not drawn in the hall.
 ## Run
 
 Install the `sim` extra (MuJoCo and PyAV, pinned in `pyproject.toml`) into a
-Python 3.11+ environment, then run from the repository root:
+Python 3.12 environment, then run from the repository root. Filament's Python
+helpers need Python 3.12; on 3.11 render with `--renderer classic`.
 
 ```sh
 python -m pip install '.[sim]'
+# Downloads the floor texture on first use.
 python tools/mujoco/airport_mvp/generate_terminal.py --seed 7 --out outputs/mujoco/terminal-7
 # Gridded top view in metres; --cut-z hides the ceiling.
 python tools/mujoco/airport_mvp/render_route.py outputs/mujoco/terminal-7/scene.xml \
@@ -102,8 +138,8 @@ passes it (`robot_passes_s`). `route.json` lists waypoints as `t_s`, `x`, `y`
 (metres) and `yaw_deg` (counter-clockwise from +X), with `camera_height_m` and
 `camera_pitch_deg` (positive looks down). A run writes `walk.mp4`,
 `camera-trace.csv`, `labels.json`, `event-visibility.csv` and `result.json`
-with the render time per frame. `--labels-only` writes everything but the
-video in a few seconds.
+with the render time per frame, the renderer, the Python version and the git
+commit. `--labels-only` writes everything but the video in a few seconds.
 
 ## Labels
 
@@ -130,12 +166,16 @@ of pitch (standard deviations); the robot stays within 0.17 m of the route
 for 5.5 s and the person with the knife for 15.3 s, against 5.6, 5.8 and 15.1 s
 for the gliding camera below.
 
-Seed 7 (5 islands, 590 geoms, 36 people including 4 in events) gives a 206 s
+Seed 7 (5 islands, 590 objects, 36 people including 4 in events) gives a 206 s
 walk: 5146 frames at 960x540 and 25 fps rendered in 99 s (19 ms per frame),
 112 s including labels and H.264 encoding, on an Apple Silicon Mac; labels
 alone take 3 s. The robot sees the fall for 5.6 s, the fight for 5.8 s of its
 8 s and the person with the knife for 15 s. Curved surfaces use 16 slices and
 8 stacks; MuJoCo's default 28/16 took 27 ms per frame with the people.
+
+With Filament, the same Go1 walk renders in 32 s (6.2 ms per frame) and
+55 s including labels and encoding; the labels are unchanged, since they come
+from rays.
 
 ## Tests
 
@@ -159,3 +199,9 @@ walks 45 s of two routes and checks that the robot stays on the route and
 within 0.4 m of where the route is at each moment, that the camera rides at
 the route's height and moves with the gait, and that the renderer reads the
 trace frame by frame.
+
+`tests/test_mujoco_render.py` checks that the floor texture atlas is
+reproducible polished tiles with darker joints, and that both renderers draw
+the floor just ahead of the robot, which fails if the clip planes revert to
+MuJoCo's extent-relative defaults. Rendering needs OpenGL: the renderer tests
+run on macOS and where `MUJOCO_GL` is set, and skip on the CPU-only CI runner.

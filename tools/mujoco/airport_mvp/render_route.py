@@ -13,6 +13,11 @@ With events.json beside the scene, a walk also writes labels.json and
 event-visibility.csv (see labels.py); --labels-only skips the video. With
 --trace robot-trace.csv from walk_robot.py, the camera follows the simulated
 robot's gait instead of gliding along the route.
+
+--renderer picks how frames are drawn from the same scene: filament (default;
+MuJoCo's physically based renderer, needs Python 3.12 or newer) or classic
+(MuJoCo's OpenGL renderer). Labels come from rays, so they do not depend on
+the renderer.
 """
 
 from __future__ import annotations
@@ -21,6 +26,8 @@ import argparse
 import csv
 import json
 import platform
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -52,6 +59,69 @@ def interpolate(waypoints: list[dict], t: float) -> tuple[float, float, float]:
 
 
 Pose = tuple[float, np.ndarray, np.ndarray]  # t_s, position, quaternion (w, x, y, z)
+
+
+class ClassicRenderer:
+    """MuJoCo's OpenGL renderer (Phong shading, at most 8 lights)."""
+
+    def __init__(self, model: mujoco.MjModel, width: int, height: int) -> None:
+        self.renderer = mujoco.Renderer(model, height, width)
+
+    def render(self, data: mujoco.MjData) -> np.ndarray:
+        self.renderer.update_scene(data, camera="front")
+        return self.renderer.render()
+
+
+class FilamentRenderer:
+    """MuJoCo's Filament renderer: PBR materials, photometric lights, SSAO."""
+
+    def __init__(self, model: mujoco.MjModel, width: int, height: int) -> None:
+        if sys.version_info < (3, 12):
+            raise SystemExit(
+                "MuJoCo's Filament Python helpers need Python 3.12 or newer "
+                "(collections.abc.Buffer); use a 3.12 environment or "
+                "--renderer classic"
+            )
+        from mujoco import mjrf
+        from mujoco.rendering.filament import model_scene
+        from mujoco.rendering.filament import renderer as filament
+
+        self.model = model
+        self.context = mjrf.Context(mjrf.ContextConfig())
+        self.renderer = filament.Renderer(self.context)
+        self.scene = model_scene.ModelScene(
+            self.context, model, self.renderer.scene("scene")
+        )
+        self.pixels = np.empty((height, width, 3), dtype=np.uint8)
+        self.renderer.target("frame", self.pixels)
+        self.camera = mujoco.MjvCamera()
+        self.camera.type = mujoco.mjtCamera.mjCAMERA_FIXED
+        self.camera.fixedcamid = model.camera("front").id
+        self._view = filament.View
+
+    def render(self, data: mujoco.MjData) -> np.ndarray:
+        self.scene.update(data)
+        gl_camera = mujoco.mjv_camera2GLCamera(self.model, data, self.camera)
+        self.renderer.render(
+            [self._view(scene="scene", target="frame", camera=gl_camera)]
+        )
+        return self.pixels.copy()
+
+
+RENDERERS = {"filament": FilamentRenderer, "classic": ClassicRenderer}
+
+
+def _git_commit() -> str | None:
+    try:
+        return subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+            cwd=Path(__file__).parent,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
 
 
 def route_poses(route: dict, fps: int) -> list[Pose]:
@@ -182,14 +252,10 @@ def render_route(
     height: int,
     fps: int,
     video: bool = True,
+    renderer_name: str = "filament",
 ) -> dict:
-    # MuJoCo scales the clipping planes by the model extent; in a 150 m hall
-    # the default near plane (1% of extent) cuts the floor in front of a
-    # 0.66 m camera. Pin them in metres instead.
-    model.vis.map.znear = 0.05 / model.stat.extent
-    model.vis.map.zfar = 500.0 / model.stat.extent
     data = mujoco.MjData(model)
-    renderer = mujoco.Renderer(model, height, width) if video else None
+    renderer = RENDERERS[renderer_name](model, width, height) if video else None
     labeler = labels.EventLabeler(model, events, width, height)
     count = len(poses)
     start, end = poses[0][0], poses[-1][0]
@@ -211,8 +277,7 @@ def render_route(
         mujoco.mj_forward(model, data)
         labeler.frame(data, t)
         if container is not None:
-            renderer.update_scene(data, camera="front")
-            frame = av.VideoFrame.from_ndarray(renderer.render(), format="rgb24")
+            frame = av.VideoFrame.from_ndarray(renderer.render(data), format="rgb24")
             render_s += time.perf_counter() - frame_began
             container.mux(stream.encode(frame))
         trace.append(",".join(f"{v:.5f}" for v in (t, *position, *quat)))
@@ -234,7 +299,10 @@ def render_route(
         "events_visible_s": {
             f"{n}:{e['type']}": e["visible_s"] for n, e in enumerate(staged)
         },
+        "renderer": renderer_name if video else None,
         "mujoco": mujoco.__version__,
+        "python": platform.python_version(),
+        "git_commit": _git_commit(),
         "host": f"{platform.system()} {platform.machine()}",
     }
     (out / "result.json").write_text(json.dumps(result, indent=2) + "\n")
@@ -266,6 +334,7 @@ def main() -> None:
         type=Path,
         help="robot-trace.csv from walk_robot.py: camera poses with the gait",
     )
+    parser.add_argument("--renderer", choices=sorted(RENDERERS), default="filament")
     parser.add_argument(
         "--labels-only",
         action="store_true",
@@ -309,6 +378,7 @@ def main() -> None:
         args.height,
         args.fps,
         video=not args.labels_only,
+        renderer_name=args.renderer,
     )
     print(json.dumps(result, indent=2))
 

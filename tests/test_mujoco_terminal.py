@@ -1,7 +1,8 @@
 """Generated terminals must keep the robot and people clear of everything.
 
-Runs without MuJoCo: the generator only writes MJCF, which is parsed here,
-and people's positions come from the same pure functions the renderer uses.
+Runs without MuJoCo: obstacles come from layout.json, the generator's output
+that every renderer reads, and people's positions from the same pure functions
+the renderer uses.
 """
 
 from __future__ import annotations
@@ -11,7 +12,6 @@ import itertools
 import json
 import math
 import sys
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -28,13 +28,13 @@ PERSON_TO_PERSON_M = 0.6
 SEEDS = range(12)
 
 
-def generate(tmp_path: Path, seed: int) -> tuple[list[ET.Element], dict, list[dict]]:
+def generate(tmp_path: Path, seed: int) -> tuple[list[dict], dict, list[dict]]:
     out = tmp_path / f"terminal-{seed}"
     generator.generate(out, seed=seed)
-    scene = ET.parse(out / "scene.xml").getroot()
+    objects = json.loads((out / "layout.json").read_text())["objects"]
     route = json.loads((out / "route.json").read_text())
     actors = json.loads((out / "people.json").read_text())["actors"]
-    return scene.find("worldbody").findall("geom"), route, actors
+    return objects, route, actors
 
 
 def staged_events(tmp_path: Path, seed: int) -> list[dict]:
@@ -51,13 +51,13 @@ def segment_points(a: tuple, b: tuple, step: float) -> list[tuple[float, float]]
     ]
 
 
-def obstacle_distance(geom: ET.Element, x: float, y: float) -> float | None:
-    """Horizontal distance from (x, y) to a geom that a 1.2 m robot could hit."""
-    if geom.get("name") == "floor" or geom.get("type") not in ("box", "cylinder"):
+def obstacle_distance(obj: dict, x: float, y: float) -> float | None:
+    """Horizontal distance from (x, y) to an object a 1.2 m robot could hit."""
+    if obj["name"] == "floor":
         return None
-    px, py, pz = map(float, geom.get("pos").split())
-    size = list(map(float, geom.get("size").split()))
-    if geom.get("type") == "box":
+    px, py, pz = obj["pos"]
+    size = obj["size"]
+    if obj["shape"] == "box":
         hx, hy, hz = size
         if pz - hz > ROBOT_HEIGHT_M:
             return None
@@ -69,8 +69,8 @@ def obstacle_distance(geom: ET.Element, x: float, y: float) -> float | None:
     return max(math.hypot(x - px, y - py) - radius, 0.0)
 
 
-def nearest_obstacle(geoms: list[ET.Element], x: float, y: float) -> tuple[float, str]:
-    found = [(obstacle_distance(g, x, y), g.get("name")) for g in geoms]
+def nearest_obstacle(objects: list[dict], x: float, y: float) -> tuple[float, str]:
+    found = [(obstacle_distance(o, x, y), o["name"]) for o in objects]
     return min((d, n) for d, n in found if d is not None)
 
 
@@ -209,7 +209,9 @@ def test_events_can_be_turned_off(tmp_path: Path) -> None:
 def test_same_seed_gives_same_scene_route_and_people(tmp_path: Path) -> None:
     first = generate(tmp_path / "a", 5)
     second = generate(tmp_path / "b", 5)
-    assert [ET.tostring(g) for g in first[0]] == [ET.tostring(g) for g in second[0]]
+    assert first[0] == second[0]
+    scene = "terminal-5/scene.xml"
+    assert (tmp_path / "a" / scene).read_text() == (tmp_path / "b" / scene).read_text()
     assert first[1:] == second[1:]
     assert staged_events(tmp_path / "a", 5) == staged_events(tmp_path / "b", 5)
 

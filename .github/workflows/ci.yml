@@ -195,7 +195,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.12'
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Install the simulation extra
@@ -205,7 +205,7 @@ jobs:
       - name: Check generated scenes, people, events, labels and the Go1 gait
         env:
           MUJOCO_GO1_REQUIRED: '1'
-        run: python -m pytest tests/test_mujoco_terminal.py tests/test_mujoco_labels.py tests/test_mujoco_gait.py
+        run: python -m pytest tests/test_mujoco_terminal.py tests/test_mujoco_labels.py tests/test_mujoco_gait.py tests/test_mujoco_render.py
 
   preview-browser:
     name: Preview layouts and live recordings (Chromium)
