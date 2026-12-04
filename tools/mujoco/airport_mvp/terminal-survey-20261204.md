@@ -102,6 +102,42 @@ and 12.4 m between facing counters, where two standard queues and the
 circulation between them need about 13-19 m. Deepening the queues to
 standard therefore also needs islands further apart than one 18 m bay.
 
+## Dimensions measured from photos
+
+Single-view metrology on five photos whose originals carry a 35 mm equivalent
+focal length in EXIF (read through the Commons API). The focal length in pixels
+comes from the full sensor diagonal; the principal point is the image centre
+and roll is ignored. Standing people found by YOLO26-S, taken as 1.65 m tall,
+fix the camera height and pitch by least squares; ground pixels are then
+intersected with the floor. Counter screens are intersected with the vertical
+plane of the counter row, whose direction is the one that makes the screens
+evenly spaced (a free angle; checked against the row's base where visible).
+
+| Photo | Camera fit | Counter pitch | Queue: counter face to front stanchion | Check |
+| --- | --- | --- | --- | --- |
+| Shenzhen T3, China Southern D | 1.74 m, 4 deg down, 11 px rms | 2.50 m (6 pitches, spread 0.08) | 5.6 and 5.9 m (two rows) | ball-top VIP posts 1.12-1.14 m |
+| Chengdu Tianfu, Sichuan Airlines B | 1.75 m, 3 deg down, 20 px rms | pairs: 3.84 m module (spread 0.02), 1.46 m within a pair, 1.92 m per counter | 5.9 m priority lane; economy maze 8.4-10.3 m | |
+| Hangzhou Xiaoshan, island H | 1.53 m, 10 deg up, 22 px rms | 1.80 m (spread 0.08) | stanchion row 4.5 m from the counter front (row direction from two base points, which disagrees with the screens' direction: uncertain) | retractable-belt post 0.97 m |
+| Shanghai Hongqiao T2, Juneyao E | 1.73 m, 1 deg up, 32 px rms (poor) | 1.7 m, unreliable (spread 0.21) | maze front 10.6-11.8 m; kiosk row 11.3 m | |
+| Guangzhou Baiyun T2, islands E-G | 1.73 m, 5 deg up, 31 px rms | not measurable: island ends lie within 100 px of the horizon | | |
+
+Scale uncertainty is about +/-10 %: people vary by 4 % around 1.65 m, and the
+two post checks read 0.97 m (a 1.0 m post) and 1.12-1.14 m (posts of about
+1.0-1.05 m), so the Shenzhen figures may be up to 10 % high. Counter screens
+hang 2.2-2.9 m above the floor.
+
+Against the generator:
+
+| Quantity | Measured | Generator |
+| --- | --- | --- |
+| Counter pitch | 1.8-2.5 m; often in pairs sharing a belt (3.8 m module) | 3.0 m |
+| Queue depth, counter face to front stanchion | 4.5-6 m (single lanes), 8-12 m (economy mazes) | 1.8 m |
+| Stanchion height | about 1.0 m | 1.0 m |
+| Overhead counter screens | 2.2-2.9 m high | none (desk monitors only) |
+
+Island width and the spacing between islands could not be measured from these
+photos; they need a nearer view of island ends or drawings.
+
 ## Photos
 
 - Shanghai Hongqiao T2: [Shanghai Hongqiao International Airport Terminal 2 Check in Hall](https://commons.wikimedia.org/wiki/File:Shanghai_Hongqiao_International_Airport_Terminal_2_Check_in_Hall.jpg) (CC BY-SA 2.5); [Shanghai Hongqiao International Airport Terminal 2 Check in Hall 20121117](https://commons.wikimedia.org/wiki/File:Shanghai_Hongqiao_International_Airport_Terminal_2_Check_in_Hall_20121117.JPG) (CC BY-SA 3.0); [201604 check-in area at SHA T2](https://commons.wikimedia.org/wiki/File:201604_check-in_area_at_SHA_T2.JPG) (CC BY-SA 4.0); [201806 MU and FM Check-in Terminals at Area B of SHA T2](https://commons.wikimedia.org/wiki/File:201806_MU_and_FM_Check-in_Terminals_at_Area_B_of_SHA_T2.jpg) (CC BY-SA 4.0); [China Eastern Airlines check-in area C at ZSSS T2 (20191112130719)](https://commons.wikimedia.org/wiki/File:China_Eastern_Airlines_check-in_area_C_at_ZSSS_T2_(20191112130719).jpg) (CC BY-SA 4.0); [Juneyao Airlines check-in area E at ZSSS T2 (20191112133450)](https://commons.wikimedia.org/wiki/File:Juneyao_Airlines_check-in_area_E_at_ZSSS_T2_(20191112133450).jpg) (CC BY-SA 4.0)
