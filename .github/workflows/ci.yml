@@ -188,7 +188,7 @@ jobs:
         run: python -m pytest tests/test_sam3_onnx.py tests/test_sam3_onnx_package.py workers/detector_rich_label/test_contract.py
 
   mujoco-sim:
-    name: MuJoCo terminal scenes and event labels (no GPU)
+    name: MuJoCo terminal scenes, labels and Go1 gait (no GPU)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -200,8 +200,12 @@ jobs:
           cache-dependency-path: pyproject.toml
       - name: Install the simulation extra
         run: python -m pip install '.[dev,sim]'
-      - name: Check generated scenes, people, events and visibility labels
-        run: python -m pytest tests/test_mujoco_terminal.py tests/test_mujoco_labels.py
+      - name: Fetch the pinned Go1 model and walking policy
+        run: python tools/mujoco/airport_mvp/fetch_go1.py
+      - name: Check generated scenes, people, events, labels and the Go1 gait
+        env:
+          MUJOCO_GO1_REQUIRED: '1'
+        run: python -m pytest tests/test_mujoco_terminal.py tests/test_mujoco_labels.py tests/test_mujoco_gait.py
 
   preview-browser:
     name: Preview layouts and live recordings (Chromium)

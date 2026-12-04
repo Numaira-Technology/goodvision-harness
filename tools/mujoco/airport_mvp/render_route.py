@@ -10,12 +10,15 @@ degrees (counter-clockwise from +X), keyed by t_s.
         --plan --cut-z 6 --out outputs/mujoco/terminal-7/plan
 
 With events.json beside the scene, a walk also writes labels.json and
-event-visibility.csv (see labels.py); --labels-only skips the video.
+event-visibility.csv (see labels.py); --labels-only skips the video. With
+--trace robot-trace.csv from walk_robot.py, the camera follows the simulated
+robot's gait instead of gliding along the route.
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import platform
 import time
@@ -46,6 +49,36 @@ def interpolate(waypoints: list[dict], t: float) -> tuple[float, float, float]:
     y = np.interp(t, times, [w["y"] for w in waypoints])
     yaws = np.unwrap(np.radians([w["yaw_deg"] for w in waypoints]))
     return float(x), float(y), float(np.degrees(np.interp(t, times, yaws)))
+
+
+Pose = tuple[float, np.ndarray, np.ndarray]  # t_s, position, quaternion (w, x, y, z)
+
+
+def route_poses(route: dict, fps: int) -> list[Pose]:
+    """A camera gliding along the route at a fixed height: no gait."""
+    waypoints = route["waypoints"]
+    height_m = route.get("camera_height_m", 0.66)
+    pitch = route.get("camera_pitch_deg", 0.0)
+    start, end = waypoints[0]["t_s"], waypoints[-1]["t_s"]
+    poses = []
+    for index in range(round((end - start) * fps) + 1):
+        t = start + index / fps
+        x, y, yaw = interpolate(waypoints, t)
+        poses.append((t, np.array([x, y, height_m]), camera_quat(yaw, pitch)))
+    return poses
+
+
+def trace_poses(path: Path) -> list[Pose]:
+    """Camera poses recorded by walk_robot.py, one row per frame."""
+    with path.open() as handle:
+        return [
+            (
+                float(row["t_s"]),
+                np.array([float(row[k]) for k in ("x", "y", "z")]),
+                np.array([float(row[k]) for k in ("qw", "qx", "qy", "qz")]),
+            )
+            for row in csv.DictReader(handle)
+        ]
 
 
 def render_plan(
@@ -141,7 +174,7 @@ def render_plan(
 
 def render_route(
     model: mujoco.MjModel,
-    route: dict,
+    poses: list[Pose],
     actors: list[dict],
     events: list[dict],
     out: Path,
@@ -158,14 +191,11 @@ def render_route(
     data = mujoco.MjData(model)
     renderer = mujoco.Renderer(model, height, width) if video else None
     labeler = labels.EventLabeler(model, events, width, height)
-    waypoints = route["waypoints"]
-    height_m = route.get("camera_height_m", 0.66)
-    pitch = route.get("camera_pitch_deg", 0.0)
-    start, end = waypoints[0]["t_s"], waypoints[-1]["t_s"]
-    count = round((end - start) * fps) + 1
+    count = len(poses)
+    start, end = poses[0][0], poses[-1][0]
     out.mkdir(parents=True, exist_ok=True)
 
-    trace = ["t_s,x,y,yaw_deg"]
+    trace = ["t_s,x,y,z,qw,qx,qy,qz"]
     render_s = 0.0
     began = time.perf_counter()
     # Stream frames to the encoder so memory stays flat over long walks.
@@ -173,12 +203,10 @@ def render_route(
     if container is not None:
         stream = container.add_stream("libx264", rate=fps)
         stream.width, stream.height, stream.pix_fmt = width, height, "yuv420p"
-    for index in range(count):
-        t = start + index / fps
-        x, y, yaw = interpolate(waypoints, t)
+    for t, position, quat in poses:
         frame_began = time.perf_counter()
-        data.mocap_pos[0] = (x, y, height_m)
-        data.mocap_quat[0] = camera_quat(yaw, pitch)
+        data.mocap_pos[0] = position
+        data.mocap_quat[0] = quat
         people.apply(model, data, actors, t)
         mujoco.mj_forward(model, data)
         labeler.frame(data, t)
@@ -187,7 +215,7 @@ def render_route(
             frame = av.VideoFrame.from_ndarray(renderer.render(), format="rgb24")
             render_s += time.perf_counter() - frame_began
             container.mux(stream.encode(frame))
-        trace.append(f"{t:.3f},{x:.3f},{y:.3f},{yaw:.2f}")
+        trace.append(",".join(f"{v:.5f}" for v in (t, *position, *quat)))
     if container is not None:
         container.mux(stream.encode())
         container.close()
@@ -234,6 +262,11 @@ def main() -> None:
     parser.add_argument("--height", type=int, default=540)
     parser.add_argument("--fps", type=int, default=25)
     parser.add_argument(
+        "--trace",
+        type=Path,
+        help="robot-trace.csv from walk_robot.py: camera poses with the gait",
+    )
+    parser.add_argument(
         "--labels-only",
         action="store_true",
         help="compute labels.json and the camera trace without rendering video",
@@ -259,13 +292,16 @@ def main() -> None:
     if args.route is None:
         parser.error("route is required unless --plan is given")
     route = json.loads(args.route.read_text())
+    poses = trace_poses(args.trace) if args.trace else route_poses(route, args.fps)
+    if args.trace and abs((poses[1][0] - poses[0][0]) * args.fps - 1) > 1e-6:
+        parser.error(f"{args.trace} was not recorded at --fps {args.fps}")
     events_file = args.scene.parent / "events.json"
     events = (
         json.loads(events_file.read_text())["events"] if events_file.exists() else []
     )
     result = render_route(
         model,
-        route,
+        poses,
         actors,
         events,
         args.out,

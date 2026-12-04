@@ -125,7 +125,15 @@ def test_every_staged_event_is_seen_by_the_robot(tmp_path: Path, seed: int) -> N
     actors = json.loads((out / "people.json").read_text())["actors"]
     events = json.loads((out / "events.json").read_text())["events"]
     render.render_route(
-        model, route, actors, events, out / "run", WIDTH, HEIGHT, 5, video=False
+        model,
+        render.route_poses(route, 5),
+        actors,
+        events,
+        out / "run",
+        WIDTH,
+        HEIGHT,
+        5,
+        video=False,
     )
     staged = json.loads((out / "run" / "labels.json").read_text())["events"]
     for event in staged:

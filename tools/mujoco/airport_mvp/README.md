@@ -3,8 +3,8 @@
 Renders a robot-dog camera (0.66 m high) walking a patrol route through a
 generated airport departure hall in MuJoCo, as a cheaper alternative to the
 Isaac Sim trial in [`tools/isaac_sim/fukuoka_1f`](../../isaac_sim/fukuoka_1f).
-No robot physics runs: the camera is placed directly on the route, frame by
-frame. MuJoCo 4.1 renders on a CPU on macOS and Linux; no GPU is needed.
+The camera either glides along the route or rides a simulated Unitree Go1
+that walks it with a trained policy, so the picture shakes with the gait. MuJoCo 4.1 renders on a CPU on macOS and Linux; no GPU is needed.
 
 The halls have walking and queuing people and three staged events (a fall, a
 fight and a person holding a knife), so a walk can feed the event detectors.
@@ -48,6 +48,30 @@ Event people draw from their own seed stream, like the walkers.
 Axes: +X along the hall (landside entrance at -X), +Y from the landside facade
 (y = 0) toward airside, +Z up, in metres.
 
+## Gait
+
+`walk_robot.py` walks a Unitree Go1 (MuJoCo Menagerie model, BSD-3-Clause)
+along the route in MuJoCo physics, driven by the joystick policy Google
+DeepMind trained and deployed on a real Go1 for
+[MuJoCo Playground](https://playground.mujoco.org/) (ONNX, Apache-2.0).
+`fetch_go1.py` downloads both at pinned commits and checks every file's
+SHA-256; they stay in `outputs/mujoco/assets/go1`, out of the repository.
+
+Each 50 Hz control step commands the body velocity that takes the robot to
+where the route is at that moment: the route's own velocity plus a
+proportional correction for position and heading. Events run on the route's
+clock, so the robot has to keep to it, not just to the path. The floor is flat
+and the route keeps 0.5 m from obstacles, so the physics scene holds only the
+floor and the robot; the walk stops with an error if the robot falls or
+strays more than 0.3 m from the route.
+
+The camera sits on a mast 0.1 m ahead of the trunk centre, at the route's
+camera height and pitch (0.66 m, 15 degrees down, as a payload camera would
+be; the Go1's own head cameras are about 0.3 m up). `robot-trace.csv` holds the
+camera pose for every video frame, with trunk height, roll, pitch, yaw and
+distance from the route; `render_route.py --trace` renders along it. The robot
+body itself is not drawn in the hall.
+
 ## Run
 
 Install the `sim` extra (MuJoCo and PyAV, pinned in `pyproject.toml`) into a
@@ -59,9 +83,15 @@ python tools/mujoco/airport_mvp/generate_terminal.py --seed 7 --out outputs/mujo
 # Gridded top view in metres; --cut-z hides the ceiling.
 python tools/mujoco/airport_mvp/render_route.py outputs/mujoco/terminal-7/scene.xml \
   --plan --cut-z 6 --out outputs/mujoco/terminal-7/plan
+# Walk the Go1 (downloads its model and policy on first use), then render.
+python tools/mujoco/airport_mvp/walk_robot.py outputs/mujoco/terminal-7/route.json \
+  --out outputs/mujoco/terminal-7/go1
 python tools/mujoco/airport_mvp/render_route.py outputs/mujoco/terminal-7/scene.xml \
-  outputs/mujoco/terminal-7/route.json --out outputs/mujoco/terminal-7/run
+  outputs/mujoco/terminal-7/route.json --trace outputs/mujoco/terminal-7/go1/robot-trace.csv \
+  --out outputs/mujoco/terminal-7/run
 ```
+
+Leave out `--trace` for a camera that glides along the route without a gait.
 
 `people.json` holds each person's script and `events.json` each event's type,
 people, start and end (`start_s`, `end_s`), position and the time the robot
@@ -90,6 +120,13 @@ visible fraction, the box in pixels and whether it counts as visible.
 
 ## Numbers
 
+The Go1 walks seed 7's 206 s route in 1.1 s of simulation. The camera rides
+at 0.653 m (standard deviation 5 mm) with 0.9 degrees of roll and 0.6 degrees
+of pitch (standard deviations); the robot stays within 0.17 m of the route
+(mean 0.02 m). Along that trace the robot sees the fall for 5.5 s, the fight
+for 5.5 s and the person with the knife for 15.3 s, against 5.6, 5.8 and 15.1 s
+for the gliding camera below.
+
 Seed 7 (5 islands, 590 geoms, 36 people including 4 in events) gives a 206 s
 walk: 5146 frames at 960x540 and 25 fps rendered in 99 s (19 ms per frame),
 112 s including labels and H.264 encoding, on an Apple Silicon Mac; labels
@@ -112,3 +149,10 @@ same scene, route, people and events.
 person ahead with a pinhole-sized box, behind a wall, behind the camera,
 lying across the view, holding a knife) and that the robot sees every staged
 event for at least a second in six generated halls.
+
+`tests/test_mujoco_gait.py` also needs the Go1 files: it skips without them,
+except in CI, which fetches them first and sets `MUJOCO_GO1_REQUIRED=1`. It
+walks 45 s of two routes and checks that the robot stays on the route and
+within 0.4 m of where the route is at each moment, that the camera rides at
+the route's height and moves with the gait, and that the renderer reads the
+trace frame by frame.
