@@ -1,0 +1,231 @@
+"""Render a robot-dog camera walking a route through a MuJoCo scene.
+
+The camera body is a mocap body: it is placed at each frame's interpolated
+pose, so no robot physics runs. Waypoints are x, y in metres and yaw in
+degrees (counter-clockwise from +X), keyed by t_s.
+
+    python tools/mujoco/airport_mvp/render_route.py outputs/mujoco/terminal-7/scene.xml \
+        outputs/mujoco/terminal-7/route.json --out outputs/mujoco/terminal-7/run
+    python tools/mujoco/airport_mvp/render_route.py outputs/mujoco/terminal-7/scene.xml \
+        --plan --cut-z 6 --out outputs/mujoco/terminal-7/plan
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import platform
+import time
+from pathlib import Path
+
+import imageio.v3 as iio
+import mujoco
+import numpy as np
+
+
+def camera_quat(yaw_deg: float, pitch_deg: float) -> np.ndarray:
+    """Body orientation: yaw about +Z, then pitch down about the body's +Y."""
+    yaw = np.radians(yaw_deg) / 2
+    pitch = np.radians(pitch_deg) / 2
+    q_yaw = np.array([np.cos(yaw), 0, 0, np.sin(yaw)])
+    q_pitch = np.array([np.cos(pitch), 0, np.sin(pitch), 0])
+    out = np.zeros(4)
+    mujoco.mju_mulQuat(out, q_yaw, q_pitch)
+    return out
+
+
+def interpolate(waypoints: list[dict], t: float) -> tuple[float, float, float]:
+    times = [w["t_s"] for w in waypoints]
+    x = np.interp(t, times, [w["x"] for w in waypoints])
+    y = np.interp(t, times, [w["y"] for w in waypoints])
+    yaws = np.unwrap(np.radians([w["yaw_deg"] for w in waypoints]))
+    return float(x), float(y), float(np.degrees(np.interp(t, times, yaws)))
+
+
+def render_plan(
+    model: mujoco.MjModel,
+    bounds: tuple[list, list],
+    out: Path,
+    size: int,
+    cut_z: float | None,
+) -> None:
+    """Orthographic top view with a labelled metre grid, for picking waypoints.
+
+    With cut_z set, geometry whose lowest point is above it (ceilings, roofs)
+    is hidden so the floor is visible.
+    """
+    from PIL import Image, ImageDraw
+
+    lower, upper = np.asarray(bounds[0]), np.asarray(bounds[1])
+    span = float(max(upper[0] - lower[0], upper[1] - lower[1])) * 1.05
+    centre = (lower + upper) / 2
+    if cut_z is not None:
+        data_tmp = mujoco.MjData(model)
+        mujoco.mj_forward(model, data_tmp)
+        corners = np.array(
+            [[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
+        )
+        for geom in range(model.ngeom):
+            centre_local, half = model.geom_aabb[geom, :3], model.geom_aabb[geom, 3:]
+            local = centre_local + corners * half
+            world = (
+                local @ data_tmp.geom_xmat[geom].reshape(3, 3).T
+                + data_tmp.geom_xpos[geom]
+            )
+            if world[:, 2].min() > cut_z:
+                model.geom_rgba[geom, 3] = 0
+    # MuJoCo 4.1 renders the free camera in perspective even when asked for
+    # orthographic, so look straight down through a narrow field of view and
+    # scale the grid at floor height: half the span = distance * tan(fovy / 2).
+    fovy_deg = 10.0
+    distance = (span / 2) / np.tan(np.radians(fovy_deg / 2))
+    model.vis.global_.fovy = fovy_deg
+    model.vis.map.zfar = (distance + float(upper[2] - lower[2])) / model.stat.extent * 2
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    renderer = mujoco.Renderer(model, size, size)
+    camera = mujoco.MjvCamera()
+    camera.type = mujoco.mjtCamera.mjCAMERA_FREE
+    camera.lookat[:] = (centre[0], centre[1], lower[2])
+    camera.distance = distance
+    camera.azimuth = 90
+    camera.elevation = -90
+    renderer.update_scene(data, camera)
+    image = Image.fromarray(renderer.render())
+    draw = ImageDraw.Draw(image)
+    scale = size / span  # pixels per metre; +x right, +y up
+
+    def pixel(x: float, y: float) -> tuple[float, float]:
+        return size / 2 + (x - centre[0]) * scale, size / 2 - (y - centre[1]) * scale
+
+    step = max(1, round(span / 20))
+    for value in range(int(np.floor(lower[0])), int(np.ceil(upper[0])) + 1):
+        if value % step == 0:
+            px, _ = pixel(value, 0)
+            draw.line(
+                [(px, 0), (px, size)],
+                fill=(255, 0, 0) if value == 0 else (255, 200, 0),
+                width=1,
+            )
+            draw.text((px + 2, 2), f"x={value}", fill=(255, 200, 0))
+    for value in range(int(np.floor(lower[1])), int(np.ceil(upper[1])) + 1):
+        if value % step == 0:
+            _, py = pixel(0, value)
+            draw.line(
+                [(0, py), (size, py)],
+                fill=(255, 0, 0) if value == 0 else (0, 200, 255),
+                width=1,
+            )
+            draw.text((2, py + 2), f"y={value}", fill=(0, 200, 255))
+    out.mkdir(parents=True, exist_ok=True)
+    image.save(out / "top.png")
+
+    model.vis.global_.fovy = 45
+    camera.lookat[:] = centre
+    camera.distance = span * 1.2
+    for azimuth in (45, 135, 225, 315):
+        camera.azimuth = azimuth
+        camera.elevation = -35
+        renderer.update_scene(data, camera)
+        iio.imwrite(out / f"oblique-{azimuth}.png", renderer.render())
+    print(json.dumps({"grid_step_m": step, "span_m": round(span, 1)}))
+
+
+def render_route(
+    model: mujoco.MjModel, route: dict, out: Path, width: int, height: int, fps: int
+) -> dict:
+    # MuJoCo scales the clipping planes by the model extent; in a 150 m hall
+    # the default near plane (1% of extent) cuts the floor in front of a
+    # 0.66 m camera. Pin them in metres instead.
+    model.vis.map.znear = 0.05 / model.stat.extent
+    model.vis.map.zfar = 500.0 / model.stat.extent
+    data = mujoco.MjData(model)
+    renderer = mujoco.Renderer(model, height, width)
+    waypoints = route["waypoints"]
+    height_m = route.get("camera_height_m", 0.66)
+    pitch = route.get("camera_pitch_deg", 0.0)
+    start, end = waypoints[0]["t_s"], waypoints[-1]["t_s"]
+    count = round((end - start) * fps) + 1
+    out.mkdir(parents=True, exist_ok=True)
+
+    trace = ["t_s,x,y,yaw_deg"]
+    render_s = 0.0
+    began = time.perf_counter()
+    # Stream frames to the encoder; macro_block_size=1 keeps the requested size.
+    with iio.imopen(out / "walk.mp4", "w", plugin="pyav") as video:
+        video.init_video_stream("libx264", fps=fps)
+        for index in range(count):
+            t = start + index / fps
+            x, y, yaw = interpolate(waypoints, t)
+            frame_began = time.perf_counter()
+            data.mocap_pos[0] = (x, y, height_m)
+            data.mocap_quat[0] = camera_quat(yaw, pitch)
+            mujoco.mj_forward(model, data)
+            renderer.update_scene(data, camera="front")
+            frame = renderer.render()
+            render_s += time.perf_counter() - frame_began
+            video.write_frame(frame)
+            trace.append(f"{t:.3f},{x:.3f},{y:.3f},{yaw:.2f}")
+    total_s = time.perf_counter() - began
+    (out / "camera-trace.csv").write_text("\n".join(trace) + "\n")
+    result = {
+        "frames": count,
+        "duration_s": round(end - start, 3),
+        "fps": fps,
+        "resolution": [width, height],
+        "render_s": round(render_s, 2),
+        "render_ms_per_frame": round(render_s * 1000 / count, 1),
+        "total_s_with_encoding": round(total_s, 2),
+        "mujoco": mujoco.__version__,
+        "host": f"{platform.system()} {platform.machine()}",
+    }
+    (out / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+    return result
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("scene", type=Path, help="scene.xml from generate_terminal.py")
+    parser.add_argument(
+        "route", type=Path, nargs="?", help="route JSON with t_s/x/y/yaw_deg waypoints"
+    )
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--plan",
+        action="store_true",
+        help="render a gridded top view and oblique overviews instead of a walk",
+    )
+    parser.add_argument(
+        "--cut-z",
+        type=float,
+        help="with --plan, hide geometry entirely above this height (m)",
+    )
+    parser.add_argument("--width", type=int, default=960)
+    parser.add_argument("--height", type=int, default=540)
+    parser.add_argument("--fps", type=int, default=25)
+    args = parser.parse_args()
+
+    model = mujoco.MjModel.from_xml_path(str(args.scene))
+    if args.plan:
+        report = json.loads((args.scene.parent / "scene.json").read_text())
+        render_plan(
+            model,
+            (report["bounds_min_m"], report["bounds_max_m"]),
+            args.out,
+            1080,
+            args.cut_z,
+        )
+        return
+    if args.route is None:
+        parser.error("route is required unless --plan is given")
+    route = json.loads(args.route.read_text())
+    print(
+        json.dumps(
+            render_route(model, route, args.out, args.width, args.height, args.fps),
+            indent=2,
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()
