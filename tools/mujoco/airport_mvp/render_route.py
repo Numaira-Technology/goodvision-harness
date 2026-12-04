@@ -8,6 +8,9 @@ degrees (counter-clockwise from +X), keyed by t_s.
         outputs/mujoco/terminal-7/route.json --out outputs/mujoco/terminal-7/run
     python tools/mujoco/airport_mvp/render_route.py outputs/mujoco/terminal-7/scene.xml \
         --plan --cut-z 6 --out outputs/mujoco/terminal-7/plan
+
+With events.json beside the scene, a walk also writes labels.json and
+event-visibility.csv (see labels.py); --labels-only skips the video.
 """
 
 from __future__ import annotations
@@ -18,10 +21,12 @@ import platform
 import time
 from pathlib import Path
 
-import imageio.v3 as iio
+import av
+import labels
 import mujoco
 import numpy as np
 import people
+from PIL import Image
 
 
 def camera_quat(yaw_deg: float, pitch_deg: float) -> np.ndarray:
@@ -56,7 +61,7 @@ def render_plan(
     With cut_z set, geometry whose lowest point is above it (ceilings, roofs)
     is hidden so the floor is visible.
     """
-    from PIL import Image, ImageDraw
+    from PIL import ImageDraw
 
     lower, upper = np.asarray(bounds[0]), np.asarray(bounds[1])
     span = float(max(upper[0] - lower[0], upper[1] - lower[1])) * 1.05
@@ -130,7 +135,7 @@ def render_plan(
         camera.azimuth = azimuth
         camera.elevation = -35
         renderer.update_scene(data, camera)
-        iio.imwrite(out / f"oblique-{azimuth}.png", renderer.render())
+        Image.fromarray(renderer.render()).save(out / f"oblique-{azimuth}.png")
     print(json.dumps({"grid_step_m": step, "span_m": round(span, 1)}))
 
 
@@ -138,10 +143,12 @@ def render_route(
     model: mujoco.MjModel,
     route: dict,
     actors: list[dict],
+    events: list[dict],
     out: Path,
     width: int,
     height: int,
     fps: int,
+    video: bool = True,
 ) -> dict:
     # MuJoCo scales the clipping planes by the model extent; in a 150 m hall
     # the default near plane (1% of extent) cuts the floor in front of a
@@ -149,7 +156,8 @@ def render_route(
     model.vis.map.znear = 0.05 / model.stat.extent
     model.vis.map.zfar = 500.0 / model.stat.extent
     data = mujoco.MjData(model)
-    renderer = mujoco.Renderer(model, height, width)
+    renderer = mujoco.Renderer(model, height, width) if video else None
+    labeler = labels.EventLabeler(model, events, width, height)
     waypoints = route["waypoints"]
     height_m = route.get("camera_height_m", 0.66)
     pitch = route.get("camera_pitch_deg", 0.0)
@@ -160,24 +168,32 @@ def render_route(
     trace = ["t_s,x,y,yaw_deg"]
     render_s = 0.0
     began = time.perf_counter()
-    # Stream frames to the encoder; macro_block_size=1 keeps the requested size.
-    with iio.imopen(out / "walk.mp4", "w", plugin="pyav") as video:
-        video.init_video_stream("libx264", fps=fps)
-        for index in range(count):
-            t = start + index / fps
-            x, y, yaw = interpolate(waypoints, t)
-            frame_began = time.perf_counter()
-            data.mocap_pos[0] = (x, y, height_m)
-            data.mocap_quat[0] = camera_quat(yaw, pitch)
-            people.apply(model, data, actors, t)
-            mujoco.mj_forward(model, data)
+    # Stream frames to the encoder so memory stays flat over long walks.
+    container = av.open(str(out / "walk.mp4"), "w") if video else None
+    if container is not None:
+        stream = container.add_stream("libx264", rate=fps)
+        stream.width, stream.height, stream.pix_fmt = width, height, "yuv420p"
+    for index in range(count):
+        t = start + index / fps
+        x, y, yaw = interpolate(waypoints, t)
+        frame_began = time.perf_counter()
+        data.mocap_pos[0] = (x, y, height_m)
+        data.mocap_quat[0] = camera_quat(yaw, pitch)
+        people.apply(model, data, actors, t)
+        mujoco.mj_forward(model, data)
+        labeler.frame(data, t)
+        if container is not None:
             renderer.update_scene(data, camera="front")
-            frame = renderer.render()
+            frame = av.VideoFrame.from_ndarray(renderer.render(), format="rgb24")
             render_s += time.perf_counter() - frame_began
-            video.write_frame(frame)
-            trace.append(f"{t:.3f},{x:.3f},{y:.3f},{yaw:.2f}")
+            container.mux(stream.encode(frame))
+        trace.append(f"{t:.3f},{x:.3f},{y:.3f},{yaw:.2f}")
+    if container is not None:
+        container.mux(stream.encode())
+        container.close()
     total_s = time.perf_counter() - began
     (out / "camera-trace.csv").write_text("\n".join(trace) + "\n")
+    staged = labeler.write(out, fps)["events"] if events else []
     result = {
         "frames": count,
         "people": len(actors),
@@ -187,6 +203,9 @@ def render_route(
         "render_s": round(render_s, 2),
         "render_ms_per_frame": round(render_s * 1000 / count, 1),
         "total_s_with_encoding": round(total_s, 2),
+        "events_visible_s": {
+            f"{n}:{e['type']}": e["visible_s"] for n, e in enumerate(staged)
+        },
         "mujoco": mujoco.__version__,
         "host": f"{platform.system()} {platform.machine()}",
     }
@@ -214,6 +233,11 @@ def main() -> None:
     parser.add_argument("--width", type=int, default=960)
     parser.add_argument("--height", type=int, default=540)
     parser.add_argument("--fps", type=int, default=25)
+    parser.add_argument(
+        "--labels-only",
+        action="store_true",
+        help="compute labels.json and the camera trace without rendering video",
+    )
     args = parser.parse_args()
 
     model = mujoco.MjModel.from_xml_path(str(args.scene))
@@ -235,14 +259,22 @@ def main() -> None:
     if args.route is None:
         parser.error("route is required unless --plan is given")
     route = json.loads(args.route.read_text())
-    print(
-        json.dumps(
-            render_route(
-                model, route, actors, args.out, args.width, args.height, args.fps
-            ),
-            indent=2,
-        )
+    events_file = args.scene.parent / "events.json"
+    events = (
+        json.loads(events_file.read_text())["events"] if events_file.exists() else []
     )
+    result = render_route(
+        model,
+        route,
+        actors,
+        events,
+        args.out,
+        args.width,
+        args.height,
+        args.fps,
+        video=not args.labels_only,
+    )
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

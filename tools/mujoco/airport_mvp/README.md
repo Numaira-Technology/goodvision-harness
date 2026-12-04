@@ -50,29 +50,54 @@ Axes: +X along the hall (landside entrance at -X), +Y from the landside facade
 
 ## Run
 
-From the repository root:
+Install the `sim` extra (MuJoCo and PyAV, pinned in `pyproject.toml`) into a
+Python 3.11+ environment, then run from the repository root:
 
 ```sh
-sim() { uv run --no-project --python 3.12 --with mujoco --with pillow --with 'imageio[pyav]' python "$@"; }
-sim tools/mujoco/airport_mvp/generate_terminal.py --seed 7 --out outputs/mujoco/terminal-7
+python -m pip install '.[sim]'
+python tools/mujoco/airport_mvp/generate_terminal.py --seed 7 --out outputs/mujoco/terminal-7
 # Gridded top view in metres; --cut-z hides the ceiling.
-sim tools/mujoco/airport_mvp/render_route.py outputs/mujoco/terminal-7/scene.xml \
+python tools/mujoco/airport_mvp/render_route.py outputs/mujoco/terminal-7/scene.xml \
   --plan --cut-z 6 --out outputs/mujoco/terminal-7/plan
-sim tools/mujoco/airport_mvp/render_route.py outputs/mujoco/terminal-7/scene.xml \
+python tools/mujoco/airport_mvp/render_route.py outputs/mujoco/terminal-7/scene.xml \
   outputs/mujoco/terminal-7/route.json --out outputs/mujoco/terminal-7/run
 ```
 
 `people.json` holds each person's script and `events.json` each event's type,
 people, start and end (`start_s`, `end_s`), position and the time the robot
-passes it (`robot_passes_s`). `route.json` lists waypoints as `t_s`, `x`, `y` (metres) and `yaw_deg`
-(counter-clockwise from +X), with `camera_height_m` and `camera_pitch_deg`
-(positive looks down). A run writes `walk.mp4`, `camera-trace.csv` and
-`result.json` with the render time per frame.
+passes it (`robot_passes_s`). `route.json` lists waypoints as `t_s`, `x`, `y`
+(metres) and `yaw_deg` (counter-clockwise from +X), with `camera_height_m` and
+`camera_pitch_deg` (positive looks down). A run writes `walk.mp4`,
+`camera-trace.csv`, `labels.json`, `event-visibility.csv` and `result.json`
+with the render time per frame. `--labels-only` writes everything but the
+video in a few seconds.
+
+## Labels
+
+`labels.py` decides, frame by frame, whether the camera sees each event. Key
+points on every limb of the event's people are projected into the image; a
+point counts when a MuJoCo ray from the camera hits that person before
+anything else. An event is visible when at least 30 % of its key points are
+and the longer side of their box is at least 24 px (a person lying on the
+floor is wide, not tall). Rays need no OpenGL, so labelling runs, and is
+tested, on headless machines; the box is the hull of the visible key points,
+an approximation of the person's pixel box.
+
+`labels.json` lists each event with its visible intervals (`visible_intervals_s`),
+total visible time and, for the weapon, how long the knife itself is
+visible. `event-visibility.csv` has one row per frame and active event: the
+visible fraction, the box in pixels and whether it counts as visible.
+
+## Numbers
 
 Seed 7 (5 islands, 590 geoms, 36 people including 4 in events) gives a 206 s
-walk: 5146 frames at 960x540 and 25 fps rendered in 94 s (18 ms per frame),
-107 s including H.264 encoding, on an Apple Silicon Mac. Curved surfaces use 16 slices and 8 stacks;
-MuJoCo's default 28/16 took 27 ms per frame with the people.
+walk: 5146 frames at 960x540 and 25 fps rendered in 99 s (19 ms per frame),
+112 s including labels and H.264 encoding, on an Apple Silicon Mac; labels
+alone take 3 s. The robot sees the fall for 5.6 s, the fight for 5.8 s of its
+8 s and the person with the knife for 15 s. Curved surfaces use 16 slices and
+8 stacks; MuJoCo's default 28/16 took 27 ms per frame with the people.
+
+## Tests
 
 `tests/test_mujoco_terminal.py` runs without MuJoCo. For twelve seeds it
 checks that the route keeps 0.5 m from anything a 1.2 m robot could hit, that
@@ -81,3 +106,9 @@ robot and 0.6 m from each other, that every event is under way and 1.5-3 m
 off the patrol line when the robot passes, that a fallen body lies clear of
 obstacles and at least 1 m from the robot, and that a seed always gives the
 same scene, route, people and events.
+
+`tests/test_mujoco_labels.py` needs the `sim` extra and runs in the
+`mujoco-sim` CI job. It checks the labels against hand-built scenes (a
+person ahead with a pinhole-sized box, behind a wall, behind the camera,
+lying across the view, holding a knife) and that the robot sees every staged
+event for at least a second in six generated halls.
