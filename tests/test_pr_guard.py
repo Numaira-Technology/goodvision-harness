@@ -339,7 +339,9 @@ def _workflow():
     import yaml
 
     return yaml.load(
-        (Path(__file__).parents[1] / ".github/workflows/pr-guard.yml").read_text(),
+        (Path(__file__).parents[1] / ".github/workflows/pr-guard.yml").read_text(
+            encoding="utf-8"
+        ),
         Loader=yaml.BaseLoader,
     )
 
@@ -397,7 +399,7 @@ def test_workflow_shell_with_local_git_objects(repo, tmp_path, case):
     if case != "missing-script":
         default = _commit(
             repo,
-            {"tools/pr_guard.py": Path(pr_guard.__file__).read_text()},
+            {"tools/pr_guard.py": Path(pr_guard.__file__).read_text(encoding="utf-8")},
             "default branch scanner",
         )
     _git(repo, "checkout", "-qb", "feature")
@@ -454,11 +456,11 @@ def test_workflow_shell_with_local_git_objects(repo, tmp_path, case):
     assert result.returncode == 0, result.stderr
     if case in {"stale", "missing-script"}:
         assert not output.exists()
-        note = summary.read_text()
+        note = summary.read_text(encoding="utf-8")
         assert "No tests removed" not in note
         assert "changed during analysis" in note or "no analysis performed" in note
         return
-    assert output.read_text() == "ready=true\n"
+    assert output.read_text(encoding="utf-8") == "ready=true\n"
     result = subprocess.run(
         [bash, "-e", "-o", "pipefail", "-c", scan],
         cwd=work,
@@ -470,14 +472,14 @@ def test_workflow_shell_with_local_git_objects(repo, tmp_path, case):
         assert not summary.exists()
         return
     assert result.returncode == 0, result.stderr
-    note = summary.read_text()
+    note = summary.read_text(encoding="utf-8")
     assert f"base `{base}`, head `{head}`, scanner `{default}`" in note
-    data = json.loads((tmp_path / "pr-guard.json").read_text())
+    data = json.loads((tmp_path / "pr-guard.json").read_text(encoding="utf-8"))
     assert data["flagged"] is (case == "flagged")
     assert ("**Tests removed** (1)" in note) is (case == "flagged")
     assert _git(work, "rev-parse", "HEAD").strip() == default
     assert _git(work, "status", "--porcelain") == ""
-    assert output.read_text() == "ready=true\n"
+    assert output.read_text(encoding="utf-8") == "ready=true\n"
 
 
 def test_pure_rename_does_not_flag_existing_silent_handler(repo):
