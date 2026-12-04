@@ -37,6 +37,20 @@ def generate(tmp_path: Path, seed: int) -> tuple[list[ET.Element], dict, list[di
     return scene.find("worldbody").findall("geom"), route, actors
 
 
+def staged_events(tmp_path: Path, seed: int) -> list[dict]:
+    return json.loads((tmp_path / f"terminal-{seed}" / "events.json").read_text())[
+        "events"
+    ]
+
+
+def segment_points(a: tuple, b: tuple, step: float) -> list[tuple[float, float]]:
+    count = max(1, int(math.dist(a, b) / step))
+    return [
+        (a[0] + (b[0] - a[0]) * k / count, a[1] + (b[1] - a[1]) * k / count)
+        for k in range(count + 1)
+    ]
+
+
 def obstacle_distance(geom: ET.Element, x: float, y: float) -> float | None:
     """Horizontal distance from (x, y) to a geom that a 1.2 m robot could hit."""
     if geom.get("name") == "floor" or geom.get("type") not in ("box", "cylinder"):
@@ -137,11 +151,67 @@ def test_people_never_meet_the_robot_or_each_other(tmp_path: Path, seed: int) ->
             )
 
 
+@pytest.mark.parametrize("seed", SEEDS)
+def test_every_event_is_staged_ahead_of_the_robot(tmp_path: Path, seed: int) -> None:
+    _, route, actors = generate(tmp_path, seed)
+    events = staged_events(tmp_path, seed)
+    assert sorted(e["type"] for e in events) == sorted(generator.EVENT_TYPES)
+    names = {a["name"] for a in actors}
+    for event in events:
+        assert set(event["actors"]) <= names
+        assert event["start_s"] <= event["robot_passes_s"] <= event["end_s"], (
+            f"seed {seed}: {event['type']} must be under way when the robot "
+            "passes it; start it SEE_AHEAD_M before the robot arrives"
+        )
+        rx, ry = robot_at(route, event["robot_passes_s"])
+        gap = math.hypot(event["x"] - rx, event["y"] - ry)
+        assert 1.5 <= gap <= 3.0, (
+            f"seed {seed}: {event['type']} is {gap:.2f} m from the robot as it "
+            "passes; put it on the free side of the corridor, 1.5-3 m off centre"
+        )
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_fallen_body_lies_clear(tmp_path: Path, seed: int) -> None:
+    """The whole lying body, not just the feet, keeps clear of obstacles."""
+    geoms, route, actors = generate(tmp_path, seed)
+    for actor in actors:
+        if actor.get("event", {}).get("type") != "fall":
+            continue
+        length = people.STANDARD_HEIGHT_M * actor["scale"]
+        yaw = math.radians(actor["yaw_deg"])
+        feet = (actor["x"], actor["y"])
+        head = (feet[0] + length * math.cos(yaw), feet[1] + length * math.sin(yaw))
+        body = segment_points(feet, head, 0.1)
+        for x, y in body:
+            distance, name = nearest_obstacle(geoms, x, y)
+            assert distance >= 0.2, (
+                f"seed {seed}: {actor['name']} lies {distance:.2f} m from {name}; "
+                "fall along the corridor, on its free side"
+            )
+        start = actor["event"]["start_s"]
+        for step in range(int((route["waypoints"][-1]["t_s"] - start) / 0.5) + 1):
+            rx, ry = robot_at(route, start + step * 0.5)
+            gap = min(math.hypot(x - rx, y - ry) for x, y in body)
+            assert gap >= 1.0, (
+                f"seed {seed}: the robot passes {gap:.2f} m from the fallen "
+                f"{actor['name']}; keep fallen people off the patrol line"
+            )
+
+
+def test_events_can_be_turned_off(tmp_path: Path) -> None:
+    report = generator.generate(tmp_path / "quiet", seed=3, events=())
+    assert report["events"] == []
+    actors = json.loads((tmp_path / "quiet" / "people.json").read_text())["actors"]
+    assert not any("event" in a for a in actors)
+
+
 def test_same_seed_gives_same_scene_route_and_people(tmp_path: Path) -> None:
     first = generate(tmp_path / "a", 5)
     second = generate(tmp_path / "b", 5)
     assert [ET.tostring(g) for g in first[0]] == [ET.tostring(g) for g in second[0]]
     assert first[1:] == second[1:]
+    assert staged_events(tmp_path / "a", 5) == staged_events(tmp_path / "b", 5)
 
 
 def test_route_time_is_monotonic(tmp_path: Path) -> None:

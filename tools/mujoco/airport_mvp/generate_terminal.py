@@ -7,8 +7,9 @@ colours; the same seed always yields the same scene and route.
     python tools/mujoco/airport_mvp/generate_terminal.py --seed 7 \
         --out outputs/mujoco/terminal-7
 
-Writes scene.xml, scene.json (bounds and counts), route.json and people.json
-(scripts for the walking and queuing people), ready for render_route.py.
+Writes scene.xml, scene.json (bounds and counts), route.json, people.json
+(scripts for the walking, queuing and event people) and events.json (the
+staged fall, fight and weapon events), ready for render_route.py.
 
 Axes: +X along the hall (landside entrance at -X), +Y from the landside
 facade (y = 0) toward airside, +Z up. Units are metres.
@@ -341,6 +342,19 @@ TROUSERS = ["0.12 0.14 0.22 1", "0.20 0.20 0.20 1", "0.45 0.38 0.30 1"]
 SKIN = ["0.95 0.80 0.68 1", "0.85 0.65 0.50 1", "0.62 0.44 0.32 1", "0.42 0.30 0.22 1"]
 
 
+def dresser(rng: random.Random):
+    def dress(name: str) -> dict:
+        return {
+            "name": name,
+            "scale": round(rng.uniform(0.92, 1.08), 3),
+            "shirt": rng.choice(SHIRTS),
+            "trousers": rng.choice(TROUSERS),
+            "skin": rng.choice(SKIN),
+        }
+
+    return dress
+
+
 def place_people(hall: Hall, layout: dict, rng: random.Random) -> list[dict]:
     """Walkers loop beside each robot corridor; others queue at counters.
 
@@ -372,15 +386,7 @@ def place_people(hall: Hall, layout: dict, rng: random.Random) -> list[dict]:
             )
         )
 
-    def dress(name: str) -> dict:
-        return {
-            "name": name,
-            "scale": round(rng.uniform(0.92, 1.08), 3),
-            "shirt": rng.choice(SHIRTS),
-            "trousers": rng.choice(TROUSERS),
-            "skin": rng.choice(SKIN),
-        }
-
+    dress = dresser(rng)
     actors: list[dict] = []
     for loop_index, (path, count) in enumerate(loops):
         perimeter = sum(
@@ -420,6 +426,112 @@ def place_people(hall: Hall, layout: dict, rng: random.Random) -> list[dict]:
     return actors
 
 
+EVENT_TYPES = ("fall", "fight", "weapon")
+FIGHT_S = 8.0
+SEE_AHEAD_M = 8.0
+
+
+def place_events(
+    hall: Hall,
+    layout: dict,
+    waypoints: list[dict],
+    kinds: list[str],
+    rng: random.Random,
+    dress,
+) -> tuple[list[dict], list[dict]]:
+    """Stage each event on its own straight stretch of the patrol.
+
+    An event sits on the side of the corridor that walkers leave free: north
+    of the landside aisle, south of the far aisle, east of an island aisle. It
+    starts when the robot is about SEE_AHEAD_M away and approaching, so the
+    camera can see it unfold. Fallers and fighters face along the corridor,
+    so a fallen body lies along the aisle rather than into the counters.
+    """
+    lanes = corridors(hall, layout)
+    stretches = []
+    for a, b in itertools.pairwise(waypoints):
+        length = math.hypot(b["x"] - a["x"], b["y"] - a["y"])
+        if length >= 18:
+            stretches.append((a, b, length))
+    if len(stretches) < len(kinds):
+        raise ValueError(
+            f"{len(kinds)} events need as many straight stretches of 18 m; this "
+            f"route has {len(stretches)}. Use more islands or fewer events."
+        )
+    chosen = rng.sample(stretches, len(kinds))
+    chosen.sort(key=lambda stretch: stretch[0]["t_s"])
+    events, actors = [], []
+    for index, (kind, (a, b, length)) in enumerate(zip(kinds, chosen, strict=True)):
+        along = rng.uniform(0.55, 0.85) * length
+        ux, uy = (b["x"] - a["x"]) / length, (b["y"] - a["y"]) / length
+        pass_s = a["t_s"] + (b["t_s"] - a["t_s"]) * along / length
+        start_s = round(
+            max(a["t_s"], pass_s - SEE_AHEAD_M / (length / (b["t_s"] - a["t_s"]))), 2
+        )
+        x, y = a["x"] + ux * along, a["y"] + uy * along
+        if abs(uy) < 0.5 and abs(y - lanes["y_main"]) < 1:
+            y += 2.3
+        elif abs(uy) < 0.5:
+            y -= 1.6
+        else:
+            x += 2.5
+        facing = math.degrees(math.atan2(uy, ux)) + rng.choice([0.0, 180.0])
+        names = []
+        if kind == "fight":
+            fx, fy = (
+                0.45 * math.cos(math.radians(facing)),
+                0.45 * math.sin(math.radians(facing)),
+            )
+            for n, (sign, phase) in enumerate([(-1, 0.0), (1, math.pi)]):
+                actor = dress(f"event_{index}_fight_{n}")
+                actor.update(
+                    kind="stand",
+                    x=round(x + sign * fx, 3),
+                    y=round(y + sign * fy, 3),
+                    yaw_deg=facing if sign < 0 else facing + 180.0,
+                    sway_seed=0.0,
+                    event={
+                        "type": "fight",
+                        "start_s": start_s,
+                        "end_s": start_s + FIGHT_S,
+                        "phase": phase,
+                    },
+                )
+                actors.append(actor)
+                names.append(actor["name"])
+            end_s = start_s + FIGHT_S
+        else:
+            actor = dress(f"event_{index}_{kind}")
+            actor.update(
+                kind="stand",
+                x=round(x, 3),
+                y=round(y, 3),
+                yaw_deg=facing,
+                sway_seed=0.0,
+            )
+            if kind == "fall":
+                actor["event"] = {"type": "fall", "start_s": start_s, "duration_s": 1.0}
+                end_s = waypoints[-1]["t_s"]
+            else:
+                actor["event"] = {"type": "weapon"}
+                actor["knife"] = True
+                start_s, end_s = 0.0, waypoints[-1]["t_s"]
+            actors.append(actor)
+            names.append(actor["name"])
+        events.append(
+            {
+                "type": kind,
+                "actors": names,
+                "start_s": start_s,
+                "end_s": round(end_s, 2),
+                "x": round(x, 3),
+                "y": round(y, 3),
+                "robot_passes_s": round(pass_s, 2),
+            }
+        )
+    return events, actors
+
+
 def _frange(start: float, stop: float, step: float):
     value = start
     while value < stop:
@@ -431,7 +543,14 @@ def write_scene(hall: Hall, out: Path, seed: int, actors: list[dict]) -> None:
     out.mkdir(parents=True, exist_ok=True)
     geoms = "\n    ".join(hall.geoms)
     bodies = "".join(
-        people.humanoid_xml(a["name"], a["scale"], a["shirt"], a["trousers"], a["skin"])
+        people.humanoid_xml(
+            a["name"],
+            a["scale"],
+            a["shirt"],
+            a["trousers"],
+            a["skin"],
+            a.get("knife", False),
+        )
         for a in actors
     )
     xml = f"""<mujoco model="terminal-{seed}">
@@ -467,6 +586,7 @@ def generate(
     islands: int | None = None,
     speed: float = 1.2,
     max_seconds: float | None = None,
+    events: tuple[str, ...] = EVENT_TYPES,
 ) -> dict:
     """Write scene.xml, route.json and scene.json to out; return the report."""
     rng = random.Random(seed)
@@ -481,8 +601,14 @@ def generate(
     # People draw from their own stream, so adding them leaves the hall and
     # route of an existing seed unchanged.
     actors = place_people(hall, layout, random.Random(f"{seed}-people"))
+    events_rng = random.Random(f"{seed}-events")
+    staged, event_actors = place_events(
+        hall, layout, waypoints, list(events), events_rng, dresser(events_rng)
+    )
+    actors += event_actors
     write_scene(hall, out, seed, actors)
     (out / "people.json").write_text(json.dumps({"actors": actors}, indent=2) + "\n")
+    (out / "events.json").write_text(json.dumps({"events": staged}, indent=2) + "\n")
     route = {
         "camera_height_m": 0.66,
         "camera_pitch_deg": 15,
@@ -495,6 +621,7 @@ def generate(
         "islands": hall.islands,
         "geoms": len(hall.geoms),
         "people": len(actors),
+        "events": [e["type"] for e in staged],
         "route_s": waypoints[-1]["t_s"],
         "bounds_min_m": [-hall.length / 2 - 0.4, -0.2, -0.1],
         "bounds_max_m": [hall.length / 2 + 0.4, hall.depth + 0.2, hall.height + 0.2],
@@ -520,7 +647,16 @@ def main() -> None:
     parser.add_argument(
         "--max-seconds", type=float, help="truncate the route to this duration"
     )
+    parser.add_argument(
+        "--events",
+        default=",".join(EVENT_TYPES),
+        help="comma-separated events to stage (fall, fight, weapon), or none",
+    )
     args = parser.parse_args()
+    events = () if args.events == "none" else tuple(args.events.split(","))
+    unknown = set(events) - set(EVENT_TYPES)
+    if unknown:
+        parser.error(f"unknown events {sorted(unknown)}; choose from {EVENT_TYPES}")
     report = generate(
         args.out,
         args.seed,
@@ -529,6 +665,7 @@ def main() -> None:
         args.islands,
         args.speed,
         args.max_seconds,
+        events,
     )
     print(json.dumps(report))
 

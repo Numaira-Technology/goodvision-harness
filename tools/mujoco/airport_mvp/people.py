@@ -11,6 +11,15 @@ Scripts are plain dicts so the generator can write them to people.json:
   walks a closed polygon; people on one loop share a speed and never meet.
 - ``{"kind": "stand", "x", "y", "yaw_deg"}`` stands with a slight sway.
 
+A standing script may carry an ``"event"``:
+
+- ``{"type": "fall", "start_s", "duration_s"}`` tips forward about the feet
+  and stays on the floor.
+- ``{"type": "fight", "start_s", "end_s", "phase"}`` punches and lunges toward
+  the partner it faces; partners use phases half a cycle apart.
+- ``{"type": "weapon"}`` holds a knife forward in the right hand throughout;
+  the script also sets ``"knife": true`` so the model has the blade.
+
 Body frame: +X forward, +Y left, +Z up. A hinge about +Y with a positive
 angle swings a hanging limb backward, so forward flexion is negative.
 """
@@ -21,6 +30,9 @@ import math
 
 STANDARD_HEIGHT_M = 1.70
 BODY_RADIUS_M = 0.3
+FALL_PITCH_DEG = 88.0
+FIGHT_HZ = 1.6
+FIGHT_LUNGE_M = 0.12
 JOINTS = (
     "hip_l",
     "knee_l",
@@ -35,10 +47,20 @@ JOINTS = (
 )
 
 
-def humanoid_xml(name: str, scale: float, shirt: str, trousers: str, skin: str) -> str:
+def humanoid_xml(
+    name: str, scale: float, shirt: str, trousers: str, skin: str, knife: bool = False
+) -> str:
     """MJCF for one person, pelvis-rooted, standing on z = 0 when unposed."""
     s = scale
     pelvis_z = 0.92 * s
+    # Blade along the hand's +X: forward when the forearm hangs down.
+    blade = (
+        f"""
+            <geom name="{name}_knife_handle" type="box" pos="0.02 0 {-0.29 * s:.3f}" size="0.05 0.014 0.018" rgba="0.08 0.08 0.08 1"/>
+            <geom name="{name}_knife_blade" type="box" pos="0.19 0 {-0.29 * s:.3f}" size="0.12 0.006 0.022" rgba="0.80 0.82 0.85 1"/>"""
+        if knife
+        else ""
+    )
 
     def leg(side: str, y: float) -> str:
         return f"""
@@ -61,7 +83,7 @@ def humanoid_xml(name: str, scale: float, shirt: str, trousers: str, skin: str) 
           <body name="{name}_forearm_{side}" pos="0 0 {-0.29 * s:.3f}">
             <joint name="{name}_elbow_{side}" type="hinge" axis="0 1 0"/>
             <geom type="capsule" fromto="0 0 0 0 0 {-0.25 * s:.3f}" size="{0.04 * s:.3f}" rgba="{skin}"/>
-            <geom type="sphere" pos="0 0 {-0.29 * s:.3f}" size="{0.05 * s:.3f}" rgba="{skin}"/>
+            <geom type="sphere" pos="0 0 {-0.29 * s:.3f}" size="{0.05 * s:.3f}" rgba="{skin}"/>{blade if side == "r" else ""}
           </body>
         </body>"""
 
@@ -127,7 +149,72 @@ def standing_joints(t: float, seed: float) -> dict[str, float]:
     }
 
 
+def _fall(state: dict, event: dict, t: float) -> None:
+    progress = min(max((t - event["start_s"]) / event["duration_s"], 0.0), 1.0)
+    ease = progress * progress  # accelerates like a topple
+    state["pitch_deg"] = FALL_PITCH_DEG * ease
+    state["z"] = 0.13 * ease  # keeps the torso capsule above the floor
+    joints = state["joints"]
+    joints.update(
+        shoulder_l=-2.4 * ease,
+        shoulder_r=-2.2 * ease,
+        elbow_l=-0.4 * ease,
+        elbow_r=-0.6 * ease,
+        knee_l=0.35 * ease,
+        knee_r=0.15 * ease,
+    )
+
+
+def _fight(state: dict, event: dict, t: float) -> None:
+    if not event["start_s"] <= t <= event["end_s"]:
+        return
+    cycle = 2 * math.pi * FIGHT_HZ * (t - event["start_s"]) + event["phase"]
+    lunge = FIGHT_LUNGE_M * math.sin(cycle)
+    yaw = math.radians(state["yaw_deg"])
+    state["x"] += lunge * math.cos(yaw)
+    state["y"] += lunge * math.sin(yaw)
+    state["pitch_deg"] = 8.0 * math.sin(cycle)
+    state["yaw_deg"] += 10.0 * math.sin(0.5 * cycle)
+    right = max(0.0, math.sin(2 * cycle))
+    left = max(0.0, -math.sin(2 * cycle))
+    state["joints"].update(
+        shoulder_r=-1.0 - 0.6 * right,
+        elbow_r=-1.6 + 1.5 * right,
+        shoulder_l=-1.0 - 0.6 * left,
+        elbow_l=-1.6 + 1.5 * left,
+        abduct_l=0.25,
+        abduct_r=-0.25,
+        hip_l=-0.25,
+        hip_r=0.2,
+        knee_l=0.3,
+        knee_r=0.25,
+    )
+
+
+def _weapon(state: dict) -> None:
+    state["joints"].update(shoulder_r=-0.45, elbow_r=-0.75, abduct_r=-0.15)
+
+
 def actor_state(script: dict, t: float) -> dict:
+    """Pose at time t, including any event the script carries."""
+    state = _base_state(script, t)
+    event = script.get("event")
+    if event is None:
+        return state
+    if event["type"] == "fall":
+        _fall(state, event, t)
+    elif event["type"] == "fight":
+        _fight(state, event, t)
+    elif event["type"] == "weapon":
+        _weapon(state)
+    else:
+        raise ValueError(
+            f"unknown event {event['type']!r}; expected fall, fight or weapon"
+        )
+    return state
+
+
+def _base_state(script: dict, t: float) -> dict:
     """Pose at time t: x, y, z offset, yaw/pitch (degrees) and joint angles."""
     scale = script.get("scale", 1.0)
     if script["kind"] == "loop":
