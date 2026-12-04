@@ -1,0 +1,419 @@
+"""Generate a grey-box airport departure hall and a patrol route for MuJoCo.
+
+The hall is built from MuJoCo primitives (boxes and cylinders), so it needs no
+mesh files. A seed varies the check-in island count, zone positions and
+colours; the same seed always yields the same scene and route.
+
+    python tools/mujoco/airport_mvp/generate_terminal.py --seed 7 \
+        --out outputs/mujoco/terminal-7
+
+Writes scene.xml, scene.json (bounds and counts) and route.json, ready for
+render_route.py.
+
+Axes: +X along the hall (landside entrance at -X), +Y from the landside
+facade (y = 0) toward airside, +Z up. Units are metres.
+"""
+
+from __future__ import annotations
+
+import argparse
+import itertools
+import json
+import math
+import random
+from dataclasses import dataclass, field
+from pathlib import Path
+
+PALETTES = [
+    {
+        "island": "0.20 0.36 0.62 1",
+        "sign": "0.95 0.75 0.10 1",
+        "accent": "0.10 0.55 0.45 1",
+    },
+    {
+        "island": "0.55 0.18 0.20 1",
+        "sign": "0.95 0.95 0.95 1",
+        "accent": "0.85 0.45 0.10 1",
+    },
+    {
+        "island": "0.25 0.25 0.28 1",
+        "sign": "0.20 0.70 0.95 1",
+        "accent": "0.90 0.80 0.20 1",
+    },
+    {
+        "island": "0.10 0.45 0.35 1",
+        "sign": "0.95 0.60 0.15 1",
+        "accent": "0.30 0.35 0.70 1",
+    },
+]
+
+
+@dataclass
+class Hall:
+    length: float = 144.0
+    depth: float = 60.0
+    height: float = 14.0
+    column_spacing: float = 18.0
+    islands: int = 6
+    island_length: float = 30.0
+    island_width: float = 8.0
+    geoms: list[str] = field(default_factory=list)
+
+    def box(
+        self,
+        name: str,
+        centre,
+        half,
+        rgba: str,
+        material: str | None = None,
+        yaw_deg: float = 0.0,
+    ) -> None:
+        mat = f' material="{material}"' if material else ""
+        euler = f' euler="0 0 {yaw_deg:g}"' if yaw_deg else ""
+        self.geoms.append(
+            f'<geom name="{name}" type="box" pos="{centre[0]:.3f} {centre[1]:.3f} {centre[2]:.3f}" '
+            f'size="{half[0]:.3f} {half[1]:.3f} {half[2]:.3f}"{euler} rgba="{rgba}"{mat}/>'
+        )
+
+    def cylinder(
+        self,
+        name: str,
+        x: float,
+        y: float,
+        radius: float,
+        height: float,
+        rgba: str,
+        z0: float = 0.0,
+    ) -> None:
+        self.geoms.append(
+            f'<geom name="{name}" type="cylinder" pos="{x:.3f} {y:.3f} {z0 + height / 2:.3f}" '
+            f'size="{radius:.3f} {height / 2:.3f}" rgba="{rgba}"/>'
+        )
+
+
+def build_hall(hall: Hall, rng: random.Random) -> dict:
+    palette = rng.choice(PALETTES)
+    L, D, H = hall.length, hall.depth, hall.height
+    x0 = -L / 2
+
+    # Shell: floor, ceiling, glass facades, solid end walls.
+    hall.box("floor", (0, D / 2, -0.05), (L / 2, D / 2, 0.05), "1 1 1 1", "floor")
+    hall.box("ceiling", (0, D / 2, H + 0.1), (L / 2, D / 2, 0.1), "0.92 0.92 0.90 1")
+    hall.box(
+        "facade_landside", (0, -0.1, H / 2), (L / 2, 0.1, H / 2), "0.55 0.70 0.80 0.35"
+    )
+    hall.box(
+        "facade_airside",
+        (0, D + 0.1, H / 2),
+        (L / 2, 0.1, H / 2),
+        "0.55 0.70 0.80 0.35",
+    )
+    hall.box(
+        "wall_west", (x0 - 0.2, D / 2, H / 2), (0.2, D / 2, H / 2), "0.80 0.80 0.78 1"
+    )
+    hall.box(
+        "wall_east", (-x0 + 0.2, D / 2, H / 2), (0.2, D / 2, H / 2), "0.80 0.80 0.78 1"
+    )
+    for index, x in enumerate(range(int(x0 + 12), int(-x0), 24)):
+        hall.box(
+            f"entrance_{index}", (x, 0.15, 1.6), (2.0, 0.05, 1.6), "0.20 0.22 0.25 1"
+        )
+
+    # Column grid, skipping the landside aisle.
+    s = hall.column_spacing
+    for i, x in enumerate(_frange(x0 + s / 2, -x0, s)):
+        for j, y in enumerate(_frange(s, D, s)):
+            hall.cylinder(f"column_{i}_{j}", x, y, 0.6, H, "0.85 0.85 0.83 1")
+
+    # Check-in islands: perpendicular to the landside facade, centred on the
+    # column lines from the west, so aisles between islands are column-free.
+    # Security sits one bay east of the last island.
+    island_y0 = 12.0
+    column_xs = list(_frange(x0 + s / 2, -x0, s))
+    island_xs = column_xs[: hall.islands]
+    for k, cx in enumerate(island_xs):
+        cy = island_y0 + hall.island_length / 2
+        w, span = hall.island_width, hall.island_length
+        hall.box(
+            f"island_{k}_belt",
+            (cx, cy, 0.35),
+            (0.6, span / 2, 0.35),
+            "0.12 0.12 0.13 1",
+        )
+        hall.box(
+            f"island_{k}_backboard",
+            (cx, cy, 1.9),
+            (0.15, span / 2, 1.9),
+            palette["island"],
+        )
+        hall.box(
+            f"island_{k}_sign",
+            (cx, island_y0 - 0.2, 3.4),
+            (w / 2, 0.1, 0.6),
+            palette["sign"],
+        )
+        for side in (-1, 1):
+            for n, y in enumerate(_frange(island_y0 + 1.5, island_y0 + span - 1, 3.0)):
+                hall.box(
+                    f"island_{k}_desk_{side}_{n}",
+                    (cx + side * 1.9, y, 0.53),
+                    (0.9, 0.8, 0.53),
+                    "0.88 0.86 0.80 1",
+                )
+                hall.box(
+                    f"island_{k}_screen_{side}_{n}",
+                    (cx + side * 1.3, y, 1.25),
+                    (0.03, 0.25, 0.18),
+                    "0.05 0.05 0.08 1",
+                )
+            # Queue stanchions in front of each counter row.
+            qx = cx + side * 4.6
+            for n, y in enumerate(_frange(island_y0 + 1, island_y0 + span - 1, 2.0)):
+                hall.cylinder(
+                    f"island_{k}_post_{side}_{n}", qx, y, 0.035, 1.0, "0.6 0.6 0.62 1"
+                )
+            hall.box(
+                f"island_{k}_tape_{side}",
+                (qx, island_y0 + span / 2, 0.95),
+                (0.01, span / 2 - 1, 0.03),
+                palette["accent"],
+            )
+
+    # Security checkpoint at the east end.
+    sec_x = island_xs[-1] + s + rng.uniform(-2, 2)
+    lanes = rng.randint(4, 7)
+    for n in range(lanes):
+        y = 14 + n * 5.0
+        hall.box(f"xray_{n}", (sec_x, y, 0.65), (2.2, 0.55, 0.65), "0.75 0.76 0.78 1")
+        hall.box(
+            f"xray_belt_{n}",
+            (sec_x - 4.5, y, 0.4),
+            (2.3, 0.45, 0.04),
+            "0.15 0.15 0.15 1",
+        )
+        gate_x, gate_y = sec_x + 3.6, y + 1.6
+        hall.box(
+            f"gate_{n}_l",
+            (gate_x, gate_y - 0.45, 1.05),
+            (0.25, 0.06, 1.05),
+            "0.85 0.85 0.85 1",
+        )
+        hall.box(
+            f"gate_{n}_r",
+            (gate_x, gate_y + 0.45, 1.05),
+            (0.25, 0.06, 1.05),
+            "0.85 0.85 0.85 1",
+        )
+        hall.box(
+            f"gate_{n}_top",
+            (gate_x, gate_y, 2.15),
+            (0.25, 0.51, 0.06),
+            "0.85 0.85 0.85 1",
+        )
+    hall.box(
+        "security_screen",
+        (sec_x + 7, 14 + lanes * 2.5, 2.0),
+        (0.2, lanes * 2.5 + 2, 2.0),
+        "0.92 0.92 0.92 1",
+    )
+
+    # Seating zones along the landside aisle and an information desk.
+    for z in range(rng.randint(2, 4)):
+        zx = rng.uniform(x0 + 10, sec_x - 15)
+        zy = rng.uniform(48.0, 51.0)
+        for r in range(4):
+            for c in range(8):
+                px, py = zx + c * 0.65, zy + r * 1.6
+                hall.box(
+                    f"seat_{z}_{r}_{c}",
+                    (px, py, 0.45),
+                    (0.28, 0.25, 0.04),
+                    palette["accent"],
+                )
+                hall.box(
+                    f"seat_back_{z}_{r}_{c}",
+                    (px, py + 0.25, 0.75),
+                    (0.28, 0.03, 0.3),
+                    palette["accent"],
+                )
+            hall.box(
+                f"seat_beam_{z}_{r}",
+                (zx + 3.5 * 0.65, py, 0.22),
+                (2.7, 0.06, 0.22),
+                "0.3 0.3 0.3 1",
+            )
+    info_x = rng.uniform(x0 + 20, x0 + 50)
+    hall.cylinder("info_desk", info_x, 3.8, 1.8, 1.1, palette["sign"])
+    hall.box("info_sign", (info_x, 3.8, 4.0), (1.5, 0.1, 0.5), palette["island"])
+
+    # Hanging wayfinding signs, bins and planters.
+    for n, x in enumerate(_frange(x0 + 15, -x0 - 10, 22)):
+        hall.box(f"wayfinding_{n}", (x, 9.0, 4.6), (2.5, 0.08, 0.45), palette["sign"])
+    for n in range(rng.randint(8, 14)):
+        hall.cylinder(
+            f"bin_{n}",
+            rng.uniform(x0 + 4, -x0 - 4),
+            rng.choice([3.0, 52.0]),
+            0.25,
+            0.9,
+            "0.35 0.35 0.37 1",
+        )
+    for n in range(rng.randint(4, 8)):
+        x, y = rng.uniform(x0 + 6, -x0 - 6), rng.choice([2.5, 55.0])
+        hall.cylinder(f"planter_{n}", x, y, 0.6, 0.6, "0.45 0.35 0.25 1")
+        hall.cylinder(f"plant_{n}", x, y, 0.5, 1.4, "0.20 0.50 0.25 1", z0=0.6)
+
+    return {"island_xs": island_xs, "island_y0": island_y0, "security_x": sec_x}
+
+
+def patrol_route(hall: Hall, layout: dict, speed: float, turn_s: float) -> list[dict]:
+    """Main landside aisle west to east, then serpentine through island aisles."""
+    xs = layout["island_xs"]
+    y_main = 8.0
+    y_far = layout["island_y0"] + hall.island_length + 2.5
+    aisles = [(a + b) / 2 for a, b in itertools.pairwise(xs)]
+    points = [(-hall.length / 2 + 4, y_main)]
+    for n, x in enumerate(aisles):
+        near, far = (y_main, y_far) if n % 2 == 0 else (y_far, y_main)
+        points += [(x, near), (x, far)]
+    points.append((layout["security_x"] - 8, points[-1][1]))
+    return _timed(points, speed, turn_s)
+
+
+def _timed(
+    points: list[tuple[float, float]], speed: float, turn_s: float
+) -> list[dict]:
+    waypoints: list[dict] = []
+    t = 0.0
+    yaw = math.degrees(
+        math.atan2(points[1][1] - points[0][1], points[1][0] - points[0][0])
+    )
+    waypoints.append(
+        {"t_s": 0.0, "x": points[0][0], "y": points[0][1], "yaw_deg": round(yaw, 2)}
+    )
+    for (ax, ay), (bx, by) in itertools.pairwise(points):
+        heading = math.degrees(math.atan2(by - ay, bx - ax))
+        turn = (heading - yaw + 180) % 360 - 180
+        if abs(turn) > 1:
+            t += turn_s * abs(turn) / 90
+            yaw += turn
+            waypoints.append(
+                {"t_s": round(t, 3), "x": ax, "y": ay, "yaw_deg": round(yaw, 2)}
+            )
+        t += math.hypot(bx - ax, by - ay) / speed
+        waypoints.append(
+            {
+                "t_s": round(t, 3),
+                "x": round(bx, 3),
+                "y": round(by, 3),
+                "yaw_deg": round(yaw, 2),
+            }
+        )
+    return waypoints
+
+
+def _frange(start: float, stop: float, step: float):
+    value = start
+    while value < stop:
+        yield value
+        value += step
+
+
+def write_scene(hall: Hall, out: Path, seed: int) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    geoms = "\n    ".join(hall.geoms)
+    xml = f"""<mujoco model="terminal-{seed}">
+  <visual>
+    <global offwidth="1920" offheight="1080"/>
+    <headlight ambient="0.42 0.42 0.42" diffuse="0.30 0.30 0.30" specular="0 0 0"/>
+    <map zfar="400"/>
+    <quality shadowsize="4096"/>
+  </visual>
+  <asset>
+    <texture name="tiles" type="2d" builtin="checker" rgb1="0.80 0.79 0.76" rgb2="0.70 0.69 0.66" width="512" height="512"/>
+    <material name="floor" texture="tiles" texrepeat="1 1" texuniform="true" reflectance="0.15"/>
+  </asset>
+  <default><geom contype="0" conaffinity="0" group="1"/></default>
+  <worldbody>
+    <light directional="true" pos="0 {hall.depth / 2:.1f} 40" dir="0.3 0.4 -1" diffuse="0.55 0.55 0.52" castshadow="true"/>
+    {geoms}
+    <body name="robot_camera" mocap="true" pos="0 6 0.66">
+      <camera name="front" fovy="90" xyaxes="0 -1 0 0 0 1"/>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+    (out / "scene.xml").write_text(xml)
+
+
+def generate(
+    out: Path,
+    seed: int = 0,
+    length: float = 144.0,
+    depth: float = 60.0,
+    islands: int | None = None,
+    speed: float = 1.2,
+    max_seconds: float | None = None,
+) -> dict:
+    """Write scene.xml, route.json and scene.json to out; return the report."""
+    rng = random.Random(seed)
+    hall = Hall(length=length, depth=depth)
+    hall.islands = islands or rng.randint(
+        4, max(4, int(hall.length // hall.column_spacing) - 2)
+    )
+    layout = build_hall(hall, rng)
+    waypoints = patrol_route(hall, layout, speed, turn_s=1.5)
+    if max_seconds is not None:
+        waypoints = [w for w in waypoints if w["t_s"] <= max_seconds]
+    write_scene(hall, out, seed)
+    route = {
+        "camera_height_m": 0.66,
+        "camera_pitch_deg": 15,
+        "speed_m_s": speed,
+        "waypoints": waypoints,
+    }
+    (out / "route.json").write_text(json.dumps(route, indent=2) + "\n")
+    report = {
+        "seed": seed,
+        "islands": hall.islands,
+        "geoms": len(hall.geoms),
+        "route_s": waypoints[-1]["t_s"],
+        "bounds_min_m": [-hall.length / 2 - 0.4, -0.2, -0.1],
+        "bounds_max_m": [hall.length / 2 + 0.4, hall.depth + 0.2, hall.height + 0.2],
+    }
+    (out / "scene.json").write_text(json.dumps(report, indent=2) + "\n")
+    return report
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--length", type=float, default=144.0, help="hall length along X (m)"
+    )
+    parser.add_argument(
+        "--depth", type=float, default=60.0, help="hall depth along Y (m)"
+    )
+    parser.add_argument(
+        "--islands", type=int, help="check-in islands (default: seeded, at least 4)"
+    )
+    parser.add_argument("--speed", type=float, default=1.2, help="patrol speed (m/s)")
+    parser.add_argument(
+        "--max-seconds", type=float, help="truncate the route to this duration"
+    )
+    args = parser.parse_args()
+    report = generate(
+        args.out,
+        args.seed,
+        args.length,
+        args.depth,
+        args.islands,
+        args.speed,
+        args.max_seconds,
+    )
+    print(json.dumps(report))
+
+
+if __name__ == "__main__":
+    main()
