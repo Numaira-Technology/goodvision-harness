@@ -21,6 +21,7 @@ from pathlib import Path
 import imageio.v3 as iio
 import mujoco
 import numpy as np
+import people
 
 
 def camera_quat(yaw_deg: float, pitch_deg: float) -> np.ndarray:
@@ -48,6 +49,7 @@ def render_plan(
     out: Path,
     size: int,
     cut_z: float | None,
+    actors: list[dict],
 ) -> None:
     """Orthographic top view with a labelled metre grid, for picking waypoints.
 
@@ -82,6 +84,7 @@ def render_plan(
     model.vis.global_.fovy = fovy_deg
     model.vis.map.zfar = (distance + float(upper[2] - lower[2])) / model.stat.extent * 2
     data = mujoco.MjData(model)
+    people.apply(model, data, actors, 0.0)
     mujoco.mj_forward(model, data)
     renderer = mujoco.Renderer(model, size, size)
     camera = mujoco.MjvCamera()
@@ -132,7 +135,13 @@ def render_plan(
 
 
 def render_route(
-    model: mujoco.MjModel, route: dict, out: Path, width: int, height: int, fps: int
+    model: mujoco.MjModel,
+    route: dict,
+    actors: list[dict],
+    out: Path,
+    width: int,
+    height: int,
+    fps: int,
 ) -> dict:
     # MuJoCo scales the clipping planes by the model extent; in a 150 m hall
     # the default near plane (1% of extent) cuts the floor in front of a
@@ -160,6 +169,7 @@ def render_route(
             frame_began = time.perf_counter()
             data.mocap_pos[0] = (x, y, height_m)
             data.mocap_quat[0] = camera_quat(yaw, pitch)
+            people.apply(model, data, actors, t)
             mujoco.mj_forward(model, data)
             renderer.update_scene(data, camera="front")
             frame = renderer.render()
@@ -170,6 +180,7 @@ def render_route(
     (out / "camera-trace.csv").write_text("\n".join(trace) + "\n")
     result = {
         "frames": count,
+        "people": len(actors),
         "duration_s": round(end - start, 3),
         "fps": fps,
         "resolution": [width, height],
@@ -206,6 +217,10 @@ def main() -> None:
     args = parser.parse_args()
 
     model = mujoco.MjModel.from_xml_path(str(args.scene))
+    people_file = args.scene.parent / "people.json"
+    actors = (
+        json.loads(people_file.read_text())["actors"] if people_file.exists() else []
+    )
     if args.plan:
         report = json.loads((args.scene.parent / "scene.json").read_text())
         render_plan(
@@ -214,6 +229,7 @@ def main() -> None:
             args.out,
             1080,
             args.cut_z,
+            actors,
         )
         return
     if args.route is None:
@@ -221,7 +237,9 @@ def main() -> None:
     route = json.loads(args.route.read_text())
     print(
         json.dumps(
-            render_route(model, route, args.out, args.width, args.height, args.fps),
+            render_route(
+                model, route, actors, args.out, args.width, args.height, args.fps
+            ),
             indent=2,
         )
     )

@@ -7,8 +7,8 @@ colours; the same seed always yields the same scene and route.
     python tools/mujoco/airport_mvp/generate_terminal.py --seed 7 \
         --out outputs/mujoco/terminal-7
 
-Writes scene.xml, scene.json (bounds and counts) and route.json, ready for
-render_route.py.
+Writes scene.xml, scene.json (bounds and counts), route.json and people.json
+(scripts for the walking and queuing people), ready for render_route.py.
 
 Axes: +X along the hall (landside entrance at -X), +Y from the landside
 facade (y = 0) toward airside, +Z up. Units are metres.
@@ -23,6 +23,8 @@ import math
 import random
 from dataclasses import dataclass, field
 from pathlib import Path
+
+import people
 
 PALETTES = [
     {
@@ -243,8 +245,8 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
                 "0.3 0.3 0.3 1",
             )
     info_x = rng.uniform(x0 + 20, x0 + 50)
-    hall.cylinder("info_desk", info_x, 3.8, 1.8, 1.1, palette["sign"])
-    hall.box("info_sign", (info_x, 3.8, 4.0), (1.5, 0.1, 0.5), palette["island"])
+    hall.cylinder("info_desk", info_x, 2.4, 1.2, 1.1, palette["sign"])
+    hall.box("info_sign", (info_x, 2.4, 4.0), (1.2, 0.1, 0.5), palette["island"])
 
     # Hanging wayfinding signs, bins and planters.
     for n, x in enumerate(_frange(x0 + 15, -x0 - 10, 22)):
@@ -266,12 +268,25 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
     return {"island_xs": island_xs, "island_y0": island_y0, "security_x": sec_x}
 
 
+def corridors(hall: Hall, layout: dict) -> dict:
+    """Centre lines the robot patrols; people keep to one side of each.
+
+    The landside aisle runs along y_main, the far aisle along y_far, and the
+    island aisles along x = each midpoint between adjacent islands.
+    """
+    return {
+        "y_main": 8.0,
+        "y_far": layout["island_y0"] + hall.island_length + 2.5,
+        "aisle_xs": [(a + b) / 2 for a, b in itertools.pairwise(layout["island_xs"])],
+        "x_west": -hall.length / 2 + 6,
+        "x_east": layout["security_x"] - 6,
+    }
+
+
 def patrol_route(hall: Hall, layout: dict, speed: float, turn_s: float) -> list[dict]:
     """Main landside aisle west to east, then serpentine through island aisles."""
-    xs = layout["island_xs"]
-    y_main = 8.0
-    y_far = layout["island_y0"] + hall.island_length + 2.5
-    aisles = [(a + b) / 2 for a, b in itertools.pairwise(xs)]
+    lanes = corridors(hall, layout)
+    y_main, y_far, aisles = lanes["y_main"], lanes["y_far"], lanes["aisle_xs"]
     points = [(-hall.length / 2 + 4, y_main)]
     for n, x in enumerate(aisles):
         near, far = (y_main, y_far) if n % 2 == 0 else (y_far, y_main)
@@ -312,6 +327,99 @@ def _timed(
     return waypoints
 
 
+SHIRTS = [
+    "0.80 0.20 0.20 1",
+    "0.20 0.35 0.75 1",
+    "0.95 0.95 0.92 1",
+    "0.15 0.15 0.17 1",
+    "0.90 0.70 0.15 1",
+    "0.25 0.60 0.35 1",
+    "0.55 0.30 0.60 1",
+    "0.60 0.62 0.65 1",
+]
+TROUSERS = ["0.12 0.14 0.22 1", "0.20 0.20 0.20 1", "0.45 0.38 0.30 1"]
+SKIN = ["0.95 0.80 0.68 1", "0.85 0.65 0.50 1", "0.62 0.44 0.32 1", "0.42 0.30 0.22 1"]
+
+
+def place_people(hall: Hall, layout: dict, rng: random.Random) -> list[dict]:
+    """Walkers loop beside each robot corridor; others queue at counters.
+
+    Walkers keep to the landside side of the main aisle, the airside side of
+    the far aisle and the west side of each island aisle, at least 1.5 m from
+    the robot's centre line. Everyone on one loop walks at the same speed with
+    equal spacing, so nobody meets.
+    """
+    lanes = corridors(hall, layout)
+    xw, xe = lanes["x_west"], lanes["x_east"]
+    loops = [
+        ([[xw, 4.6], [xe, 4.6], [xe, 6.2], [xw, 6.2]], rng.randint(4, 8)),
+        (
+            [
+                [layout["island_xs"][0] - 4, 46.3],
+                [xe, 46.3],
+                [xe, 47.2],
+                [layout["island_xs"][0] - 4, 47.2],
+            ],
+            rng.randint(2, 5),
+        ),
+    ]
+    y0, y1 = layout["island_y0"] + 1.0, layout["island_y0"] + hall.island_length - 1
+    for x in lanes["aisle_xs"]:
+        loops.append(
+            (
+                [[x - 3.2, y0], [x - 1.8, y0], [x - 1.8, y1], [x - 3.2, y1]],
+                rng.randint(1, 3),
+            )
+        )
+
+    def dress(name: str) -> dict:
+        return {
+            "name": name,
+            "scale": round(rng.uniform(0.92, 1.08), 3),
+            "shirt": rng.choice(SHIRTS),
+            "trousers": rng.choice(TROUSERS),
+            "skin": rng.choice(SKIN),
+        }
+
+    actors: list[dict] = []
+    for loop_index, (path, count) in enumerate(loops):
+        perimeter = sum(
+            math.dist(a, b) for a, b in zip(path, path[1:] + path[:1], strict=True)
+        )
+        speed = round(rng.uniform(1.0, 1.4), 2)
+        start = rng.uniform(0, perimeter)
+        for n in range(count):
+            actor = dress(f"walker_{loop_index}_{n}")
+            actor.update(
+                kind="loop",
+                path=path,
+                speed=speed,
+                offset_m=round(start + n * perimeter / count, 3),
+            )
+            actors.append(actor)
+
+    for k, cx in enumerate(layout["island_xs"]):
+        for side in (-1, 1):
+            desks = list(
+                _frange(
+                    layout["island_y0"] + 1.5,
+                    layout["island_y0"] + hall.island_length - 1,
+                    3.0,
+                )
+            )
+            for n, y in enumerate(rng.sample(desks, rng.randint(0, 3))):
+                actor = dress(f"queue_{k}_{side}_{n}")
+                actor.update(
+                    kind="stand",
+                    x=round(cx + side * 3.5, 3),
+                    y=round(y, 3),
+                    yaw_deg=180.0 if side > 0 else 0.0,
+                    sway_seed=round(rng.uniform(0, 6.28), 3),
+                )
+                actors.append(actor)
+    return actors
+
+
 def _frange(start: float, stop: float, step: float):
     value = start
     while value < stop:
@@ -319,15 +427,19 @@ def _frange(start: float, stop: float, step: float):
         value += step
 
 
-def write_scene(hall: Hall, out: Path, seed: int) -> None:
+def write_scene(hall: Hall, out: Path, seed: int, actors: list[dict]) -> None:
     out.mkdir(parents=True, exist_ok=True)
     geoms = "\n    ".join(hall.geoms)
+    bodies = "".join(
+        people.humanoid_xml(a["name"], a["scale"], a["shirt"], a["trousers"], a["skin"])
+        for a in actors
+    )
     xml = f"""<mujoco model="terminal-{seed}">
   <visual>
     <global offwidth="1920" offheight="1080"/>
     <headlight ambient="0.42 0.42 0.42" diffuse="0.30 0.30 0.30" specular="0 0 0"/>
     <map zfar="400"/>
-    <quality shadowsize="4096"/>
+    <quality shadowsize="4096" numslices="16" numstacks="8"/>
   </visual>
   <asset>
     <texture name="tiles" type="2d" builtin="checker" rgb1="0.80 0.79 0.76" rgb2="0.70 0.69 0.66" width="512" height="512"/>
@@ -337,6 +449,7 @@ def write_scene(hall: Hall, out: Path, seed: int) -> None:
   <worldbody>
     <light directional="true" pos="0 {hall.depth / 2:.1f} 40" dir="0.3 0.4 -1" diffuse="0.55 0.55 0.52" castshadow="true"/>
     {geoms}
+    {bodies}
     <body name="robot_camera" mocap="true" pos="0 6 0.66">
       <camera name="front" fovy="90" xyaxes="0 -1 0 0 0 1"/>
     </body>
@@ -365,7 +478,11 @@ def generate(
     waypoints = patrol_route(hall, layout, speed, turn_s=1.5)
     if max_seconds is not None:
         waypoints = [w for w in waypoints if w["t_s"] <= max_seconds]
-    write_scene(hall, out, seed)
+    # People draw from their own stream, so adding them leaves the hall and
+    # route of an existing seed unchanged.
+    actors = place_people(hall, layout, random.Random(f"{seed}-people"))
+    write_scene(hall, out, seed, actors)
+    (out / "people.json").write_text(json.dumps({"actors": actors}, indent=2) + "\n")
     route = {
         "camera_height_m": 0.66,
         "camera_pitch_deg": 15,
@@ -377,6 +494,7 @@ def generate(
         "seed": seed,
         "islands": hall.islands,
         "geoms": len(hall.geoms),
+        "people": len(actors),
         "route_s": waypoints[-1]["t_s"],
         "bounds_min_m": [-hall.length / 2 - 0.4, -0.2, -0.1],
         "bounds_max_m": [hall.length / 2 + 0.4, hall.depth + 0.2, hall.height + 0.2],
