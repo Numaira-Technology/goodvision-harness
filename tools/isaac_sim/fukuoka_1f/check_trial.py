@@ -6,6 +6,7 @@ import signal
 import sys
 import types
 from fractions import Fraction
+from itertools import pairwise
 from pathlib import Path
 from unittest.mock import patch
 
@@ -53,17 +54,29 @@ class Robot:
         self.yaw += dt * omega
 
     def get_world_pose(self):
-        return (self.x, self.y, .48), (math.cos(self.yaw / 2), 0., 0., math.sin(self.yaw / 2))
+        return (self.x, self.y, 0.48), (
+            math.cos(self.yaw / 2),
+            0.0,
+            0.0,
+            math.sin(self.yaw / 2),
+        )
 
 
 class World:
     def __init__(self, physics_dt, **kw):
         self.dt = physics_dt
 
-    def reset(self): pass
-    def play(self): pass
-    def stop(self): pass
-    def is_playing(self): return True
+    def reset(self):
+        pass
+
+    def play(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def is_playing(self):
+        return True
 
     def add_physics_callback(self, name, callback_fn):
         self.callback = callback_fn
@@ -82,16 +95,21 @@ class Capturer:
         assert value is False
 
     def step(self, delta_time, pause_timeline, rt_subframes, wait_for_render):
-        assert delta_time == 0.0 and not pause_timeline and rt_subframes > 0 and wait_for_render
+        assert (
+            delta_time == 0.0
+            and not pause_timeline
+            and rt_subframes > 0
+            and wait_for_render
+        )
         rig = UsdGeom.Xform(stage.GetPrimAtPath("/World/MeasuredBody"))
         xf = rig.GetLocalTransformation()
         self.eye = tuple(xf.Transform(Gf.Vec3d(*trial.MOUNT)))
-        forward = xf.TransformDir(Gf.Vec3d(1, 0, .014))
+        forward = xf.TransformDir(Gf.Vec3d(1, 0, 0.014))
         self.yaw = math.degrees(math.atan2(forward[1], forward[0]))
         self.frame_id = 1 if case == "frozen_clock" else sim.tick
         self.rendered = getattr(self, "rendered", 0) + 1
         if case == "startup_tick" and self.rendered == 1:
-            sim.callback(.002)
+            sim.callback(0.002)
 
 
 class Annotator:
@@ -101,21 +119,28 @@ class Annotator:
     def attach(self, product):
         assert product == ["fake-product"]
 
-    def detach(self): pass
+    def detach(self):
+        pass
 
     def get_data(self):
         if self.kind == "ReferenceTime":
             if case == "missing_clock" or (case == "delayed" and renderer.rendered < 6):
                 return {}
-            return dict(referenceTimeNumerator=renderer.frame_id, referenceTimeDenominator=50)
+            return dict(
+                referenceTimeNumerator=renderer.frame_id, referenceTimeDenominator=50
+            )
         if case == "empty_rgb":
             return np.zeros(0, dtype=np.uint8)
         level = 25 if case == "calibrate" and renderer.rendered < 6 else 115
         pixels = np.full((540, 960, 4), level, dtype=np.uint8)
         values = [*renderer.eye, renderer.yaw]
-        if case == "frozen_rgb" or (case == "transient_stale_rgb" and renderer.rendered < 8):
-            values = [0.] * 4
-        pixels[0, :32, 0] = np.frombuffer(np.array(values, dtype="<f8").tobytes(), dtype=np.uint8)
+        if case == "frozen_rgb" or (
+            case == "transient_stale_rgb" and renderer.rendered < 8
+        ):
+            values = [0.0] * 4
+        pixels[0, :32, 0] = np.frombuffer(
+            np.array(values, dtype="<f8").tobytes(), dtype=np.uint8
+        )
         return pixels
 
 
@@ -126,10 +151,11 @@ class App:
         if case == "startup_interrupt":
             signal.raise_signal(signal.SIGINT)
 
-    def is_running(self): return True
+    def is_running(self):
+        return True
 
     def close(self):
-        report, = out_dir.glob("spot-*/result.json")
+        (report,) = out_dir.glob("spot-*/result.json")
         assert json.loads(report.read_text())["status"] != "running"
         if case == "close_interrupt":
             raise KeyboardInterrupt()
@@ -137,31 +163,54 @@ class App:
 
 module("isaacsim", SimulationApp=App)
 module("isaacsim.core.api", World=World)
-module("isaacsim.core.utils.stage", open_stage=lambda p: Path(p).is_file(), get_current_stage=lambda: stage)
+module(
+    "isaacsim.core.utils.stage",
+    open_stage=lambda p: Path(p).is_file(),
+    get_current_stage=lambda: stage,
+)
 module("isaacsim.robot.policy.examples.robots", SpotFlatTerrainPolicy=Robot)
 module("isaacsim.storage.native", get_assets_root_path=lambda: "simulated-assets")
-module("omni.timeline", get_timeline_interface=lambda: types.SimpleNamespace(set_end_time=lambda t: None))
-rep = module("omni.replicator.core",
-             create=types.SimpleNamespace(render_product=lambda *a: types.SimpleNamespace(path="fake-product")),
-             AnnotatorRegistry=types.SimpleNamespace(get_annotator=lambda kind, **k: Annotator(kind)))
+module(
+    "omni.timeline",
+    get_timeline_interface=lambda: types.SimpleNamespace(set_end_time=lambda t: None),
+)
+rep = module(
+    "omni.replicator.core",
+    create=types.SimpleNamespace(
+        render_product=lambda *a: types.SimpleNamespace(path="fake-product")
+    ),
+    AnnotatorRegistry=types.SimpleNamespace(
+        get_annotator=lambda kind, **k: Annotator(kind)
+    ),
+)
 
 expected = {
-    "startup_tick": ("passed", 0, 3), "normal": ("passed", 0, 3), "shifted": ("passed", 0, 3),
-    "fractional": ("passed", 0, 3), "frozen_clock": ("failed", 1, 0),
-    "missing_clock": ("failed", 1, 0), "empty_rgb": ("failed", 1, 0),
-    "frozen_rgb": ("failed", 1, 1), "delayed": ("passed", 0, 3),
-    "transient_stale_rgb": ("passed", 0, 3), "calibrate": ("passed", 0, 3),
-    "bad_bounds": ("failed", 1, 0), "bad_order": ("failed", 1, 0),
-    "stationary": ("passed", 0, 3), "ctrl_c": ("interrupted", 130, 1),
-    "startup_interrupt": ("interrupted", 130, 0), "close_interrupt": ("interrupted", 130, 3),
-    "exit_zero": ("interrupted", 130, 0), "exit_error": ("failed", 1, 0),
+    "startup_tick": ("passed", 0, 3),
+    "normal": ("passed", 0, 3),
+    "shifted": ("passed", 0, 3),
+    "fractional": ("passed", 0, 3),
+    "frozen_clock": ("failed", 1, 0),
+    "missing_clock": ("failed", 1, 0),
+    "empty_rgb": ("failed", 1, 0),
+    "frozen_rgb": ("failed", 1, 1),
+    "delayed": ("passed", 0, 3),
+    "transient_stale_rgb": ("passed", 0, 3),
+    "calibrate": ("passed", 0, 3),
+    "bad_bounds": ("failed", 1, 0),
+    "bad_order": ("failed", 1, 0),
+    "stationary": ("passed", 0, 3),
+    "ctrl_c": ("interrupted", 130, 1),
+    "startup_interrupt": ("interrupted", 130, 0),
+    "close_interrupt": ("interrupted", 130, 3),
+    "exit_zero": ("interrupted", 130, 0),
+    "exit_error": ("failed", 1, 0),
 }
 for case, (status, code, count) in expected.items():
     root = outputs / case
     root.mkdir()
     route = json.loads(json.dumps(original))
     if case in ("shifted", "fractional"):
-        shift = 60 if case == "shifted" else .125
+        shift = 60 if case == "shifted" else 0.125
         for key in route["waypoints"]:
             key["video_s"] += shift
         route["start_video_s"] += shift
@@ -182,16 +231,23 @@ for case, (status, code, count) in expected.items():
     out_dir = root / "trials"
     with patch.object(sys, "argv", ["run_spot.py", "--headless"]):
         if case in ("exit_zero", "exit_error"):
-            with patch.object(trial, "run", side_effect=SystemExit(0 if case == "exit_zero" else 2)):
+            with patch.object(
+                trial, "run", side_effect=SystemExit(0 if case == "exit_zero" else 2)
+            ):
                 actual_code = trial.main()
         else:
             actual_code = trial.main()
-    folder, = out_dir.iterdir()
+    (folder,) = out_dir.iterdir()
     result = json.loads((folder / "result.json").read_text())
     captures = result["captures"]
     files = sorted(folder.glob("*.png"))
     assert not (folder / "result.tmp").exists()
-    assert (result["status"], actual_code, len(files), len(captures)) == (status, code, count, count), (case, result)
+    assert (result["status"], actual_code, len(files), len(captures)) == (
+        status,
+        code,
+        count,
+        count,
+    ), (case, result)
     assert signal.getsignal(signal.SIGINT) == initial_handler
     if case in ("missing_clock", "empty_rgb", "frozen_rgb", "frozen_clock"):
         assert "fresh RGB" in result["reason"]
@@ -200,21 +256,27 @@ for case, (status, code, count) in expected.items():
     if count:
         stamps = [c["video_s"] for c in captures]
         ref_times = [Fraction(c["render_reference_time"]) for c in captures]
-        assert all(a < b for a,b in zip(ref_times, ref_times[1:]))
+        assert all(a < b for a, b in pairwise(ref_times))
         for capture in captures:
             with Image.open(folder / capture["image"]) as img:
                 pixels = np.asarray(img)
             values = np.frombuffer(pixels[0, :32, 0].tobytes(), dtype="<f8")
-            if case not in ("frozen_rgb","transient_stale_rgb"):
-                assert np.allclose(values, [*capture["eye_xyz_m"], capture["eye_yaw_deg"]])
+            if case not in ("frozen_rgb", "transient_stale_rgb"):
+                assert np.allclose(
+                    values, [*capture["eye_xyz_m"], capture["eye_yaw_deg"]]
+                )
         if status == "passed":
             assert stamps == list(trial.checkpoint_times(route))
             if case != "stationary":
-                distance = math.dist(captures[0]["eye_xyz_m"], captures[-1]["eye_xyz_m"])
+                distance = math.dist(
+                    captures[0]["eye_xyz_m"], captures[-1]["eye_xyz_m"]
+                )
                 assert distance > 5, distance
-        if case in ("normal","shifted","fractional"):
+        if case in ("normal", "shifted", "fractional"):
             sec = "05" if case == "shifted" else "04"
             frac = ".125" if case == "fractional" else ""
-            assert [f.name for f in files] == [f"spot-{sec}-{s}{frac}.png" for s in (23,33,43)]
+            assert [f.name for f in files] == [
+                f"spot-{sec}-{s}{frac}.png" for s in (23, 33, 43)
+            ]
     print(f"OK {case}: {status}, exit {actual_code}, {count} captures")
 print(f"Passed {len(expected)} cases")
