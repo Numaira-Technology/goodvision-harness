@@ -142,3 +142,25 @@ def test_every_staged_event_is_seen_by_the_robot(tmp_path: Path, seed: int) -> N
             f"{event['visible_s']} s; stage it further ahead (SEE_AHEAD_M) or "
             "closer to the patrol line in place_events"
         )
+
+
+@pytest.mark.parametrize("seed", [0, 7])
+def test_camera_draws_from_the_floor_at_its_feet_to_the_far_wall(
+    tmp_path: Path, seed: int
+) -> None:
+    """MuJoCo clip planes are fractions of the model extent, not metres."""
+    out = tmp_path / f"terminal-{seed}"
+    generator.generate(out, seed=seed)
+    model = mujoco.MjModel.from_xml_path(str(out / "scene.xml"))
+    near = model.vis.map.znear * model.stat.extent
+    far = model.vis.map.zfar * model.stat.extent
+    assert near <= 0.1, (
+        f"the camera clips everything nearer than {near:.2f} m, hiding the "
+        "floor and people close to the robot; set <map znear> from "
+        "CAMERA_NEAR_M and a fixed <statistic extent> in write_scene"
+    )
+    hall = json.loads((out / "scene.json").read_text())
+    diagonal = math.dist(hall["bounds_min_m"], hall["bounds_max_m"])
+    assert far >= diagonal, (
+        f"far plane {far:.0f} m is short of the hall {diagonal:.0f} m"
+    )

@@ -426,6 +426,8 @@ def place_people(hall: Hall, layout: dict, rng: random.Random) -> list[dict]:
     return actors
 
 
+# Nearest distance the cameras draw; the Go1 sees the floor from 0.4 m.
+CAMERA_NEAR_M = 0.05
 EVENT_TYPES = ("fall", "fight", "weapon")
 FIGHT_S = 8.0
 SEE_AHEAD_M = 8.0
@@ -553,11 +555,17 @@ def write_scene(hall: Hall, out: Path, seed: int, actors: list[dict]) -> None:
         )
         for a in actors
     )
+    # MuJoCo's clip planes are fractions of the model extent, which the
+    # compiler would otherwise take from the hall (about 200 m), clipping
+    # everything nearer than 2 m. Fix the extent and set absolute distances.
+    extent = math.hypot(hall.length, hall.depth, hall.height) / 2
+    near, far = CAMERA_NEAR_M / extent, (2 * extent + 10) / extent
     xml = f"""<mujoco model="terminal-{seed}">
+  <statistic extent="{extent:.3f}" center="0 {hall.depth / 2:.1f} {hall.height / 2:.1f}"/>
   <visual>
     <global offwidth="1920" offheight="1080"/>
     <headlight ambient="0.42 0.42 0.42" diffuse="0.30 0.30 0.30" specular="0 0 0"/>
-    <map zfar="400"/>
+    <map znear="{near:.6g}" zfar="{far:.6g}"/>
     <quality shadowsize="4096" numslices="16" numstacks="8"/>
   </visual>
   <asset>
