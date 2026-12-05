@@ -41,6 +41,10 @@ GRAIN_REPEAT = 3  # source repeats per tile: grains of a few millimetres
 # near the stone's colour: photo 36's are faint lines. One pixel, 2.3 mm.
 JOINT_PX = 1
 JOINT_SHADE = 0.8
+# Tiles differ a little in shade; Granite002A's grain runs one way, so a
+# quarter-turned tile catches the light differently and from above the
+# floor read as a checkerboard: tiles turn by half turns only.
+TILE_SHADE = 0.03
 # Polished: the stone's roughness is scaled to average 0.05, so reflections
 # stay sharp near and soften with distance, as in Xiang'an's photos 172 and
 # 284 (xiangan-t1-survey-20261205.md). Granite002A's own averages 0.023,
@@ -58,6 +62,8 @@ BUILD = {
     "grain_repeat": GRAIN_REPEAT,
     "joint_px": JOINT_PX,
     "joint_shade": JOINT_SHADE,
+    "tile_shade": TILE_SHADE,
+    "turns": "half",
     "roughness_mean": ROUGHNESS_MEAN,
     "contrast": CONTRAST,
     "lighten": LIGHTEN,
@@ -136,8 +142,9 @@ def build_atlas(maps: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     span = sources["rgb"].shape[0] - t
     for i in range(n):
         for j in range(n):
-            y, x, k = rng.randrange(span), rng.randrange(span), rng.randrange(4)
-            shade = rng.uniform(0.94, 1.05)
+            y, x = rng.randrange(span), rng.randrange(span)
+            k = 2 * rng.randrange(2)  # half turns only: the grain keeps its way
+            shade = rng.uniform(1 - TILE_SHADE, 1 + TILE_SHADE)
             for role, image in sources.items():
                 tile = np.rot90(image[y : y + t, x : x + t], k)
                 if role == "rgb":
