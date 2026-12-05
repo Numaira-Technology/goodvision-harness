@@ -56,6 +56,9 @@ RING_COLOURS = (
 )
 RING_Z = (4.0, 5.0)  # measured: about 2.3 and 0.6 adult heights in photo 284
 RING_FASCIA_M = 0.4  # white band above the screen
+RING_BACK_M = 0.08  # the ring's dark structure behind the screen
+RING_SCREEN_M = 0.02
+ISLAND_LETTERS = "ABCDEF"  # west to east; assumed, the photos show A-C west
 RING_MARGIN_M = 0.6  # outside the counters' bulkheads
 RING_END_SEGMENTS = 9
 POD_RADIUS_M = 2.6  # measured: about 6 m across in photos 36 and 47
@@ -365,38 +368,66 @@ def _kiosk(hall: Hall, k: int, n: int, x: float, y: float) -> None:
 
 
 def ring(hall: Hall, k: int, cx: float) -> None:
-    """The 360-degree LED ring: a stadium round the island and its pod."""
+    """The 360-degree LED ring: a stadium round the island and its pod.
+
+    Segments run counter-clockwise seen from above, each yawed along its
+    tangent, so a segment's -y face looks out and +x runs on round the ring:
+    one picture wraps the whole ring, read left to right from outside. A
+    dark back panel hides the inner face.
+    """
     half_w = COUNTER_FACE_M + RING_MARGIN_M
     ya = ISLAND_Y0 - 0.5  # landside arc centre: the pod's
     yb = ISLAND_Y0 + ISLAND_LENGTH_M - half_w + 0.4
     z0, z1 = RING_Z
-    segments = []
-    for side in (-1, 1):
-        segments.append(((cx + side * half_w, (ya + yb) / 2), (yb - ya) / 2, 90.0))
+    side = (yb - ya) / 2
     chord = 2 * half_w * math.sin(math.pi / (2 * RING_END_SEGMENTS))
-    for end, yc in ((-1, ya), (1, yb)):
+    segments = [((cx + half_w, (ya + yb) / 2), side, 90.0)]  # east, going north
+    for yc, start in ((yb, 0.0), (ya, math.pi)):
         for i in range(RING_END_SEGMENTS):
-            angle = math.pi * (i + 0.5) / RING_END_SEGMENTS
-            x = cx - half_w * math.cos(angle)
-            y = yc + end * half_w * math.sin(angle)
-            heading = math.degrees(math.atan2(end * math.cos(angle), math.sin(angle)))
-            segments.append(((x, y), chord / 2, heading))
+            angle = start + math.pi * (i + 0.5) / RING_END_SEGMENTS
+            point = (cx + half_w * math.cos(angle), yc + half_w * math.sin(angle))
+            segments.append((point, chord / 2, math.degrees(angle) + 90))
+        if yc == yb:
+            segments.append(((cx - half_w, (ya + yb) / 2), side, -90.0))  # west
+    perimeter = sum(2 * half_len for _, half_len, _ in segments)
+    letter = ISLAND_LETTERS[k]
+    s = 0.0
     for n, ((x, y), half_len, heading) in enumerate(segments):
+        out = (math.sin(math.radians(heading)), -math.cos(math.radians(heading)))
+        yaw = round(heading, 3)
+        hall.box(
+            f"island_{k}_ring_back_{n}",
+            (x, y, (z0 + z1) / 2),
+            (half_len, RING_BACK_M / 2, (z1 - z0) / 2),
+            "sign",
+            SIGN_BLACK,
+            yaw_deg=yaw,
+        )
+        offset = (RING_BACK_M + RING_SCREEN_M) / 2
         hall.box(
             f"island_{k}_ring_{n}",
-            (x, y, (z0 + z1) / 2),
-            (half_len, 0.05, (z1 - z0) / 2),
+            (x + offset * out[0], y + offset * out[1], (z0 + z1) / 2),
+            (half_len, RING_SCREEN_M / 2, (z1 - z0) / 2),
             "led_screen",
             RING_COLOURS[(n + k) % len(RING_COLOURS)],
-            yaw_deg=round(heading, 3),
+            yaw_deg=yaw,
+            screen={
+                "content": "ring",
+                "label": letter,
+                "width_m": round(perimeter, 3),
+                "height_m": z1 - z0,
+                "u0": round(s / perimeter, 6),
+                "u1": round((s + 2 * half_len) / perimeter, 6),
+            },
         )
+        s += 2 * half_len
         hall.box(
             f"island_{k}_ring_fascia_{n}",
             (x, y, z1 + RING_FASCIA_M / 2),
             (half_len, 0.06, RING_FASCIA_M / 2),
             "panel",
             WHITE,
-            yaw_deg=round(heading, 3),
+            yaw_deg=yaw,
         )
     # The island's letter on a black cube above the landside arc.
     hall.box(
@@ -409,9 +440,10 @@ def ring(hall: Hall, k: int, cx: float) -> None:
     hall.box(
         f"island_{k}_letter_face",
         (cx, ya - half_w - 0.62, 6.0),
-        (0.4, 0.02, 0.4),
+        (0.5, 0.02, 0.5),
         "display",
         SIGN_GREEN,
+        screen={"content": "letter", "label": letter, "width_m": 1.0, "height_m": 1.0},
     )
 
 
@@ -457,6 +489,7 @@ def security(hall: Hall) -> None:
         (width, 0.08, 1.2),
         "led_screen",
         "0.80 0.88 0.97 1",
+        screen={"content": "banner", "width_m": 2 * width, "height_m": 2.4},
     )
     for n, x in enumerate((-6.0, -2.0, 2.0, 6.0)):
         hall.box(f"xray_{n}", (x, SECURITY_Y + 4.0, 0.65), (0.55, 2.2, 0.65), "machine")

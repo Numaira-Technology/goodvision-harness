@@ -126,6 +126,8 @@ W 是运行记录，不是运行时。需要闭环（机器人看到事件后改
 
 意图层随后拆成场景和情景两部分（2026-12-05）：场景（`generate_terminal.Scene`）给出大厅的物体和导航标注（主通道、值机岛位置、巡逻折返处）；情景（`generate_terminal.generate`）只读这些标注，放巡逻路线、行人和事件。客户的翔安 T1（`xiangan_t1.py`，依据公开照片，见 `xiangan-t1-survey-20261205.md`）和按 seed 生成的大厅是两个场景，共用同一套情景和测试。拿到图纸后只改场景，下游不动。拆分本身不改变原有 seed 的 layout、路线、行人和事件（seed 3、7 逐字节比对）。
 
+屏幕内容（2026-12-05）：layout 第 4 版允许物体带 `screen` 字段（显示什么、岛号、尺寸、本段显示整幅画面的哪一截）。`record_world.py` 用 `screen_content.py` 画出画面，写成 `UsdPreviewSurface` 的 `emissiveColor` 贴图，盒子换成带 UV 的网格，外侧面（局部 -y）显示画面。屏幕本身的漫反射是黑色，只靠画面发光。Cycles 直接读这张贴图；MuJoCo 没法在盒子上按我们的 UV 贴图，`world_mjcf.py` 改用画面的平均颜色加同样的发光强度。屏幕画面属于场景，不属于情景：渲染器和标注都不需要知道屏幕上写了什么。
+
 ## 证据（2026-12-05 调研）
 
 - 实测（M3 Max，usd-core 26.11，Python 3.12）：seed 7 的大厅（1300 个物体、181 s 相机轨迹、一个 UsdSkel 行人）写成 USD 用时 1.6 s，`.usdc` 1.5 MB，打开 9 ms。106 行的 USD→MJCF 适配器重现 `scene.xml` 的静态几何，位置、尺寸、旋转、颜色无差异。`usdchecker` 校验通过。

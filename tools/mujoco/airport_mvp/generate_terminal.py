@@ -65,7 +65,7 @@ PALETTES = [
 
 
 LAYOUT_SCHEMA = "goodvision.sim.layout"
-LAYOUT_VERSION = 3  # 2: every object has a semantic class; 3: lights
+LAYOUT_VERSION = 4  # 2: every object has a semantic class; 3: lights; 4: screens
 SIDE = {-1: "w", 1: "e"}  # counter rows facing west and east, in object names
 # Semantic class of every object the generator makes, by name. Classes are
 # data in layout.json and the world recording, never inferred by readers.
@@ -79,7 +79,7 @@ OBJECT_CLASSES = (
     (r"column_\d+_\d+(_branch_\d)?", "column"),
     (r"(ceiling_slat_\d+|boat_louvre_[we]_\d+)", "ceiling_slat"),
     (r"boat_(spine|frame_[we]_\d+)", "beam"),
-    (r"island_\d+_ring_(fascia_)?\d+", "led_screen"),
+    (r"island_\d+_ring_((fascia|back)_)?\d+", "led_screen"),
     (r"security_banner", "led_screen"),
     (r"island_\d+_pod", "information_desk"),
     (r"island_\d+_(pod_wall|oak_[we]_\d+)", "partition"),
@@ -168,8 +168,14 @@ class Hall:
         color: str | None = None,
         yaw_deg: float = 0.0,
         euler_deg: tuple[float, float, float] | None = None,
+        screen: dict | None = None,
     ) -> None:
+        """screen: what the box's -y face shows (screen_content.image's spec,
+        plus u0 and u1, the slice of the picture it shows); the box's colour
+        stays for readers that draw no pictures."""
         self._add(name, "box", centre, half, material, color, yaw_deg, euler_deg)
+        if screen is not None:
+            self.objects[-1]["screen"] = screen
 
     def cylinder(
         self,

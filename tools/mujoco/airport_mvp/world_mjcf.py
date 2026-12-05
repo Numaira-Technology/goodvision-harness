@@ -17,6 +17,7 @@ import math
 from pathlib import Path
 
 import numpy as np
+import screen_content
 import world  # registers our USD schemas before any other pxr use
 from pxr import Gf, Usd, UsdGeom, UsdLux, UsdShade, UsdSkel
 
@@ -58,12 +59,28 @@ def _input(shader: UsdShade.Shader, name: str, default):
     return default if got is None else got
 
 
+def _texture_file(look: UsdShade.Material, texture: UsdShade.Shader) -> str:
+    path = texture.GetInput("file").Get().resolvedPath
+    if not path:
+        raise FileNotFoundError(
+            f"{look.GetPath()}: texture {texture.GetInput('file').Get()} is "
+            "missing; record again, or with --no-textures"
+        )
+    return path
+
+
 def _material(look: UsdShade.Material, textures: list[str]) -> str:
     name = look.GetPrim().GetName()
     shader = UsdShade.Shader(look.GetPrim().GetChild("Surface"))
     colour = _input(shader, "diffuseColor", Gf.Vec3f(0.5))
     attrs = [f'name="{name}"']
     layers = []
+    emissive = _input(shader, "emissiveColor", None)
+    if isinstance(emissive, UsdShade.ConnectionSourceInfo):
+        # A screen's picture over a black panel: MuJoCo maps textures on
+        # boxes its own way, so it shows the picture's mean colour, glowing.
+        picture = UsdShade.Shader(emissive.source.GetPrim())
+        colour = Gf.Vec3f(*screen_content.mean_linear(_texture_file(look, picture)))
     if isinstance(colour, UsdShade.ConnectionSourceInfo):
         tiling = UsdShade.Shader(look.GetPrim().GetChild("Tiling"))
         repeat = tiling.GetInput("scale").Get()
@@ -77,13 +94,7 @@ def _material(look: UsdShade.Material, textures: list[str]) -> str:
             source = _input(shader, role, None)
             if not isinstance(source, UsdShade.ConnectionSourceInfo):
                 continue
-            texture = UsdShade.Shader(source.source.GetPrim())
-            path = texture.GetInput("file").Get().resolvedPath
-            if not path:
-                raise FileNotFoundError(
-                    f"{look.GetPath()}: texture {texture.GetInput('file').Get()} is "
-                    "missing; run fetch_textures.py or record with --no-textures"
-                )
+            path = _texture_file(look, UsdShade.Shader(source.source.GetPrim()))
             tex_name = f"{name}_{mj_role}"
             textures.append(
                 f'<texture name="{tex_name}" type="2d" colorspace="{space}" '
@@ -100,8 +111,10 @@ def _material(look: UsdShade.Material, textures: list[str]) -> str:
     attrs.append(
         f'roughness="{roughness:.6g}" metallic="{_input(shader, "metallic", 0.0):.6g}"'
     )
-    emissive = _input(shader, "emissiveColor", None)
-    if emissive is not None and max(emissive) > 0:
+    if isinstance(emissive, UsdShade.ConnectionSourceInfo):
+        scale = UsdShade.Shader(emissive.source.GetPrim()).GetInput("scale").Get()
+        attrs.append(f'emission="{scale[0]:.6g}"')
+    elif emissive is not None and max(emissive) > 0:
         attrs.append(f'emission="{max(emissive) / max(max(colour), 1e-6):.6g}"')
     reflectance = look.GetPrim().GetAttribute("goodvision:mujoco:reflectance")
     if reflectance and reflectance.Get():

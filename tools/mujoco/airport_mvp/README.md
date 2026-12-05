@@ -72,12 +72,25 @@ welcome banner, flanked by the carved dock wall. The geometry is fixed; the
 seed places people and events and picks the lights' colour temperature, so
 every seed is the same hall.
 
+The screens show pictures. A layout object may carry a `screen`: what it
+shows, the island's letter, its size and the slice of the picture it shows.
+`screen_content.py` draws each picture once, in Noto Sans SC (SIL OFL 1.1,
+downloaded at a pinned SHA-256 into `outputs/mujoco/assets/screens`): the
+rings cycle through the welcome line, check-in and departure captions and
+scenic gradients, the banner reads "厦门翔安国际机场欢迎您", the letter cubes
+show A-F in green. Airline logos are trademarks and are left out. A ring is
+one picture wrapped round it: its segments run counter-clockwise, so each
+faces out and reads left to right from outside. A screen is a black panel
+whose picture feeds `emissiveColor`; MuJoCo, which maps textures on boxes its
+own way, shows the picture's mean colour, glowing. `--no-textures` records
+the screens in flat colour without the download.
+
 ```sh
 python tools/mujoco/airport_mvp/xiangan_t1.py --seed 7 --out outputs/mujoco/xiangan-7
 ```
 
 then walk, record and render as below. MuJoCo renders its 2600 objects in
-16.7 ms a frame (seed 7, 328 s route); the robot sees the fall, fight and
+13.3 ms a frame (seed 7, 328 s route); the robot sees the fall, fight and
 weapon for 5.1, 5.7 and 14.6 s. A scene is anything with `hall()` and
 `build()` (`generate_terminal.Scene`); the scenario reads only the
 annotations `build()` returns, so the drawings, when they come, change
@@ -199,7 +212,8 @@ python tools/mujoco/airport_mvp/render_route.py outputs/mujoco/terminal-7/world.
 ```
 
 Leave out `--trace` for a camera that glides along the route without a gait,
-and use `--no-textures` to record a plain floor without the download.
+and use `--no-textures` to record a plain floor and flat-colour screens
+without the downloads.
 `usdview` or any OpenUSD tool opens `world.usdc` directly.
 
 `people.json` holds each person's script and `events.json` each event's type,
@@ -315,7 +329,11 @@ object keeps its class, place and size, that events match `events.json`, that
 the camera follows the route, and that every person's position, heading and
 joint angles in MuJoCo match `people.py`'s motion model at video frame times,
 before, during and after the events. It also checks that `world.validate`
-refuses a recording without semantic labels.
+refuses a recording without semantic labels. `tests/test_mujoco_screens.py`
+checks that every ring segment faces out and that together they wrap one
+picture, that a screen reads left to right from outside, that a recording
+with pictures passes OpenUSD's validators, and that MuJoCo shows a picture's
+mean colour.
 
 `tests/test_mujoco_labels.py` needs the `sim` extra and runs in the
 `mujoco-sim` CI job. It checks the labels against small recorded worlds (a

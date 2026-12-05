@@ -27,10 +27,11 @@ import camera_track
 import generate_terminal
 import materials
 import people
+import screen_content
 import world  # registers our USD schemas before any other pxr use
 from pxr import Usd
 
-LAYOUT_VERSIONS = (3,)
+LAYOUT_VERSIONS = (3, 4)
 CAMERA_FOVY_DEG = 90.0
 CAMERA_ASPECT = 16 / 9
 CAMERA_NEAR_M = 0.05  # the Go1 sees the floor from 0.4 m
@@ -58,18 +59,34 @@ def _git_commit() -> str:
 class Looks:
     """One UsdPreviewSurface per material and colour override."""
 
-    def __init__(self, writer: world.WorldWriter, floor_textures: Path | None) -> None:
+    def __init__(
+        self,
+        writer: world.WorldWriter,
+        floor_textures: Path | None,
+        screens: Path | None = None,
+    ) -> None:
         self.writer = writer
         self.floor_textures = floor_textures
+        self.screens = screens
 
     def textured(self, name: str) -> bool:
         return name == "stone_floor" and self.floor_textures is not None
 
-    def __call__(self, name: str, rgba=None):
+    def shows(self, obj: dict) -> bool:
+        """Whether obj is a screen whose picture we draw."""
+        return "screen" in obj and self.screens is not None
+
+    def __call__(self, name: str, rgba=None, screen: dict | None = None):
         spec = materials.MATERIALS[name]
         colour = [float(v) for v in (rgba if rgba is not None else spec.rgba.split())]
         rgb, opacity = colour[:3], colour[3] if len(colour) > 3 else 1.0
         textures = None
+        metres = materials.FLOOR_TILE_M * materials.FLOOR_ATLAS_TILES
+        if screen is not None and self.screens is not None:
+            picture = screen_content.image(self.screens, screen)
+            # An LED screen is black but for its picture's light.
+            rgb, metres = list(screen_content.PANEL_BLACK), 1.0
+            textures = {"emissiveColor": picture}
         if name == "stone_floor" and self.floor_textures is None:
             rgb = list(materials.FLOOR_UNTEXTURED_RGB)
         if name == "stone_floor" and self.floor_textures is not None:
@@ -87,7 +104,7 @@ class Looks:
             spec.emission,
             spec.reflectance,
             textures,
-            materials.FLOOR_TILE_M * materials.FLOOR_ATLAS_TILES,
+            metres,
         )
 
 
@@ -99,7 +116,17 @@ def _euler(obj: dict) -> tuple[float, float, float]:
 def _layout(writer: world.WorldWriter, layout: dict, looks: Looks) -> None:
     for obj in layout["objects"]:
         name, centre, rotation = obj["name"], obj["pos"], _euler(obj)
-        if obj["shape"] == "box" and looks.textured(obj["material"]):
+        screen = obj.get("screen")
+        if obj["shape"] == "box" and looks.shows(obj):
+            gprim = writer.screen_box(
+                "/World/Layout",
+                name,
+                centre,
+                obj["size"],
+                rotation,
+                (screen.get("u0", 0.0), screen.get("u1", 1.0)),
+            )
+        elif obj["shape"] == "box" and looks.textured(obj["material"]):
             gprim = writer.textured_box(
                 "/World/Layout", name, centre, obj["size"], rotation
             )
@@ -114,7 +141,10 @@ def _layout(writer: world.WorldWriter, layout: dict, looks: Looks) -> None:
             raise ValueError(
                 f"{name}: unknown shape {obj['shape']!r}; use box or cylinder"
             )
-        writer.bind(gprim.GetPrim(), looks(obj["material"], obj.get("rgba")))
+        look = looks(
+            obj["material"], obj.get("rgba"), screen if looks.shows(obj) else None
+        )
+        writer.bind(gprim.GetPrim(), look)
         writer.label(gprim.GetPrim(), obj["class"])
 
 
@@ -308,8 +338,13 @@ def record(
     out: Path | None = None,
     trace: Path | None = None,
     floor_textures: Path | None = None,
+    screens: Path | None = None,
 ) -> Path:
-    """Write terminal/world.usdc (or out) and return its path."""
+    """Write terminal/world.usdc (or out) and return its path.
+
+    screens is where screen pictures and their font are kept; without it
+    screens show their flat colour.
+    """
     layout = json.loads((terminal / "layout.json").read_text())
     if layout.get("version") not in LAYOUT_VERSIONS:
         raise ValueError(
@@ -339,7 +374,7 @@ def record(
             "goodvision:floorTextures": str(floor_textures) if floor_textures else "",
         },
     )
-    looks = Looks(writer, floor_textures)
+    looks = Looks(writer, floor_textures, screens)
     _layout(writer, layout, looks)
     _lights(writer, layout["lights"])
     add_clips(writer, actors, duration_s)
@@ -385,11 +420,20 @@ def main() -> None:
         help="CC0 floor textures; fetch_textures.py downloads them if missing",
     )
     parser.add_argument(
-        "--no-textures", action="store_true", help="plain floor; no download"
+        "--screens",
+        type=Path,
+        default=Path("outputs/mujoco/assets/screens"),
+        help="screen pictures, drawn on first use with a downloaded CJK font",
+    )
+    parser.add_argument(
+        "--no-textures",
+        action="store_true",
+        help="plain floor and flat-colour screens; no download",
     )
     args = parser.parse_args()
     textures = None if args.no_textures else _fetch_textures(args.textures)
-    print(record(args.terminal, args.out, args.trace, textures))
+    screens = None if args.no_textures else args.screens
+    print(record(args.terminal, args.out, args.trace, textures, screens))
 
 
 if __name__ == "__main__":

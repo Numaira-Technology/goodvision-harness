@@ -118,7 +118,9 @@ class WorldWriter:
         """A UsdPreviewSurface material, shared by every prim with these values.
 
         textures maps diffuseColor/roughness/normal to image files, laid out in
-        world space: one image covers texture_metres on the floor.
+        world space: one image covers texture_metres on the floor. A texture
+        for emissiveColor is a screen's picture: it glows at emission times
+        its colour, over the prim's own texture coordinates (texture_metres 1).
         """
         key = (
             name,
@@ -127,6 +129,7 @@ class WorldWriter:
             metallic,
             opacity,
             emission,
+            tuple(sorted((k, str(v)) for k, v in (textures or {}).items())),
         )
         if key in self._looks:
             return self._looks[key]
@@ -144,7 +147,7 @@ class WorldWriter:
         shader.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(float(metallic))
         if opacity < 1:
             shader.CreateInput("opacity", Sdf.ValueTypeNames.Float).Set(float(opacity))
-        if emission:
+        if emission and "emissiveColor" not in (textures or {}):
             shader.CreateInput("emissiveColor", Sdf.ValueTypeNames.Color3f).Set(
                 colour * emission
             )
@@ -156,13 +159,18 @@ class WorldWriter:
         if textures:
             if texture_metres is None:
                 raise ValueError(f"{name}: textures need texture_metres")
-            self._textures(path, shader, textures, texture_metres)
+            self._textures(path, shader, textures, texture_metres, emission)
         mat.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), "surface")
         self._looks[key] = mat
         return mat
 
     def _textures(
-        self, path: str, shader, textures: dict[str, Path], metres: float
+        self,
+        path: str,
+        shader,
+        textures: dict[str, Path],
+        metres: float,
+        emission: float = 0.0,
     ) -> None:
         st = UsdShade.Shader.Define(self.stage, f"{path}/WorldUV")
         st.CreateIdAttr("UsdPrimvarReader_float2")
@@ -179,6 +187,7 @@ class WorldWriter:
             "diffuseColor": ("rgb", Sdf.ValueTypeNames.Color3f, "sRGB"),
             "roughness": ("r", Sdf.ValueTypeNames.Float, "raw"),
             "normal": ("rgb", Sdf.ValueTypeNames.Normal3f, "raw"),
+            "emissiveColor": ("rgb", Sdf.ValueTypeNames.Color3f, "sRGB"),
         }
         for role, file in textures.items():
             channel, value_type, colour_space = outputs[role]
@@ -200,6 +209,10 @@ class WorldWriter:
                 )
                 tex.CreateInput("bias", Sdf.ValueTypeNames.Float4).Set(
                     Gf.Vec4f(-1, -1, -1, 0)
+                )
+            if role == "emissiveColor":
+                tex.CreateInput("scale", Sdf.ValueTypeNames.Float4).Set(
+                    Gf.Vec4f(emission, emission, emission, 1)
                 )
             tex.CreateOutput(channel, value_type)
             shader.CreateInput(role, value_type).ConnectToSource(
@@ -236,8 +249,48 @@ class WorldWriter:
         Each face is mapped straight onto its plane (x y on top and bottom,
         x z and y z on the sides), measured from the box's centre plus its
         position, so tiles line up across boxes. A UsdTransform2d in the
-        material turns metres into texture repeats. Readers that want a box
-        primitive find a unit cube (points at +-1) under the same transform.
+        material turns metres into texture repeats.
+        """
+
+        def st(face, corner):
+            return [
+                float(centre[a]) + corner[a] * float(half[a])
+                for a in range(3)
+                if a != face[4]
+            ]
+
+        return self._box_mesh(parent, name, centre, half, euler_deg, st)
+
+    def screen_box(
+        self,
+        parent: str,
+        name: str,
+        centre,
+        half,
+        euler_deg=(0.0, 0.0, 0.0),
+        u_range=(0.0, 1.0),
+    ) -> UsdGeom.Mesh:
+        """A box whose -y face shows u_range of a picture, full height.
+
+        Seen from outside that face, u runs left to right with the box's +x
+        and v bottom to top with its +z. The other faces sample the
+        picture's left edge; a screen is thin and backed, so they are slivers.
+        """
+        u0, u1 = u_range
+
+        def st(face, corner):
+            v = (corner[2] + 1) / 2
+            if face[4] == 1 and face[0] == 0:  # the -y face
+                return [u0 + (corner[0] + 1) / 2 * (u1 - u0), v]
+            return [u0, v]
+
+        return self._box_mesh(parent, name, centre, half, euler_deg, st)
+
+    def _box_mesh(self, parent, name, centre, half, euler_deg, st_of) -> UsdGeom.Mesh:
+        """A unit cube mesh (points at +-1) scaled to half, with st_of's UVs.
+
+        Readers that want a box primitive find the unit cube under the same
+        transform. st_of(face, corner) gives a corner's st on one face.
         """
         mesh = UsdGeom.Mesh.Define(self.stage, f"{parent}/{name}")
         corners = [(x, y, z) for z in (-1, 1) for y in (-1, 1) for x in (-1, 1)]
@@ -254,18 +307,7 @@ class WorldWriter:
         mesh.CreateFaceVertexIndicesAttr([i for f in faces for i in f[:4]])
         mesh.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
         mesh.CreateExtentAttr([Gf.Vec3f(-1), Gf.Vec3f(1)])
-        st = []
-        for face in faces:
-            axes = [a for a in range(3) if a != face[4]]
-            for index in face[:4]:
-                st.append(
-                    Gf.Vec2f(
-                        *(
-                            float(centre[a]) + corners[index][a] * float(half[a])
-                            for a in axes
-                        )
-                    )
-                )
+        st = [Gf.Vec2f(*st_of(face, corners[i])) for face in faces for i in face[:4]]
         UsdGeom.PrimvarsAPI(mesh).CreatePrimvar(
             "st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.faceVarying
         ).Set(st)
