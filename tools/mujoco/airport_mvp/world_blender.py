@@ -165,11 +165,12 @@ def _camera(stage: Usd.Stage, objects: dict, width: int, height: int) -> None:
     scene.render.resolution_x, scene.render.resolution_y = width, height
 
 
-def _fixed_view(view: list[float]) -> None:
+def _fixed_view(view: list[float], hfov: float | None = None) -> None:
     """Look from (x, y, z) at heading and pitch in degrees, instead of the robot.
 
     Heading is from +x toward +y, pitch up from level; the lens is the
-    robot camera's. For stills taken where a photograph was, to compare.
+    robot camera's unless hfov, the horizontal field of view in degrees,
+    gives a photograph's. For stills taken where a photograph was, to compare.
     """
     x, y, z, heading, pitch = view
     scene = bpy.context.scene
@@ -179,6 +180,9 @@ def _fixed_view(view: list[float]) -> None:
     camera.location = (x, y, z)
     # A Blender camera looks down its -Z with +Y up: tip it level, then turn.
     camera.rotation_euler = (math.radians(90 + pitch), 0.0, math.radians(heading - 90))
+    if hfov is not None:
+        camera.data.sensor_fit = "HORIZONTAL"
+        camera.data.angle = math.radians(hfov)
     scene.camera = camera
 
 
@@ -271,10 +275,12 @@ def render(
     exposure_ev: float | None,
     save_blend: bool,
     view: list[float] | None = None,
+    view_hfov: float | None = None,
 ) -> dict:
     """Render stills at the given times; exposure_ev None meters each frame.
 
-    view, (x, y, z, heading, pitch), renders from there instead of the robot.
+    view, (x, y, z, heading, pitch), renders from there instead of the robot,
+    with view_hfov degrees across if given.
     """
     began = time.perf_counter()
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -300,7 +306,7 @@ def render(
     _lights(stage, objects)
     _camera(stage, objects, width, height)
     if view is not None:
-        _fixed_view(view)
+        _fixed_view(view, view_hfov)
     _cycles(samples, exposure_ev)
     report["import_s"] = round(time.perf_counter() - began, 1)
     out.mkdir(parents=True, exist_ok=True)
@@ -334,6 +340,7 @@ def render(
         "resolution": [width, height],
         "exposure": "metered" if exposure_ev is None else "fixed",
         "view": view or "robot",
+        "view_hfov_deg": view_hfov,
         "device": scene.cycles.device,
         "blender": bpy.app.version_string,
         "usd": ".".join(map(str, Usd.GetVersion())),
@@ -361,8 +368,16 @@ def main() -> None:
         metavar=("X", "Y", "Z", "HEADING", "PITCH"),
         help="render from here (m, degrees) instead of the robot's camera",
     )
+    parser.add_argument(
+        "--view-hfov",
+        type=float,
+        metavar="DEG",
+        help="with --view: horizontal field of view, to match a photograph",
+    )
     parser.add_argument("--save-blend", action="store_true", help="keep world.blend")
     args = parser.parse_args(argv)
+    if args.view_hfov is not None and args.view is None:
+        parser.error("--view-hfov needs --view")
     report = render(
         args.world.resolve(),
         args.out.resolve(),
@@ -373,6 +388,7 @@ def main() -> None:
         args.exposure,
         args.save_blend,
         args.view,
+        args.view_hfov,
     )
     print(json.dumps(report, indent=2))
 

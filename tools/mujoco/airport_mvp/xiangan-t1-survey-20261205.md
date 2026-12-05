@@ -57,9 +57,9 @@ parapets are not sharp at this resolution.
 | Terminal plan | X: a main building with four piers leaving its corners diagonally | measured |
 | Boat axis | bearing about 148°/328°, perpendicular to the runways; landside faces about 238° | measured |
 | Boat skylight | about 250 m long (x −125 to +127), about 33 m wide at mid-length, a lens tapering to points | measured |
-| Oar skylights | 13 a side (stated) at about 18 m pitch (x −108 to +108), 40-88 m either side of the axis | measured |
-| Main building roof | about 300 m along x; about 270 m deep (y −140 to +128) | measured |
-| Landside facade | at y about +128, about 300 m long, facing the GTC across the curb road | measured |
+| Oar skylights | 13 a side (stated) at about 18 m pitch (x −108 to +108); the wide blades 40-80 m either side of the axis, longest in the middle | measured |
+| Main building roof | about 300 m along x; about 270 m deep (y −140 to +129) | measured |
+| Landside roof edge | y +129, over the curb road to the GTC; a glazed band at y +100 to +106 and a 22 m strip of roof beyond it, likely a canopy | measured |
 | Piers | four, about 40 m wide, leaving at about 45° from the main building's corners | measured |
 
 Structure from motion does not recover the hall from the public videos
@@ -74,23 +74,33 @@ islands needs single-photo calibration or the drawings instead.
 How the plan and the photos fit together, as `xiangan_t1.py` now builds it:
 
 - The boat runs **parallel** to the landside facade along the middle of the
-  building, about 128 m in from it.
+  building. The facade is taken at the glazed band 104 m from the boat's
+  axis, the 22 m beyond it as a canopy over the curb (inferred).
+- The gunwale, the louvres' lower ends, waves: down to about 5.5 m at the
+  tree columns' forks, up to about 10 m midway between them (photos 51,
+  172, scaled by the welcome screen taken as 3.5 m tall; rough). The
+  louvres run straight from the glazing down to the gunwale, and between
+  the tree columns plain columns rise through them (172). In daylight the
+  louvres are a pale wood (51, 172); the orange of 45, 46 and 277 is their
+  own lighting at dusk.
 - The islands run in from the facade towards the boat, their pods at the
   landside end (photos 51, 284: the pod faces the camera, the boat and its
   tree columns beyond the islands' far ends). Photo 284 shows F, E and D in
   a row.
 - Islands on every other oar, the oars between over the aisles (inferred):
   6 islands and 7 aisles make the 13 oars at 18 m, so islands 36 m apart,
-  symmetric about the boat's middle, in the oars' blades 40-88 m from the
-  facade.
+  symmetric about the boat's middle.
+- The islands' far ends stop about 8 m short of the gunwale: matched to
+  photo 51 (69° across), where the far end, the gunwale and the tree column
+  beyond are all about 58 m from the camera by the rings' and the louvres'
+  heights. `world_blender.py --view ... --view-hfov` renders that camera.
 - Domestic security is beyond the boat (photo 51 shows the dock wall past
   it; photo 173 the security line under the mezzanine). Its distance from
   the boat is assumed.
 - Island F's international counters are 13-23 (photo 284's sign), one side
   of the island: the 12 and 11 split.
 - We model the middle 180 m of the facade (islands B-E) and from the facade
-  to security, 162 m. Whether the glazed facade stands under the roof edge
-  or behind a canopy is not known; the model puts it at the roof edge.
+  to security, 138 m.
 
 ## What the hall looks like
 
