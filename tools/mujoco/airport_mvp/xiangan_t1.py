@@ -67,6 +67,7 @@ ISLAND_PITCH_M = 2 * OAR_PITCH_M
 ISLAND_LETTERS = "BCDE"  # of A-F, west to east; the order is assumed
 ISLANDS = len(ISLAND_LETTERS)  # modelled; 6 stated
 COUNTERS = 23  # per island, stated (138 in all); 12 on the west row, 11 east
+COUNTERS_WEST = 12  # numbered first: photo 284's F13-23 are the other row
 COUNTER_PITCH_M = 2.2  # survey of Chinese halls; consistent with photo 37
 QUEUE_DEPTH_M = 5.5
 AISLE_WIDTH_M = 8.5
@@ -687,11 +688,19 @@ def _counter(hall: Hall, k: int, side: int, n: int, face: float, y: float) -> No
         (0.03, 0.25, 0.18),
         "screen",
     )
-    hall.box(
+    number = n + 1 + (COUNTERS_WEST if side > 0 else 0)
+    hall.box(  # the counter's number over it, facing the passengers
         f"island_{k}_display_{s}_{n}",
         (face - side * 0.05, y, 2.45),
-        (0.04, 0.45, 0.25),
+        (0.45, 0.04, 0.25),
         "display",
+        yaw_deg=90.0 * side,
+        screen={
+            "content": "counter",
+            "label": f"{ISLAND_LETTERS[k]}{number}",
+            "width_m": 0.9,
+            "height_m": 0.5,
+        },
     )
     # Light-oak posts between counter positions, desk line to bulkhead.
     hall.box(

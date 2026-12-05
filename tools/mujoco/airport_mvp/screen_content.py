@@ -1,7 +1,8 @@
 """Pictures for the hall's LED screens, drawn from what the layout asks.
 
 A layout object may carry a screen: what it shows ("ring", "banner",
-"letter", "sign", "kiosk" or "totem"), a label (the island's letter) and the
+"letter", "sign", "kiosk", "totem" or
+"counter"), a label (the island's letter) and the
 screen's size in metres.
 image() draws that picture at PX_PER_M, once, and returns its file; every
 segment of one ring shares the picture and shows its own slice of it.
@@ -25,9 +26,10 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-VERSION = 8  # bump when the drawing changes; files are named with it
+VERSION = 9  # bump when the drawing changes; files are named with it
 PX_PER_M = 128
 MIN_PX = 256  # a small screen's short side, so its text stays legible
+MAX_PX = 8192  # but no picture is raised past this on its long side
 FONT_URL = (
     "https://github.com/notofonts/noto-cjk/raw/Sans2.004/"
     "Sans/SubsetOTF/SC/NotoSansSC-Bold.otf"
@@ -61,11 +63,21 @@ def font(out: Path) -> Path:
     return path
 
 
+def pixel_size(screen: dict) -> tuple[int, int]:
+    """A screen's picture in pixels: PX_PER_M, raised to MIN_PX on the short
+    side for small screens as long as the long side stays within MAX_PX."""
+    short = min(screen["width_m"], screen["height_m"])
+    long = max(screen["width_m"], screen["height_m"])
+    scale = min(max(PX_PER_M, MIN_PX / short), max(PX_PER_M, MAX_PX / long))
+    return (
+        max(1, round(screen["width_m"] * scale)),
+        max(1, round(screen["height_m"] * scale)),
+    )
+
+
 def image(out: Path, screen: dict) -> Path:
     """The picture for a screen spec, drawn into out on first use."""
-    scale = max(PX_PER_M, MIN_PX / min(screen["width_m"], screen["height_m"]))
-    w = max(1, round(screen["width_m"] * scale))
-    h = max(1, round(screen["height_m"] * scale))
+    w, h = pixel_size(screen)
     label = screen.get("label", "")
     path = out / f"v{VERSION}-{screen['content']}-{label or 'none'}-{w}x{h}.png"
     if path.exists():
@@ -77,6 +89,7 @@ def image(out: Path, screen: dict) -> Path:
         "sign": _sign,
         "kiosk": _kiosk,
         "totem": _totem,
+        "counter": _counter,
     }.get(screen["content"])
     if draw is None:
         raise ValueError(
@@ -323,6 +336,26 @@ def _totem(font_path: Path, w: int, h: int, label: str) -> Image.Image:
         "Self Check-in",
         font=small,
         fill=WHITE,
+    )
+    return picture
+
+
+def _counter(font_path: Path, w: int, h: int, label: str) -> Image.Image:
+    """A check-in counter's display: its number on white over a blue band
+    naming the service, as over the counters in photos 37 and 284."""
+    picture = Image.new("RGB", (w, h), (248, 250, 252))
+    draw = ImageDraw.Draw(picture)
+    draw.rectangle((0, h * 0.62, w, h), fill=XIAMEN_BLUE)
+    big = ImageFont.truetype(str(font_path), int(h * 0.45))
+    width = draw.textlength(label, font=big)
+    draw.text(((w - width) / 2, h * 0.04), label, font=big, fill=XIAMEN_BLUE)
+    _caption(
+        picture,
+        font_path,
+        ("国内值机", "Domestic Check-in"),
+        WHITE,
+        (0, h * 0.62, w, h),
+        0.5,
     )
     return picture
 

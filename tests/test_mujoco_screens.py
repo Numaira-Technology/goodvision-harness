@@ -71,6 +71,25 @@ def test_ring_segments_face_out_and_wrap_one_picture() -> None:
         assert u == pytest.approx(1.0, abs=1e-5), island
 
 
+def test_screen_pictures_fit_blenders_textures() -> None:
+    """Blender refuses textures over 16384 px a side; small screens get
+    enough pixels for their text."""
+    hall = xiangan.SCENE.hall(None)
+    xiangan.SCENE.build(hall, None)
+    for obj in hall.objects:
+        if "screen" not in obj:
+            continue
+        w, h = screen_content.pixel_size(obj["screen"])
+        assert max(w, h) <= 16384, (
+            f"{obj['name']}: picture {w}x{h} px is over Blender's 16384; "
+            "screen_content.MAX_PX must bound pixel_size"
+        )
+        if max(obj["screen"]["width_m"], obj["screen"]["height_m"]) < 1.0:
+            assert min(w, h) >= screen_content.MIN_PX, (
+                f"{obj['name']}: picture {w}x{h} px is too small to read"
+            )
+
+
 def test_screen_box_reads_left_to_right_from_outside(tmp_path: Path) -> None:
     writer = world.WorldWriter(
         tmp_path / "w.usdc", 1.0, {"goodvision:seed": 0, "goodvision:gitCommit": "x"}
