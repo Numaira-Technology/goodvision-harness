@@ -91,9 +91,19 @@ RING_FASCIA_M = 0.4  # white band above the screen
 RING_BACK_M = 0.08  # the ring's dark structure behind the screen
 RING_SCREEN_M = 0.02
 RING_MARGIN_M = 0.6  # outside the counters' bulkheads
-RING_END_SEGMENTS = 9
+RING_END_SEGMENTS = 18  # the ends read round (photos 36, 47)
 POD_RADIUS_M = 2.6  # measured: about 6 m across in photos 36 and 47
-POD_WALL_RADIUS_M = 1.6
+# The pod's white core rises from the counter to the ring's soffit:
+# measured in photo 36 at 0.87 of the counter's width.
+POD_WALL_RADIUS_M = 2.3
+POD_Y = ISLAND_Y0 - 0.5
+# Steel cables hang the ring's landside end from the column through the pod
+# (photos 36, 47).
+RING_CABLES = 6
+# The ring's white soffit juts out past the screen like a brim (photo 36)
+# and carries downlights (photo 209).
+RING_BRIM_M = 0.6
+RING_CABLE_Z = 9.0  # where they leave the column; assumed
 KIOSKS_PER_SIDE = 4  # either side of the pod
 KIOSK_PITCH_M = 1.0  # measured in photo 39
 
@@ -126,7 +136,9 @@ FLANK = {-1: "l", 1: "a"}  # the boat's landside and airside flanks, in names
 TREE_COLUMN_DY = 15.0  # from the axis: just inside the gunwale
 TREE_FORK_Z_M = 5.0  # the branches open just under the gunwale (photo 172)
 TREE_BRANCH_TIPS = ((6.5, 2.5), (2.5, 6.5))  # along x, in toward the axis
-COLUMN_YS = (9.0, 27.0, 45.0, 63.0, 81.0)  # plain columns, 18 m grid
+# Plain columns on the island lines, 18 m apart, one through each pod (photos
+# 36, 47, 209).
+COLUMN_YS = tuple(POD_Y + 18.0 * k for k in (-2, -1, 0, 1))
 
 E_GATES = 8
 E_GATE_PITCH_M = 3.0
@@ -150,7 +162,10 @@ class XiangAnScene:
 
     def ceiling_z(self, hall: Hall, x: float, y: float) -> float | None:
         """The roof; over the boat, the louvres' underside, which carries
-        lights (Douyin 7650441149425196517 at 270 s)."""
+        lights (Douyin 7650441149425196517 at 270 s); over an island, its
+        ring's soffit, which carries downlights (photo 209)."""
+        if _under_island(x, y):
+            return RING_Z[0] - 0.1
         d, half = abs(y - BOAT_AXIS_Y), _boat_half(x)
         if d < half:
             return _hull_z(hall, d, x) - 0.2
@@ -404,6 +419,23 @@ def oars(hall: Hall) -> None:
             n += 1
 
 
+def _ring_ends() -> tuple[float, float, float]:
+    """The ring's half width and the y of its landside and far arcs' centres."""
+    half_w = COUNTER_FACE_M + RING_MARGIN_M
+    return half_w, POD_Y, ISLAND_Y0 + ISLAND_LENGTH_M - half_w + 0.4
+
+
+def _under_island(x: float, y: float) -> bool:
+    """Whether (x, y) is under an island's ring soffit, brim included."""
+    half_w, ya, yb = _ring_ends()
+    r = half_w + RING_BRIM_M
+    for cx in island_positions():
+        dy = max(ya - y, 0.0, y - yb)
+        if math.hypot(x - cx, dy) < r:
+            return True
+    return False
+
+
 def island(hall: Hall, k: int, cx: float) -> None:
     """Counters either side of a white spine, the pod, kiosks and the ring."""
     y0, span = ISLAND_Y0, ISLAND_LENGTH_M
@@ -427,9 +459,21 @@ def island(hall: Hall, k: int, cx: float) -> None:
         for n, y in enumerate(ys):
             _counter(hall, k, side, n, face, y)
         _queue(hall, k, side, face)
-    hall.cylinder(f"island_{k}_pod", cx, y0 - 0.5, POD_RADIUS_M, 1.1, "laminate", WHITE)
+    hall.cylinder(f"island_{k}_pod", cx, POD_Y, POD_RADIUS_M, 1.1, "laminate", WHITE)
     hall.cylinder(
-        f"island_{k}_pod_wall", cx, y0 - 0.5, POD_WALL_RADIUS_M, 2.6, "plaster", WHITE
+        f"island_{k}_pod_wall",
+        cx,
+        POD_Y,
+        POD_WALL_RADIUS_M,
+        RING_Z[0],
+        "plaster",
+        WHITE,
+    )
+    hall.box(  # the flight-information screen on the core's landside face
+        f"island_{k}_pod_screen",
+        (cx, POD_Y - POD_WALL_RADIUS_M - 0.03, 2.1),
+        (0.55, 0.03, 0.75),
+        "screen",
     )
     n = 0
     for side in (-1, 1):
@@ -528,9 +572,7 @@ def ring(hall: Hall, k: int, cx: float) -> None:
     one picture wraps the whole ring, read left to right from outside. A
     dark back panel hides the inner face.
     """
-    half_w = COUNTER_FACE_M + RING_MARGIN_M
-    ya = ISLAND_Y0 - 0.5  # landside arc centre: the pod's
-    yb = ISLAND_Y0 + ISLAND_LENGTH_M - half_w + 0.4
+    half_w, ya, yb = _ring_ends()  # the landside arc centred on the pod
     z0, z1 = RING_Z
     side = (yb - ya) / 2
     chord = 2 * half_w * math.sin(math.pi / (2 * RING_END_SEGMENTS))
@@ -581,6 +623,30 @@ def ring(hall: Hall, k: int, cx: float) -> None:
             "panel",
             WHITE,
             yaw_deg=yaw,
+        )
+    # A white soffit closes the ring underneath (photo 209).
+    soffit_z = z0 - 0.1
+    brim = half_w + RING_BRIM_M
+    hall.box(
+        f"island_{k}_soffit_0",
+        (cx, (ya + yb) / 2, soffit_z + 0.05),
+        (brim, (yb - ya) / 2, 0.05),
+        "plaster",
+        WHITE,
+    )
+    for n, yc in enumerate((ya, yb), start=1):
+        hall.cylinder(
+            f"island_{k}_soffit_{n}", cx, yc, brim, 0.1, "plaster", WHITE, z0=soffit_z
+        )
+    # Cables from the column through the pod to the ring's landside end.
+    for n in range(RING_CABLES):
+        angle = math.pi + math.pi * (n + 0.5) / RING_CABLES
+        hall.strut(
+            f"island_{k}_cable_{n}",
+            (cx, ya, RING_CABLE_Z),
+            (cx + half_w * math.cos(angle), ya + half_w * math.sin(angle), z1),
+            0.015,
+            "steel",
         )
     # The island's letter on a black cube above the landside arc.
     hall.box(

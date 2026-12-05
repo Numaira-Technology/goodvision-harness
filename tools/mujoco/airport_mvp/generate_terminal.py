@@ -82,6 +82,9 @@ OBJECT_CLASSES = (
     (r"island_\d+_ring_((fascia|back)_)?\d+", "led_screen"),
     (r"security_banner", "led_screen"),
     (r"island_\d+_pod", "information_desk"),
+    (r"island_\d+_pod_screen", "monitor"),
+    (r"island_\d+_soffit_\d+", "bulkhead"),
+    (r"island_\d+_cable_\d+", "beam"),
     (r"island_\d+_(pod_wall|oak_[we]_\d+)", "partition"),
     (r"island_\d+_(totem|letter|letter_face)", "sign"),
     (r"island_\d+_kiosk_\d+", "kiosk"),
@@ -676,6 +679,14 @@ def luminaire_flux_lm(target_lux: float, spacing_m: float) -> float:
     return target_lux * spacing_m**2 / (UTILISATION_FACTOR * MAINTENANCE_FACTOR)
 
 
+def beam_half_angle_deg(mount_z: float) -> float:
+    """The luminaire's beam for its mounting height: LUMINAIRE_BEAM_HALF_ANGLE_DEG
+    high up, widened low down until the pool reaches the next luminaire, so
+    the grid stays even (spacing-to-height ratio above 1 needs a wide beam)."""
+    reach = math.degrees(math.atan2(LUMINAIRE_SPACING_M, mount_z))
+    return round(max(LUMINAIRE_BEAM_HALF_ANGLE_DEG, reach), 2)
+
+
 def spot_candela(flux_lm: float, beam_half_angle_deg: float) -> float:
     """Intensity of a luminaire spreading its flux evenly over its beam cone."""
     solid_angle = 2 * math.pi * (1 - math.cos(math.radians(beam_half_angle_deg)))
@@ -715,7 +726,7 @@ def light_hall(hall: Hall, rng: random.Random, scene: Scene) -> dict:
             "name": f"downlight_{n}",
             "pos": [round(x, 3), round(y, 3), round(z - LUMINAIRE_DROP_M, 3)],
             "flux_lm": flux,
-            "beam_half_angle_deg": LUMINAIRE_BEAM_HALF_ANGLE_DEG,
+            "beam_half_angle_deg": beam_half_angle_deg(z - LUMINAIRE_DROP_M),
             "cct_k": cct,
         }
         for n, (x, y, z) in enumerate(m for m in mounts if m[2] is not None)
