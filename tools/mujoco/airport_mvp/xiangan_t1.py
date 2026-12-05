@@ -69,6 +69,11 @@ BOAT_LOUVRES = 602  # stated: 301 a side
 BOAT_DEEPEST_M = 8.0  # below the ceiling at mid-length; assumed
 BOAT_SHALLOWEST_M = 2.0  # at the ends
 OARS_PER_SIDE = 13  # stated: strip skylights each side
+# Louvre half thickness along the axis and half depth: 4 x 8 cm at 0.2 m
+# pitch leaves gaps for the skylight to show through, as in photo 283.
+LOUVRE_HALF = (0.02, 0.04)
+SPINE_HALF_M = 0.6  # the white spine under the keel skylight
+SPINE_DROP_M = 0.6
 OAR_LENGTH_M = 16.0
 STRIP_OFFSET_M = 5.0  # louvred strip skylights either side of an island aisle
 STRIP_WIDTH_M = 2.4
@@ -152,35 +157,65 @@ def _boat_edge(t: float) -> tuple[float, float, float]:
     return half, y, depth
 
 
-def boat(hall: Hall) -> None:
-    """同舟竞渡: two walls of wood-grain louvres bowing out like a hull.
+def _hull_z(hall: Hall, x: float, t: float) -> float:
+    """Height of the hull's underside at |x| from the axis, at t along it."""
+    half, _, depth = _boat_edge(t)
+    f = min(1.0, max(0.0, (abs(x) - SPINE_HALF_M) / (half - SPINE_HALF_M)))
+    return hall.height - SPINE_DROP_M - f * (depth - SPINE_DROP_M)
 
-    Each wall follows the boat's plan, widest at mid-length; the louvres hang
-    from the ceiling, longest at mid-length, so their lower edges trace the
-    hull's sheer line. A skylight runs along the keel and 13 strip skylights,
-    the oars, reach out from each side.
+
+def boat(hall: Hall) -> None:
+    """同舟竞渡: an upturned hull of wood-grain louvres (photos 273, 283, 475).
+
+    A white spine runs down the axis under the keel skylight. Each louvre
+    runs across the boat, from the spine down to the gunwale: the gunwales
+    bow out to mid-length and sweep up toward the ends, so the louvres'
+    lower ends trace the hull. White frames cross it at the oars, and 13
+    strip skylights, the oars, reach out from each side.
     """
     H = hall.height
+    length = BOAT_Y[1] - BOAT_Y[0]
+    hall.box(
+        "boat_spine",
+        (0, sum(BOAT_Y) / 2, H - SPINE_DROP_M / 2),
+        (SPINE_HALF_M, length / 2, SPINE_DROP_M / 2),
+        "plaster",
+        WHITE,
+    )
     per_side = BOAT_LOUVRES // 2
+    frames = {
+        round((k + 1) * per_side / (OARS_PER_SIDE + 1)) for k in range(OARS_PER_SIDE)
+    }
     for side in (-1, 1):
         for n in range(per_side):
             t = (n + 0.5) / per_side
             half, y, depth = _boat_edge(t)
-            h2, y2, _ = _boat_edge(min(1.0, t + 1e-3))
-            h1, y1, _ = _boat_edge(max(0.0, t - 1e-3))
-            heading = math.degrees(math.atan2(y2 - y1, side * (h2 - h1)))
+            run, drop = half - SPINE_HALF_M, depth - SPINE_DROP_M
+            tilt = math.degrees(math.atan2(drop, run))
+            centre = (side * (SPINE_HALF_M + run / 2), y, H - SPINE_DROP_M - drop / 2)
+            span = math.hypot(run, drop) / 2
+            rotation = (0.0, round(tilt, 3), 0.0 if side > 0 else 180.0)
             hall.box(
                 f"boat_louvre_{SIDE[side]}_{n}",
-                (side * half, y, H - depth / 2),
-                (0.025, 0.06, depth / 2),
+                centre,
+                (span, LOUVRE_HALF[0], LOUVRE_HALF[1]),
                 "wood_slat",
-                yaw_deg=round(heading, 2),
+                euler_deg=rotation,
             )
+            if n in frames:
+                hall.box(
+                    f"boat_frame_{SIDE[side]}_{n}",
+                    (centre[0], y, centre[2] + 0.2),
+                    (span, 0.08, 0.15),
+                    "plaster",
+                    WHITE,
+                    euler_deg=rotation,
+                )
     n = 0
     hall.box(
         f"skylight_{n}",
         (0, sum(BOAT_Y) / 2, H - 0.05),
-        (BOAT_HALF_WIDTH_M - 4, (BOAT_Y[1] - BOAT_Y[0]) / 2 - 4, 0.02),
+        (BOAT_HALF_WIDTH_M, (BOAT_Y[1] - BOAT_Y[0]) / 2 - 4, 0.02),
         "skylight",
     )
     for side in (-1, 1):
@@ -390,7 +425,10 @@ def columns(hall: Hall, island_xs: list[float]) -> None:
             (len(island_xs), -TREE_COLUMN_X),
             (len(island_xs) + 1, TREE_COLUMN_X),
         ):
-            terminal.flower_column(hall, f"column_{i}_{j}", x, y, TREE_SPLIT)
+            t = (y - BOAT_Y[0]) / (BOAT_Y[1] - BOAT_Y[0])
+            terminal.flower_column(
+                hall, f"column_{i}_{j}", x, y, TREE_SPLIT, _hull_z(hall, x, t)
+            )
 
 
 def security(hall: Hall) -> None:

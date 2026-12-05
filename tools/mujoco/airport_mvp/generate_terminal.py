@@ -78,6 +78,7 @@ OBJECT_CLASSES = (
     (r"skylight_\d+", "skylight"),
     (r"column_\d+_\d+(_branch_\d)?", "column"),
     (r"(ceiling_slat_\d+|boat_louvre_[we]_\d+)", "ceiling_slat"),
+    (r"boat_(spine|frame_[we]_\d+)", "beam"),
     (r"island_\d+_ring_(fascia_)?\d+", "led_screen"),
     (r"security_banner", "led_screen"),
     (r"island_\d+_pod", "information_desk"),
@@ -270,19 +271,29 @@ RING_COLOURS = (
 
 
 def flower_column(
-    hall: Hall, name: str, x: float, y: float, split_fraction: float = FLOWER_SPLIT
+    hall: Hall,
+    name: str,
+    x: float,
+    y: float,
+    split_fraction: float = FLOWER_SPLIT,
+    top_z: float | None = None,
 ) -> None:
-    """A white trunk opening into four branches that meet the ceiling."""
+    """A white trunk opening into four branches that meet the ceiling.
+
+    top_z, if given, is where the branches end instead: the underside of
+    whatever the column carries.
+    """
+    top_z = hall.height if top_z is None else top_z
     split = hall.height * split_fraction
     hall.cylinder(name, x, y, FLOWER_TRUNK_RADIUS_M, split, "plaster", COLUMN_WHITE)
-    reach = (hall.height - split) * math.tan(math.radians(FLOWER_TILT_DEG))
+    reach = (top_z - split) * math.tan(math.radians(FLOWER_TILT_DEG))
     for b in range(4):
         heading = math.radians(45 + 90 * b)
-        top = (x + reach * math.cos(heading), y + reach * math.sin(heading))
+        tip = (x + reach * math.cos(heading), y + reach * math.sin(heading))
         hall.strut(
             f"{name}_branch_{b}",
             (x, y, split - 0.3),
-            (*top, hall.height),
+            (*tip, top_z),
             FLOWER_BRANCH_RADIUS_M,
             "plaster",
             COLUMN_WHITE,
