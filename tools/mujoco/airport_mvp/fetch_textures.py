@@ -37,7 +37,10 @@ SHA256 = "fa92393df0f250c6e54501b77ecd5a54f8ce2ac2b517130c3808e77829783a11"
 FLOOR = "floor-granite002a"
 TILE_PX = 512
 GRAIN_REPEAT = 3  # source repeats per tile: grains of a few millimetres
-JOINT_PX = 3  # about 7 mm on a 1.2 m tile
+# Polished granite is laid with joints of a millimetre or two, grouted
+# near the stone's colour: photo 36's are faint lines. One pixel, 2.3 mm.
+JOINT_PX = 1
+JOINT_SHADE = 0.8
 # Polished: the stone's roughness is scaled to average 0.08, so reflections
 # stay sharp near and soften with distance, as in Xiang'an's photos 172 and
 # 284 (xiangan-t1-survey-20261205.md). Granite002A's own averages 0.023,
@@ -54,6 +57,7 @@ BUILD = {
     "tile_px": TILE_PX,
     "grain_repeat": GRAIN_REPEAT,
     "joint_px": JOINT_PX,
+    "joint_shade": JOINT_SHADE,
     "roughness_mean": ROUGHNESS_MEAN,
     "contrast": CONTRAST,
     "lighten": LIGHTEN,
@@ -133,11 +137,11 @@ def build_atlas(maps: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
                     tile = tile * shade
                 atlas[role][i * t : (i + 1) * t, j * t : (j + 1) * t] = tile
     joint = np.zeros((n * t, n * t), bool)
-    half = JOINT_PX // 2 + 1
-    for k in range(n + 1):
-        joint[max(0, k * t - half) : k * t + half, :] = True
-        joint[:, max(0, k * t - half) : k * t + half] = True
-    atlas["rgb"][joint] *= 0.55
+    for k in range(1, n + 1):  # each tile's far edge; the atlas wraps
+        start = k * t - (JOINT_PX + 1) // 2
+        joint[start : start + JOINT_PX, :] = True
+        joint[:, start : start + JOINT_PX] = True
+    atlas["rgb"][joint] *= JOINT_SHADE
     atlas["roughness"][joint] = 200
     atlas["normal"][joint] = (128, 128, 255)
     return {role: np.clip(a, 0, 255).astype(np.uint8) for role, a in atlas.items()}

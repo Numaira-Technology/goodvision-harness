@@ -37,7 +37,7 @@ def test_floor_atlas_is_polished_tiles_with_joints() -> None:
     assert atlas["roughness"].shape == (n * t, n * t)
     tile = atlas["rgb"][t // 4 : t // 2, t // 4 : t // 2].mean()
     joint = atlas["rgb"][t - 1, t // 4 : t // 2].mean()
-    assert joint < 0.7 * tile, "joints between tiles must read darker than the stone"
+    assert joint < 0.9 * tile, "joints between tiles must read darker than the stone"
     polished = atlas["roughness"][t // 4 : t // 2, t // 4 : t // 2].mean() / 255
     assert polished < 0.2, f"tile roughness {polished:.2f}; polished stone is ~0.1"
     again = fetch_textures.build_atlas(synthetic_maps())
