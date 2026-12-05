@@ -175,6 +175,16 @@ beyond the boat, people) and textured surfaces, and are a little cooler
 (blue/red on the ceiling 1.00-1.13 against 0.96). More light bounces or no
 indirect clamp brighten the ceiling by only 4%.
 
+Later the same night, with the glass and the glazed roof made physical,
+the hall came out about eight times darker than before (metered exposure
+-2.1 EV became +0.9): the old glass's pale opaque share had lit like a
+180 m light panel. The ceiling now reads about 67 cd/m2, about 230 lx on
+it. AgX's medium high contrast look still matches the photos' tones
+(p5/p50/p95 49/112/206 against photo 51's 51/111/208), but it pales the
+LED rings that photo 36 shows saturated; Khronos PBR Neutral keeps them
+saturated but crushes shadows (p5 31-43 against 51-80). The photos come
+from phones, which tone-map locally.
+
 ## Sources
 
 Xiaohongshu notes are at `https://www.xiaohongshu.com/explore/<id>`; numbers

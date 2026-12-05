@@ -47,6 +47,12 @@ AE_TARGET = 0.5  # mean encoded brightness, about 128/255
 # taken to a correlated colour temperature (McCamy) and set as the view's
 # white point, so the photos it is compared with and the renders agree.
 AWB_HIGHLIGHTS = 0.05
+# Made things have no knife edges: counters, panels and walls are rounded or
+# chamfered by a centimetre or two, which catches a highlight along every
+# edge. The world records sharp boxes, so Cycles rounds their shading
+# (a Bevel node into every material's normal that has none).
+BEVEL_M = 0.015
+BEVEL_SAMPLES = 4
 AWB_RANGE_K = (2000.0, 12000.0)
 METERING_SIZE = (160, 90)
 METERING_SAMPLES = 16
@@ -86,6 +92,24 @@ def _bind_materials(stage: Usd.Stage, objects: dict) -> int:
         obj.data.materials.append(material)
         bound += 1
     return bound
+
+
+def _bevel_edges() -> int:
+    """Round every material's edges in shading; returns how many."""
+    rounded = 0
+    for material in bpy.data.materials:
+        if not material.use_nodes:
+            continue
+        tree = material.node_tree
+        for node in list(tree.nodes):
+            if node.type != "BSDF_PRINCIPLED" or node.inputs["Normal"].is_linked:
+                continue
+            bevel = tree.nodes.new("ShaderNodeBevel")
+            bevel.samples = BEVEL_SAMPLES
+            bevel.inputs["Radius"].default_value = BEVEL_M
+            tree.links.new(bevel.outputs["Normal"], node.inputs["Normal"])
+            rounded += 1
+    return rounded
 
 
 def _parent_proxies(stage: Usd.Stage, objects: dict) -> int:
@@ -349,6 +373,7 @@ def render(
     report = {
         "materials_bound": _bind_materials(stage, objects),
         "proxies_parented": _parent_proxies(stage, objects),
+        "materials_bevelled": _bevel_edges(),
     }
     _lights(stage, objects)
     report["sky_lux"] = _sky_lux()

@@ -70,10 +70,12 @@ MATERIALS: dict[str, Material] = {
     # Minnan roof tiles, dark grey-brown (photo 31); albedo assumed.
     "roof_tile": Material("0.10 0.085 0.08 1", 0.7),
     # A lit LED screen, its colour the picture's average; white at about
-    # 1000 cd/m2. Measured: photo 36's ring reads blue 245/255 where the
-    # ceiling reads 107, which in our renders takes this; 300 cd/m2 left
-    # it at 81. Indoor LED displays run 800-1500 (LCDs about 300).
-    "led_screen": Material("0.5 0.7 0.95 1", 0.2, emission=1.46),
+    # 500 cd/m2, as indoor LED displays are dimmed to (400-600 of their
+    # 800-1500; assumed). AgX still pales them: photo 36's ring reads blue
+    # 246 with red 42, Xiang'an's render 211 with red 170 (at 1000 cd/m2,
+    # 229 and 198). Khronos PBR Neutral keeps the blue but darkens the
+    # photos' shadows (p5 31-43 against 51-80); phones tone-map locally.
+    "led_screen": Material("0.5 0.7 0.95 1", 0.2, emission=0.73),
     "blade": Material("0.75 0.75 0.78 1", 0.2, metallic=1.0),
 }
 
