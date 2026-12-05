@@ -233,14 +233,9 @@ class XiangAnScene:
         ring's soffit, which carries downlights (photo 209)."""
         if _under_island(x, y):
             return RING_Z[0] - RING_SOFFIT_M
-        if y > DOCK_Y:  # under the mezzanine
+        if y > DOCK_Y:  # under the mezzanine; dock_wall lights its top
             return MEZZANINE_Z - MEZZANINE_SLAB_M
-        d, half = abs(y - BOAT_AXIS_Y), _boat_half(x)
-        if d < half:
-            return _hull_z(hall, d, x) - 0.2
-        if d < half + COVE_WIDTH_M:  # under the cove
-            return hall.height - COVE_DROP_M * (half + COVE_WIDTH_M - d) / COVE_WIDTH_M
-        return hall.height
+        return _roof_z(hall, x, y)
 
     def build(self, hall: Hall, rng: random.Random) -> dict:
         island_xs = island_positions()
@@ -267,6 +262,17 @@ class XiangAnScene:
 
 
 SCENE = XiangAnScene()
+
+
+def _roof_z(hall: Hall, x: float, y: float) -> float:
+    """The roof's underside at (x, y): the louvres over the boat, the cove
+    beside it, else the flat ceiling."""
+    d, half = abs(y - BOAT_AXIS_Y), _boat_half(x)
+    if d < half:
+        return _hull_z(hall, d, x) - 0.2
+    if d < half + COVE_WIDTH_M:  # under the cove
+        return hall.height - COVE_DROP_M * (half + COVE_WIDTH_M - d) / COVE_WIDTH_M
+    return hall.height
 
 
 def island_positions() -> list[float]:
@@ -1063,6 +1069,20 @@ def dock_wall(hall: Hall) -> None:
             ((x1 - x0) / 2, 0.03, 0.03),
             "steel",
         )
+    # The mezzanine is lit as the hall is, from the roof (photo 31): the
+    # hall's grid, which hangs under the slab there, repeated over it.
+    flux = terminal.luminaire_flux_lm(
+        terminal.DEPARTURE_HALL_LUX, terminal.LUMINAIRE_SPACING_M
+    )
+    half = terminal.LUMINAIRE_SPACING_M / 2
+    for x in terminal._frange(-L / 2 + half, L / 2, terminal.LUMINAIRE_SPACING_M):
+        for y in terminal._frange(half, D, terminal.LUMINAIRE_SPACING_M):
+            if y <= DOCK_Y + 0.5:
+                continue
+            z = _roof_z(hall, x, y) - terminal.LUMINAIRE_DROP_M
+            hall.downlight(
+                (x, y, z), flux, terminal.beam_half_angle_deg(z - MEZZANINE_Z)
+            )
     for k, x in enumerate(PAVILION_XS):
         _pavilion(hall, k, x, DOCK_Y + 1.5 + PAVILION_SIZE_M[1] / 2)
     for k, x in enumerate(GLASS_LIFTS_X):
