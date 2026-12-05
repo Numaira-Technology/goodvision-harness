@@ -123,8 +123,9 @@ RING_DOWNLIGHT_PITCH_M = 1.5
 RING_DOWNLIGHT_LM = 1500.0
 RING_DOWNLIGHT_BEAM_DEG = 30.0
 # Photo 36's pod wall reads brighter than the ceiling: wall-washers in the
-# soffit ring the core. Their offset, pitch and flux are assumed.
-POD_WASHER_OFFSET_M = 0.6
+# ring's soffit light the core. Their inset from the band's inner edge,
+# pitch and flux are assumed.
+POD_WASHER_INSET_M = 0.1
 POD_WASHER_PITCH_M = 1.0
 POD_WASHER_LM = 1200.0
 POD_Y = ISLAND_Y0 - 0.5
@@ -132,8 +133,12 @@ POD_Y = ISLAND_Y0 - 0.5
 # (photos 36, 47).
 RING_CABLES = 6
 # The ring's white soffit juts out past the screen like a brim (photo 36)
-# and carries downlights (photo 209).
+# and carries downlights (photo 209). It is a band, not a lid: photos 36
+# and 51 look up through the ring at the louvres, and 209 shows its inner
+# edge. In 36 the band's inner edge is about the screen's width across
+# (790 px against 780), so it reaches a little inside the screen.
 RING_BRIM_M = 0.7
+RING_SOFFIT_INNER_M = 0.3
 RING_CABLE_Z = 9.0  # where they leave the column; assumed
 # Wayfinding signs: black, about 4 m wide on two posts (photo 284); assumed
 # a sign's rows at about 0.6 m and its bottom above heads.
@@ -584,12 +589,13 @@ def _ring_ends() -> tuple[float, float, float]:
 
 
 def _under_island(x: float, y: float) -> bool:
-    """Whether (x, y) is under an island's ring soffit, brim included."""
+    """Whether (x, y) is under an island's ring soffit, a band from just
+    inside the screen out to the brim's edge."""
     half_w, ya, yb = _ring_ends()
-    r = half_w + RING_BRIM_M
+    inner, outer = half_w - RING_SOFFIT_INNER_M, half_w + RING_BRIM_M
     for cx in island_positions():
         dy = max(ya - y, 0.0, y - yb)
-        if math.hypot(x - cx, dy) < r:
+        if inner < math.hypot(x - cx, dy) < outer:
             return True
     return False
 
@@ -690,19 +696,22 @@ def island(hall: Hall, k: int, cx: float) -> None:
         SIGN_BLACK,
         z0=core_top,
     )
-    washer_r = POD_WALL_RADIUS_M + POD_WASHER_OFFSET_M
-    count = round(2 * math.pi * washer_r / POD_WASHER_PITCH_M)
-    washer_z = core_top + POD_GAP_M - 0.02
-    # Each leans in to the middle of the wall between grille and gap.
+    # In the ring's soffit band round the landside arc, the half of the core
+    # passengers face; each leans in to the middle of the wall between
+    # grille and gap.
+    washer_r = _ring_ends()[0] - RING_SOFFIT_INNER_M + POD_WASHER_INSET_M
+    offset = washer_r - POD_WALL_RADIUS_M
+    count = round(math.pi * washer_r / POD_WASHER_PITCH_M)
+    washer_z = RING_Z[0] - RING_SOFFIT_M - 0.02
     drop = washer_z - (POD_COUNTER_M + POD_GRILLE_M + core_top) / 2
     for i in range(count):
-        angle = 2 * math.pi * (i + 0.5) / count
+        angle = math.pi + math.pi * (i + 0.5) / count
         c, s = math.cos(angle), math.sin(angle)
         hall.downlight(
             (cx + washer_r * c, POD_Y + washer_r * s, washer_z),
             POD_WASHER_LM,
             RING_DOWNLIGHT_BEAM_DEG,
-            aim=(-POD_WASHER_OFFSET_M * c, -POD_WASHER_OFFSET_M * s, -drop),
+            aim=(-offset * c, -offset * s, -drop),
         )
     hall.box(  # the flight-information screen on the core's landside face
         f"island_{k}_pod_screen",
@@ -893,28 +902,25 @@ def ring(hall: Hall, k: int, cx: float) -> None:
             WHITE,
             yaw_deg=yaw,
         )
-    # A white soffit closes the ring underneath (photo 209).
+    # A white soffit band under the ring, open in the middle (photos 36,
+    # 51, 209), on the screen's segments. An arc's segments overlap at the
+    # band's inner edge; every other one stands 2 mm proud above and below,
+    # as coplanar faces that overlap render black in Cycles.
     soffit_z, depth = z0 - RING_SOFFIT_M, RING_SOFFIT_M
-    brim = half_w + RING_BRIM_M
-    hall.box(
-        f"island_{k}_soffit_0",
-        (cx, (ya + yb) / 2, soffit_z + depth / 2),
-        (brim, (yb - ya) / 2, depth / 2),
-        "plaster",
-        WHITE,
-    )
-    for n, yc in enumerate((ya, yb), start=1):
-        # 2 mm proud of the box above and below: coplanar faces that overlap
-        # render black in Cycles (the kiosk view's black patch).
-        hall.cylinder(
+    inner, outer = half_w - RING_SOFFIT_INNER_M, half_w + RING_BRIM_M
+    middle, width = (inner + outer) / 2, outer - inner
+    for n, ((x, y), half_len, heading) in enumerate(segments):
+        out = (math.sin(math.radians(heading)), -math.cos(math.radians(heading)))
+        shift = middle - half_w
+        half_len = half_len * outer / half_w if half_len < side else half_len
+        proud = 0.002 * (n % 2)
+        hall.box(
             f"island_{k}_soffit_{n}",
-            cx,
-            yc,
-            brim,
-            depth + 0.004,
+            (x + shift * out[0], y + shift * out[1], soffit_z + depth / 2),
+            (half_len, width / 2, depth / 2 + proud),
             "plaster",
             WHITE,
-            z0=soffit_z - 0.002,
+            yaw_deg=round(heading, 3),
         )
     # Downlights along the middle of the brim, all the way round.
     r = half_w + RING_BRIM_M / 2 - 0.2
