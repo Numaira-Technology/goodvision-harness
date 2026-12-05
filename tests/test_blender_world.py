@@ -80,3 +80,8 @@ def test_cycles_binds_every_material_and_carries_every_proxy(tmp_path: Path) -> 
         "world_blender._lights must set the background's colour and strength"
     )
     assert (tmp_path / "cycles" / "t0002.000.png").exists()
+    for frame in report["frames"]:
+        assert 2000 <= frame["white_balance_k"] <= 12000, (
+            f"auto white balance gave {frame['white_balance_k']} K; "
+            "world_blender._grey_world_k should estimate the scene's light"
+        )

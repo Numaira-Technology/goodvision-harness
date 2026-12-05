@@ -16,9 +16,10 @@ adds what the importer leaves out, reading W with Blender's own pxr:
 - photometric light units (goodvision:photometric) as Blender's watts;
 - the camera's vertical field of view and the 50 Hz time codes.
 
-Render settings (Cycles on the GPU, samples, denoising, AgX, exposure) are
-this observer's choices, not facts about the world. Standard library and
-Blender only: world.py needs usd-core 26.11, Blender bundles its own USD.
+Render settings (Cycles on the GPU, samples, denoising, AgX, exposure and
+white balance) are this observer's choices, not facts about the world.
+Standard library and Blender only: world.py needs usd-core 26.11, Blender
+bundles its own USD.
 """
 
 from __future__ import annotations
@@ -41,6 +42,12 @@ LUMENS_PER_WATT = 683.0
 # Clipping keeps a blown-out skylight from dimming the whole frame, as a
 # log-average (and Reinhard's key estimate) let it.
 AE_TARGET = 0.5  # mean encoded brightness, about 128/255
+# Auto white balance, as a phone's: the grey-world estimate of the scene's
+# light from the metering render, its brightest 5% (sky, screens) left out,
+# taken to a correlated colour temperature (McCamy) and set as the view's
+# white point, so the photos it is compared with and the renders agree.
+AWB_HIGHLIGHTS = 0.05
+AWB_RANGE_K = (2000.0, 12000.0)
 METERING_SIZE = (160, 90)
 METERING_SAMPLES = 16
 
@@ -201,8 +208,8 @@ def _sky_lux() -> float | None:
     return round(math.pi * LUMENS_PER_WATT * strength * luminance, 1)
 
 
-def _metered_exposure(path: Path) -> float:
-    """Exposure in EV that brings a quick render's log-average to middle grey."""
+def _meter(path: Path) -> tuple[float, float]:
+    """A quick render's exposure in EV (AE_TARGET) and white point in K (AWB)."""
     scene = bpy.context.scene
     settings = (
         scene.render.resolution_x,
@@ -227,11 +234,33 @@ def _metered_exposure(path: Path) -> float:
     pixels = list(image.pixels)
     bpy.data.images.remove(image)
     path.unlink()
-    luminance = [
-        0.2126 * r + 0.7152 * g + 0.0722 * b
-        for r, g, b in zip(pixels[0::4], pixels[1::4], pixels[2::4], strict=True)
-    ]
-    return _exposure_ev(luminance)
+    rgb = list(zip(pixels[0::4], pixels[1::4], pixels[2::4], strict=True))
+    luminance = [0.2126 * r + 0.7152 * g + 0.0722 * b for r, g, b in rgb]
+    return _exposure_ev(luminance), _grey_world_k(rgb, luminance)
+
+
+def _grey_world_k(
+    rgb: list[tuple[float, float, float]], luminance: list[float]
+) -> float:
+    """Correlated colour temperature of the mean of all but the brightest pixels."""
+    cut = sorted(luminance)[int(len(luminance) * (1 - AWB_HIGHLIGHTS))]
+    kept = [c for c, y in zip(rgb, luminance, strict=True) if y < cut]
+    r, g, b = (sum(c[i] for c in kept) / max(len(kept), 1) for i in range(3))
+    return _cct_k(r, g, b)
+
+
+def _cct_k(r: float, g: float, b: float) -> float:
+    """McCamy's CCT of a linear Rec.709 colour, clamped to AWB_RANGE_K."""
+    x_ = 0.4124 * r + 0.3576 * g + 0.1805 * b
+    y_ = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    z_ = 0.0193 * r + 0.1192 * g + 0.9505 * b
+    total = x_ + y_ + z_
+    if total <= 0:
+        return 6500.0
+    x, y = x_ / total, y_ / total
+    n = (x - 0.3320) / (0.1858 - y)
+    cct = 449 * n**3 + 3525 * n**2 + 6823.3 * n + 5520.33
+    return min(max(cct, AWB_RANGE_K[0]), AWB_RANGE_K[1])
 
 
 def _encoded(linear: float) -> float:
@@ -336,10 +365,14 @@ def render(
         scene.frame_set(frame, subframe=code - frame)
         path = out / f"t{t:08.3f}.png"
         started = time.perf_counter()
-        exposure = exposure_ev
+        exposure, white = exposure_ev, None
         if exposure is None:
-            exposure = _metered_exposure(out / "metering.exr")
+            exposure, white = _meter(out / "metering.exr")
         scene.view_settings.exposure = exposure
+        scene.view_settings.use_white_balance = white is not None
+        if white is not None:
+            scene.view_settings.white_balance_temperature = white
+            scene.view_settings.white_balance_tint = 0.0
         scene.render.filepath = str(path)
         bpy.ops.render.render(write_still=True)
         frames.append(
@@ -347,6 +380,7 @@ def render(
                 "t_s": t,
                 "file": path.name,
                 "exposure_ev": round(exposure, 2),
+                "white_balance_k": round(white) if white is not None else None,
                 "render_s": round(time.perf_counter() - started, 1),
             }
         )
