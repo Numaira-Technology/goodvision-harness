@@ -38,9 +38,22 @@ FLOOR = "floor-granite002a"
 TILE_PX = 512
 GRAIN_REPEAT = 3  # source repeats per tile: grains of a few millimetres
 JOINT_PX = 3  # about 7 mm on a 1.2 m tile
-ROUGHNESS_SCALE = 0.35  # polished: source roughness ~0.3 becomes ~0.1
+# Polished to a mirror, as Xiang'an's floor reflects the LED rings sharply
+# (xiangan-t1-survey-20261205.md): source roughness ~0.3 becomes ~0.045.
+ROUGHNESS_SCALE = 0.15
 CONTRAST = 0.45
 LIGHTEN = 18
+# Everything the atlas depends on besides the archive: an atlas built with
+# other values is rebuilt.
+BUILD = {
+    "tiles": FLOOR_ATLAS_TILES,
+    "tile_px": TILE_PX,
+    "grain_repeat": GRAIN_REPEAT,
+    "joint_px": JOINT_PX,
+    "roughness_scale": ROUGHNESS_SCALE,
+    "contrast": CONTRAST,
+    "lighten": LIGHTEN,
+}
 
 
 def floor_dir(out: Path) -> Path:
@@ -48,7 +61,9 @@ def floor_dir(out: Path) -> Path:
 
 
 def is_complete(out: Path) -> bool:
-    return (floor_dir(out) / "SOURCE.json").exists()
+    """Built, and with this module's BUILD parameters."""
+    source = floor_dir(out) / "SOURCE.json"
+    return source.exists() and json.loads(source.read_text()).get("build") == BUILD
 
 
 def _download() -> bytes:
@@ -139,6 +154,7 @@ def fetch(out: Path) -> Path:
         "sha256": SHA256,
         "license": "CC0 1.0 (https://docs.ambientcg.com/license/)",
         "atlas": f"{FLOOR_ATLAS_TILES} x {FLOOR_ATLAS_TILES} tiles, fetch_textures.py",
+        "build": BUILD,
     }
     (target / "SOURCE.json").write_text(json.dumps(source, indent=2) + "\n")
     return target

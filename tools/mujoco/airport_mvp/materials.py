@@ -26,10 +26,13 @@ class Material:
     emission: float = 0.0
 
 
+# Colours are linear RGB, as UsdPreviewSurface's diffuseColor is.
 MATERIALS: dict[str, Material] = {
     "stone_floor": Material("1 1 1 1", 1.0, reflectance=0.25),
     "ceiling": Material("0.92 0.92 0.90 1", 0.8),
-    "skylight": Material("1 1 0.97 1", 1.0, emission=1.0),
+    # Overcast sky (about 4000 cd/m2) through glazing and louvres (about
+    # 0.5): 2000 cd/m2, so daylight, not downlights, lights the hall by day.
+    "skylight": Material("1 1 0.97 1", 1.0, emission=2.9),
     # Facade glass lets daylight in: mostly transparent, faintly blue-green.
     "glass": Material("0.55 0.70 0.80 0.25", 0.05),
     "wall": Material("0.80 0.80 0.78 1", 0.6),
@@ -46,10 +49,15 @@ MATERIALS: dict[str, Material] = {
     "machine": Material("0.75 0.76 0.78 1", 0.4),
     "planter": Material("0.45 0.35 0.25 1", 0.6),
     "leaf": Material("0.20 0.50 0.25 1", 0.7),
+    "bark": Material("0.35 0.27 0.20 1", 0.9),
     "cloth": Material("0.5 0.5 0.5 1", 0.85),
     "skin": Material("0.8 0.65 0.55 1", 0.6),
-    # Wood-grain aluminium slats, the orange-red of Xiang'an's ceiling.
-    "wood_slat": Material("0.78 0.36 0.22 1", 0.45),
+    # Wood-grain aluminium louvres of Xiang'an's dragon boat: their median
+    # colour in daylight photos (xiangan-t1-survey 277, 279, 280) against the
+    # white ceiling taken as albedo 0.85.
+    "wood_slat": Material("0.53 0.35 0.19 1", 0.45),
+    "oak": Material("0.62 0.47 0.32 1", 0.5),  # counter posts, light oak
+    "granite_wall": Material("0.62 0.60 0.56 1", 0.85),  # carved dock wall
     # A lit LED screen, its colour the picture's average, dimmed to about
     # 300 cd/m2 as indoor screens are (outdoor ones run at 5000 or more).
     "led_screen": Material("0.5 0.7 0.95 1", 0.2, emission=0.45),

@@ -36,9 +36,11 @@ from pxr import Usd, UsdGeom, UsdShade, UsdSkel
 
 # A watt of light at 555 nm is 683 lumens; Blender's light units are watts.
 LUMENS_PER_WATT = 683.0
-# Auto exposure, as the robot's camera meters: the log-average luminance of a
-# quick linear render is brought to middle grey (Reinhard et al. 2002).
-MIDDLE_GREY = 0.18
+# Auto exposure, as a camera's AE does: the mean of the gamma-encoded image,
+# with highlights clipped as a sensor clips them, is brought to mid-scale.
+# Clipping keeps a blown-out skylight from dimming the whole frame, as a
+# log-average (and Reinhard's key estimate) let it.
+AE_TARGET = 0.5  # mean encoded brightness, about 128/255
 METERING_SIZE = (160, 90)
 METERING_SAMPLES = 16
 
@@ -189,11 +191,28 @@ def _metered_exposure(path: Path) -> float:
     pixels = list(image.pixels)
     bpy.data.images.remove(image)
     path.unlink()
-    logs = [
-        math.log(1e-4 + 0.2126 * r + 0.7152 * g + 0.0722 * b)
+    luminance = [
+        0.2126 * r + 0.7152 * g + 0.0722 * b
         for r, g, b in zip(pixels[0::4], pixels[1::4], pixels[2::4], strict=True)
     ]
-    return math.log2(MIDDLE_GREY / math.exp(sum(logs) / len(logs)))
+    return _exposure_ev(luminance)
+
+
+def _encoded(linear: float) -> float:
+    """sRGB transfer function, clipped at white."""
+    v = min(max(linear, 0.0), 1.0)
+    return 12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055
+
+
+def _exposure_ev(luminance: list[float]) -> float:
+    """EV at which the clipped, encoded image averages AE_TARGET (bisection)."""
+    low, high = -12.0, 12.0
+    for _ in range(40):
+        ev = (low + high) / 2
+        gain = 2**ev
+        mean = sum(_encoded(v * gain) for v in luminance) / len(luminance)
+        low, high = (ev, high) if mean < AE_TARGET else (low, ev)
+    return (low + high) / 2
 
 
 def _cycles(samples: int, exposure_ev: float | None) -> None:

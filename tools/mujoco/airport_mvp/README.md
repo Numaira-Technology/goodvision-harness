@@ -21,8 +21,8 @@ label writer reads. Writers produce W; readers only read it:
 
 | Stage | Module | Writes | Replaceable by |
 | --- | --- | --- | --- |
-| Layout | `generate_terminal.py` | `layout.json`: the hall as named boxes and cylinders, each with a semantic class and a material | a BIM or CAD import writing the same file |
-| People and events | `generate_terminal.py`, `people.py` | `people.json`, `events.json`: scripts on the route's clock | motion capture clips on the same skeleton |
+| Scene | `xiangan_t1.py` (Xiang'an T1) or `generate_terminal.GeneratedScene` (seeded halls) | `layout.json`: the hall as named boxes and cylinders, each with a semantic class and a material, plus its navigation annotations (aisles, islands, where patrols turn) | a BIM or CAD import writing the same file |
+| Scenario | `generate_terminal.generate`, `people.py` | `route.json`, `people.json`, `events.json`: the patrol, people and events on the route's clock, placed from the scene's annotations | motion capture clips on the same skeleton |
 | Robot | `walk_robot.py` | `robot-trace.csv`: camera pose every 20 ms | another robot and policy |
 | World | `record_world.py`, `world.py`, `usd_schema/` | `world.usdc`: geometry, materials, lights, people, camera and events over time | another simulator writing the same recording |
 | MuJoCo | `world_mjcf.py` | the MuJoCo scene compiled from W, posed frame by frame | (an observer; others read W directly) |
@@ -55,6 +55,30 @@ belong to a sensor stage between rendering and labels, applied to the frames
 and to the label projection alike: the classic renderer ignores MuJoCo's
 camera `distortion`, and Filament does not apply it yet. It waits for
 calibration against the real robot's videos.
+
+## Xiang'an T1
+
+The customer's terminal, for the demo we show before we have its drawings.
+[xiangan-t1-survey-20261205.md](xiangan-t1-survey-20261205.md) gathers what
+public posts and videos show and state, each dimension marked stated,
+measured from photos or assumed. `xiangan_t1.py` builds the hall from it:
+six islands of 23 counters (138, as stated) under 360-degree LED rings, each
+with a white end pod, oak posts between counters, kiosks and a letter cube;
+the dragon-boat skylight down the middle, 602 wood-grain louvres in two
+hull-shaped walls with 13 strip skylights a side, over white tree columns,
+palms and a concourse that ends at the domestic security e-gates under a
+welcome banner, flanked by the carved dock wall. The geometry is fixed; the
+seed places people and events and picks the lights' colour temperature, so
+every seed is the same hall.
+
+```sh
+python tools/mujoco/airport_mvp/xiangan_t1.py --seed 7 --out outputs/mujoco/xiangan-7
+```
+
+then walk, record and render as below. A scene is anything with `hall()` and
+`build()` (`generate_terminal.Scene`); the scenario reads only the
+annotations `build()` returns, so the drawings, when they come, change
+`xiangan_t1.py` and nothing downstream.
 
 ## Generated halls
 
@@ -208,8 +232,10 @@ from the photometric units (683 lm/W: lux for the sun and sky, candela for
 the downlights), the camera's vertical field of view and 50 frames a second.
 Render settings are the adapter's: Cycles on the GPU (Metal on a Mac), 128
 samples by default, OpenImageDenoise, AgX, exposure metered per frame as a
-camera would (the log-average luminance of a 160x90 linear render brought to
-middle grey; `--exposure` fixes it instead), indirect light clamped against
+camera's AE does (a 160x90 linear render, clipped at white and
+gamma-encoded, brought to a mean of 0.5; clipping keeps a blown-out skylight
+from dimming the frame, as a log-average let it; `--exposure` fixes it
+instead), indirect light clamped against
 fireflies. `cycles.json` records them with the render time per frame.
 
 On an M3 Max a 960x540 frame of seed 7 takes 9 s at 64 samples, after a
@@ -267,7 +293,8 @@ Read through the world recording, the same walk records in 1.3 s (`world.usdc`
 
 ## Tests
 
-`tests/test_mujoco_terminal.py` runs without MuJoCo or usd-core. For twelve seeds it
+`tests/test_mujoco_terminal.py` runs without MuJoCo or usd-core. For twelve
+generated halls and four Xiang'an T1 seeds it
 checks that the route keeps 0.5 m from anything a 1.2 m robot could hit, that
 people keep their 0.3 m body radius clear of obstacles, stay 1.2 m from the
 robot and 0.6 m from each other, that every event is under way and 1.5-3 m

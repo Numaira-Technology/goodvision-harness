@@ -19,28 +19,42 @@ import pytest
 TOOL = Path(__file__).resolve().parents[1] / "tools/mujoco/airport_mvp"
 sys.path.insert(0, str(TOOL))
 generator = importlib.import_module("generate_terminal")
+xiangan = importlib.import_module("xiangan_t1")
 people = importlib.import_module("people")
 
 ROBOT_HEIGHT_M = 1.2
 CLEARANCE_M = 0.5
 ROBOT_TO_PERSON_M = 1.2
 PERSON_TO_PERSON_M = 0.6
-SEEDS = range(12)
+# Each case is a scene and a seed: a dozen generated halls, and Xiang'an T1
+# with different people and events.
+SCENES = {"terminal": generator.GeneratedScene(), "xiangan-t1": xiangan.SCENE}
+SEEDS = [f"terminal-{seed}" for seed in range(12)] + [
+    f"xiangan-t1-{seed}" for seed in range(4)
+]
 
 
-def generate(tmp_path: Path, seed: int) -> tuple[list[dict], dict, list[dict]]:
-    out = tmp_path / f"terminal-{seed}"
-    generator.generate(out, seed=seed)
+def _case(seed: int | str) -> tuple[str, object, int]:
+    """'xiangan-t1-3' -> its directory name, scene and seed; an int is generated."""
+    if isinstance(seed, int):
+        seed = f"terminal-{seed}"
+    scene, number = seed.rsplit("-", 1)
+    return seed, SCENES[scene], int(number)
+
+
+def generate(tmp_path: Path, seed: int | str) -> tuple[list[dict], dict, list[dict]]:
+    name, scene, number = _case(seed)
+    out = tmp_path / name
+    generator.generate(out, seed=number, scene=scene)
     objects = json.loads((out / "layout.json").read_text())["objects"]
     route = json.loads((out / "route.json").read_text())
     actors = json.loads((out / "people.json").read_text())["actors"]
     return objects, route, actors
 
 
-def staged_events(tmp_path: Path, seed: int) -> list[dict]:
-    return json.loads((tmp_path / f"terminal-{seed}" / "events.json").read_text())[
-        "events"
-    ]
+def staged_events(tmp_path: Path, seed: int | str) -> list[dict]:
+    name = _case(seed)[0]
+    return json.loads((tmp_path / name / "events.json").read_text())["events"]
 
 
 def segment_points(a: tuple, b: tuple, step: float) -> list[tuple[float, float]]:
@@ -85,7 +99,7 @@ def robot_at(route: dict, t: float) -> tuple[float, float]:
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_patrol_route_keeps_clear_of_obstacles(tmp_path: Path, seed: int) -> None:
+def test_patrol_route_keeps_clear_of_obstacles(tmp_path: Path, seed: str) -> None:
     geoms, route, _ = generate(tmp_path, seed)
     for a, b in itertools.pairwise(route["waypoints"]):
         steps = max(1, int(math.hypot(b["x"] - a["x"], b["y"] - a["y"]) / 0.1))
@@ -101,7 +115,7 @@ def test_patrol_route_keeps_clear_of_obstacles(tmp_path: Path, seed: int) -> Non
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_people_stand_and_walk_clear_of_obstacles(tmp_path: Path, seed: int) -> None:
+def test_people_stand_and_walk_clear_of_obstacles(tmp_path: Path, seed: str) -> None:
     geoms, _, actors = generate(tmp_path, seed)
     checked_loops = set()
     for actor in actors:
@@ -130,7 +144,7 @@ def test_people_stand_and_walk_clear_of_obstacles(tmp_path: Path, seed: int) -> 
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_people_never_meet_the_robot_or_each_other(tmp_path: Path, seed: int) -> None:
+def test_people_never_meet_the_robot_or_each_other(tmp_path: Path, seed: str) -> None:
     _, route, actors = generate(tmp_path, seed)
     end = route["waypoints"][-1]["t_s"]
     for step in range(int(end / 0.5) + 1):
@@ -152,7 +166,7 @@ def test_people_never_meet_the_robot_or_each_other(tmp_path: Path, seed: int) ->
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_every_event_is_staged_ahead_of_the_robot(tmp_path: Path, seed: int) -> None:
+def test_every_event_is_staged_ahead_of_the_robot(tmp_path: Path, seed: str) -> None:
     _, route, actors = generate(tmp_path, seed)
     events = staged_events(tmp_path, seed)
     assert sorted(e["type"] for e in events) == sorted(generator.EVENT_TYPES)
@@ -172,7 +186,7 @@ def test_every_event_is_staged_ahead_of_the_robot(tmp_path: Path, seed: int) -> 
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_fallen_body_lies_clear(tmp_path: Path, seed: int) -> None:
+def test_fallen_body_lies_clear(tmp_path: Path, seed: str) -> None:
     """The whole lying body, not just the feet, keeps clear of obstacles."""
     geoms, route, actors = generate(tmp_path, seed)
     for actor in actors:
@@ -225,7 +239,7 @@ def test_route_time_is_monotonic(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_islands_have_the_photographed_dimensions(tmp_path: Path, seed: int) -> None:
+def test_islands_have_the_photographed_dimensions(tmp_path: Path, seed: str) -> None:
     """Counter pitch and queue depth stay within terminal-survey-20261204.md."""
     objects, _, _ = generate(tmp_path, seed)
     by_name = {o["name"]: o for o in objects}
@@ -261,8 +275,8 @@ def test_islands_have_the_photographed_dimensions(tmp_path: Path, seed: int) -> 
         )
 
 
-@pytest.mark.parametrize("seed", SEEDS[:4])
-def test_luminaires_light_the_floor_as_gb_50034_asks(tmp_path: Path, seed: int) -> None:
+@pytest.mark.parametrize("seed", SEEDS[:4] + SEEDS[-2:])
+def test_luminaires_light_the_floor_as_gb_50034_asks(tmp_path: Path, seed: str) -> None:
     """GB 50034-2013 table 5.3.10: departure hall 200 lx on the floor, U0 0.40.
 
     Direct light alone, without daylight or reflections, at maintenance
@@ -270,7 +284,7 @@ def test_luminaires_light_the_floor_as_gb_50034_asks(tmp_path: Path, seed: int) 
     being far brighter, and evenly enough.
     """
     generate(tmp_path, seed)
-    layout = json.loads((tmp_path / f"terminal-{seed}" / "layout.json").read_text())
+    layout = json.loads((tmp_path / _case(seed)[0] / "layout.json").read_text())
     hall = layout["hall"]
     margin = 6.0  # the walls' half spacing; edges are lit by daylight and walls
     xs = [

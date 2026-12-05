@@ -28,6 +28,7 @@ import random
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Protocol
 
 import materials
 
@@ -76,8 +77,12 @@ OBJECT_CLASSES = (
     (r"entrance_\d+", "door"),
     (r"skylight_\d+", "skylight"),
     (r"column_\d+_\d+(_branch_\d)?", "column"),
-    (r"ceiling_slat_\d+", "ceiling_slat"),
-    (r"island_\d+_ring_\d+", "led_screen"),
+    (r"(ceiling_slat_\d+|boat_louvre_[we]_\d+)", "ceiling_slat"),
+    (r"island_\d+_ring_(fascia_)?\d+", "led_screen"),
+    (r"security_banner", "led_screen"),
+    (r"island_\d+_pod", "information_desk"),
+    (r"island_\d+_(pod_wall|oak_[we]_\d+)", "partition"),
+    (r"island_\d+_(totem|letter|letter_face)", "sign"),
     (r"island_\d+_kiosk_\d+", "kiosk"),
     (r"island_\d+_kiosk_screen_\d+", "kiosk"),
     (r"island_\d+_belt", "baggage_belt"),
@@ -97,10 +102,10 @@ OBJECT_CLASSES = (
     (r"seat(_back)?_\d+_\d+_\d+", "seat"),
     (r"seat_beam_\d+_\d+", "seat"),
     (r"info_desk", "information_desk"),
-    (r"(info_sign|wayfinding_\d+)", "sign"),
+    (r"(info_sign|wayfinding_\d+|wayfinding_icon_\d+)", "sign"),
     (r"bin_\d+", "bin"),
     (r"planter_\d+", "planter"),
-    (r"plant_\d+", "plant"),
+    (r"plant_\d+(_trunk|_frond_\d+)?", "plant"),
 )
 
 
@@ -264,9 +269,11 @@ RING_COLOURS = (
 )
 
 
-def flower_column(hall: Hall, name: str, x: float, y: float) -> None:
+def flower_column(
+    hall: Hall, name: str, x: float, y: float, split_fraction: float = FLOWER_SPLIT
+) -> None:
     """A white trunk opening into four branches that meet the ceiling."""
-    split = hall.height * FLOWER_SPLIT
+    split = hall.height * split_fraction
     hall.cylinder(name, x, y, FLOWER_TRUNK_RADIUS_M, split, "plaster", COLUMN_WHITE)
     reach = (hall.height - split) * math.tan(math.radians(FLOWER_TILT_DEG))
     for b in range(4):
@@ -588,7 +595,13 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
         hall.cylinder(f"planter_{n}", x, y, 0.6, 0.6, "planter")
         hall.cylinder(f"plant_{n}", x, y, 0.5, 1.4, "leaf", z0=0.6)
 
-    return {"island_xs": island_xs, "island_y0": island_y0, "security_x": sec_x}
+    return {
+        "island_xs": island_xs,
+        "island_y0": island_y0,
+        "y_main": 8.0,
+        "x_east": sec_x - 6,
+        "route_end_x": sec_x - 8,
+    }
 
 
 def counter_ys(hall: Hall, island_y0: float) -> list[float]:
@@ -608,14 +621,15 @@ def corridors(hall: Hall, layout: dict) -> dict:
     """Centre lines the robot patrols; people keep to one side of each.
 
     The landside aisle runs along y_main, the far aisle along y_far, and the
-    island aisles along x = each midpoint between adjacent islands.
+    island aisles along x = each midpoint between adjacent islands. The scene
+    gives y_main and x_east (where the hall ends for patrols) in its layout.
     """
     return {
-        "y_main": 8.0,
+        "y_main": layout["y_main"],
         "y_far": layout["island_y0"] + hall.island_length + 2.5,
         "aisle_xs": [(a + b) / 2 for a, b in itertools.pairwise(layout["island_xs"])],
         "x_west": -hall.length / 2 + 6,
-        "x_east": layout["security_x"] - 6,
+        "x_east": layout["x_east"],
     }
 
 
@@ -702,7 +716,7 @@ def patrol_route(hall: Hall, layout: dict, speed: float, turn_s: float) -> list[
     for n, x in enumerate(aisles):
         near, far = (y_main, y_far) if n % 2 == 0 else (y_far, y_main)
         points += [(x, near), (x, far)]
-    points.append((layout["security_x"] - 8, points[-1][1]))
+    points.append((layout["route_end_x"], points[-1][1]))
     return _timed(points, speed, turn_s)
 
 
@@ -775,17 +789,13 @@ def place_people(hall: Hall, layout: dict, rng: random.Random) -> list[dict]:
     """
     lanes = corridors(hall, layout)
     xw, xe = lanes["x_west"], lanes["x_east"]
+    # Landside of the main aisle and airside of the far aisle.
+    y_a, y_b = lanes["y_main"] - 3.4, lanes["y_main"] - 1.8
+    y_c, y_d = lanes["y_far"] + 1.8, lanes["y_far"] + 2.7
+    x_far = layout["island_xs"][0] - 4
     loops = [
-        ([[xw, 4.6], [xe, 4.6], [xe, 6.2], [xw, 6.2]], rng.randint(4, 8)),
-        (
-            [
-                [layout["island_xs"][0] - 4, 46.3],
-                [xe, 46.3],
-                [xe, 47.2],
-                [layout["island_xs"][0] - 4, 47.2],
-            ],
-            rng.randint(2, 5),
-        ),
+        ([[xw, y_a], [xe, y_a], [xe, y_b], [xw, y_b]], rng.randint(4, 8)),
+        ([[x_far, y_c], [xe, y_c], [xe, y_d], [x_far, y_d]], rng.randint(2, 5)),
     ]
     y0, y1 = layout["island_y0"] + 1.0, layout["island_y0"] + hall.island_length - 1
     for x in lanes["aisle_xs"]:
@@ -957,32 +967,67 @@ def _frange(start: float, stop: float, step: float):
         value += step
 
 
+class Scene(Protocol):
+    """The static hall a scenario plays in.
+
+    hall() sizes it; build() adds its objects to the hall and returns its
+    navigation annotations, which are all the scenario reads: island_xs and
+    island_y0 (where islands, counters and queues are), y_main (the landside
+    aisle's centre line), x_east (where patrols and walkers turn back) and
+    route_end_x (where the patrol ends).
+    """
+
+    name: str
+
+    def hall(self, rng: random.Random) -> Hall: ...
+
+    def build(self, hall: Hall, rng: random.Random) -> dict: ...
+
+
+@dataclass
+class GeneratedScene:
+    """A seeded hall: island count, dimensions, zones and colours vary."""
+
+    length: float | None = None
+    depth: float = 60.0
+    islands: int | None = None
+    name: str = "terminal"
+
+    def hall(self, rng: random.Random) -> Hall:
+        """Without a length the hall is as long as its islands and security need."""
+        hall = Hall(depth=self.depth)
+        hall.counter_pitch = round(rng.uniform(2.0, 2.4), 2)
+        hall.queue_depth = round(rng.uniform(4.5, 7.0), 2)
+        hall.aisle_width = round(rng.uniform(8.0, 9.5), 2)
+        if self.length is None:
+            hall.islands = self.islands or rng.randint(4, 6)
+            hall.length = hall.length_for(hall.islands)
+        else:
+            hall.length = self.length
+            hall.islands = self.islands or rng.randint(4, max(4, hall.max_islands()))
+        return hall
+
+    def build(self, hall: Hall, rng: random.Random) -> dict:
+        return build_hall(hall, rng)
+
+
 def generate(
     out: Path,
     seed: int = 0,
-    length: float | None = None,
-    depth: float = 60.0,
-    islands: int | None = None,
+    scene: Scene | None = None,
     speed: float = 1.2,
     max_seconds: float | None = None,
     events: tuple[str, ...] = EVENT_TYPES,
 ) -> dict:
     """Write layout.json, route, people and events; return the report.
 
-    Without a length the hall is as long as its islands and security need.
+    The scene builds the hall (default: a seeded GeneratedScene); the seed
+    then places people and events in it.
     """
+    scene = scene or GeneratedScene()
     rng = random.Random(seed)
-    hall = Hall(depth=depth)
-    hall.counter_pitch = round(rng.uniform(2.0, 2.4), 2)
-    hall.queue_depth = round(rng.uniform(4.5, 7.0), 2)
-    hall.aisle_width = round(rng.uniform(8.0, 9.5), 2)
-    if length is None:
-        hall.islands = islands or rng.randint(4, 6)
-        hall.length = hall.length_for(hall.islands)
-    else:
-        hall.length = length
-        hall.islands = islands or rng.randint(4, max(4, hall.max_islands()))
-    layout = build_hall(hall, rng)
+    hall = scene.hall(rng)
+    layout = scene.build(hall, rng)
     waypoints = patrol_route(hall, layout, speed, turn_s=1.5)
     if max_seconds is not None:
         waypoints = [w for w in waypoints if w["t_s"] <= max_seconds]
@@ -998,7 +1043,7 @@ def generate(
     layout_doc = {
         "schema": LAYOUT_SCHEMA,
         "version": LAYOUT_VERSION,
-        "name": f"terminal-{seed}",
+        "name": f"{scene.name}-{seed}",
         "seed": seed,
         "hall": {"length": hall.length, "depth": hall.depth, "height": hall.height},
         "objects": hall.objects,
@@ -1065,9 +1110,7 @@ def main() -> None:
     report = generate(
         args.out,
         args.seed,
-        args.length,
-        args.depth,
-        args.islands,
+        GeneratedScene(args.length, args.depth, args.islands),
         args.speed,
         args.max_seconds,
         events,
