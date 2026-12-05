@@ -190,16 +190,26 @@ MEZZANINE_SLAB_M = 0.4
 # light granite's albedo, about 0.45 (assumed).
 DOCK_COURSE_M = 0.42
 DOCK_BLOCK_M = (0.6, 1.5)
-DOCK_JOINT_M = 0.015
+# Joints are thin and pointed near flush, a little darker than the stone
+# (photo 31): blocks stand 5 mm apart over mortar 2 cm back.
+DOCK_JOINT_M = 0.005
+DOCK_MORTAR_RECESS_M = 0.02
+DOCK_MORTAR = "0.33 0.31 0.27 1"
 DOCK_STONE_RGB = (0.47, 0.44, 0.38)
+# A coping course caps the wall, a little proud (photo 31); sizes assumed.
+DOCK_COPING_M = (0.3, 0.06)  # high, proud
 CLEAR_GLASS = "0.03 0.04 0.04 0.12"  # low-iron glass of lifts and balustrades
 BALUSTRADE_M = 1.1
+BALUSTRADE_POST_PITCH_M = 1.5  # steel posts between the panes (photo 31)
 # Pavilions on the mezzanine, timber frames under dark tiled roofs with
 # swallowtail ridges (燕尾脊, photo 31); placement and sizes assumed.
 PAVILION_XS = (-62.0, -32.0, 34.0, 66.0)
 PAVILION_SIZE_M = (12.0, 5.0)  # along the wall, deep
 PAVILION_EAVE_M = 3.4
 PAVILION_PITCH_DEG = 27.0
+PAVILION_TIMBER_RGB = "0.42 0.28 0.17 1"  # posts, beams, rafters (photo 31)
+PAVILION_BOARD_RGB = "0.55 0.40 0.26 1"  # the boards between, paler
+RAFTER_PITCH_M = 0.6  # assumed
 GLASS_LIFTS_X = (-22.0, 22.0)
 
 # Landside, outside the facade: the roof runs on 22 m as a canopy over the
@@ -1010,17 +1020,30 @@ def dock_wall(hall: Hall) -> None:
     for x0, x1, z_from in ((-L / 2, -gap, 0), (gap, L / 2, 0), (-gap, gap, 4.0)):
         hall.box(  # the mortar behind the blocks
             f"wall_dock_{n}",
-            ((x0 + x1) / 2, DOCK_Y + 0.4, (z_from + MEZZANINE_Z) / 2),
-            ((x1 - x0) / 2, 0.1, (MEZZANINE_Z - z_from) / 2),
+            (
+                (x0 + x1) / 2,
+                DOCK_Y + DOCK_MORTAR_RECESS_M + 0.2,
+                (z_from + MEZZANINE_Z) / 2,
+            ),
+            ((x1 - x0) / 2, 0.2, (MEZZANINE_Z - z_from) / 2),
             "granite_wall",
-            "0.20 0.19 0.16 1",
+            DOCK_MORTAR,
+        )
+        n += 1
+        rise, proud = DOCK_COPING_M
+        hall.box(
+            f"wall_dock_{n}",
+            ((x0 + x1) / 2, DOCK_Y + 0.25 - proud / 2, MEZZANINE_Z - rise / 2),
+            ((x1 - x0) / 2, 0.25 + proud / 2, rise / 2),
+            "granite_wall",
+            " ".join(f"{v * 1.08:.3f}" for v in DOCK_STONE_RGB) + " 1",
         )
         n += 1
         for c in range(courses):
-            z0 = c * MEZZANINE_Z / courses
+            h = (MEZZANINE_Z - DOCK_COPING_M[0]) / courses
+            z0 = c * h
             if z0 < z_from - 1e-6:
                 continue
-            h = MEZZANINE_Z / courses
             x = x0 - rng.uniform(0, DOCK_BLOCK_M[1]) if c % 2 else x0
             while x < x1:
                 length = rng.uniform(*DOCK_BLOCK_M)
@@ -1069,6 +1092,13 @@ def dock_wall(hall: Hall) -> None:
             ((x1 - x0) / 2, 0.03, 0.03),
             "steel",
         )
+        for i, x in enumerate(terminal._frange(x0, x1 + 1e-6, BALUSTRADE_POST_PITCH_M)):
+            hall.box(
+                f"mezzanine_rail_{(k + 1) * 1000 + i}",
+                (x, DOCK_Y + 0.1, MEZZANINE_Z + BALUSTRADE_M / 2),
+                (0.025, 0.025, BALUSTRADE_M / 2),
+                "steel",
+            )
     # The mezzanine is lit as the hall is, from the roof (photo 31): the
     # hall's grid, which hangs under the slab there, repeated over it.
     flux = terminal.luminaire_flux_lm(
@@ -1102,7 +1132,7 @@ def _pavilion(hall: Hall, k: int, cx: float, cy: float) -> None:
                 (x, y, (z0 + eave) / 2),
                 (0.13, 0.13, (eave - z0) / 2),
                 "oak",
-                "0.42 0.28 0.17 1",
+                PAVILION_TIMBER_RGB,
             )
             n += 1
     for j, y in enumerate((cy - depth / 2, cy + depth / 2)):
@@ -1111,7 +1141,7 @@ def _pavilion(hall: Hall, k: int, cx: float, cy: float) -> None:
             (cx, y, eave - 0.2),
             (length / 2 + 0.3, 0.15, 0.2),
             "oak",
-            "0.42 0.28 0.17 1",
+            PAVILION_TIMBER_RGB,
         )
     pitch = math.radians(PAVILION_PITCH_DEG)
     run = depth / 2 + 1.0  # eaves overhang a metre
@@ -1125,6 +1155,29 @@ def _pavilion(hall: Hall, k: int, cx: float, cy: float) -> None:
             "roof_tile",
             euler_deg=(round(-side * PAVILION_PITCH_DEG, 3), 0.0, 0.0),
         )
+        # Under the tiles, timber boards on rafters (photo 31's eaves).
+        below = 0.1 / math.cos(pitch)
+        hall.box(
+            f"pavilion_{k}_soffit_{j}",
+            (cx, cy + side * run / 2, eave + rise / 2 - below),
+            (length / 2 + 1.0, slope, 0.015),
+            "oak",
+            PAVILION_BOARD_RGB,
+            euler_deg=(round(-side * PAVILION_PITCH_DEG, 3), 0.0, 0.0),
+        )
+        for i, x in enumerate(
+            terminal._frange(
+                cx - length / 2 - 0.9, cx + length / 2 + 1.0, RAFTER_PITCH_M
+            )
+        ):
+            hall.box(
+                f"pavilion_{k}_rafter_{j * 1000 + i}",
+                (x, cy + side * run / 2, eave + rise / 2 - below - 0.06),
+                (0.04, slope, 0.05),
+                "oak",
+                PAVILION_TIMBER_RGB,
+                euler_deg=(round(-side * PAVILION_PITCH_DEG, 3), 0.0, 0.0),
+            )
     ridge = eave + rise + 0.1
     hall.box(
         f"pavilion_{k}_ridge",

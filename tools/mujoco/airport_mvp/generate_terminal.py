@@ -82,7 +82,7 @@ OBJECT_CLASSES = (
     (r"mezzanine_slab", "floor"),
     (r"mezzanine_(balustrade|rail)_\d+", "railing"),
     (r"pavilion_\d+_(post|beam)_\d+", "pillar"),
-    (r"pavilion_\d+_(roof_\d+|ridge|swallowtail_\d+)", "roof"),
+    (r"pavilion_\d+_(roof_\d+|ridge|swallowtail_\d+|soffit_\d+|rafter_\d+)", "roof"),
     (r"lift_\d+_(post_\d+|glass_\d+|roof|car)", "elevator"),
     (r"entrance_\d+", "door"),
     (r"skylight_(\d+|glazing)", "skylight"),
