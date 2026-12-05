@@ -121,6 +121,9 @@ def _lights(stage: Usd.Stage, objects: dict) -> None:
             if hasattr(world, "use_nodes") and bpy.app.version < (6, 0, 0):
                 world.use_nodes = True  # always on from Blender 6
             background = world.node_tree.nodes["Background"]
+            # A new world's background is 0.05 grey, which would dim the sky
+            # twentyfold: make it white so Strength alone sets the radiance.
+            background.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
             background.inputs["Strength"].default_value = intensity / (
                 LUMENS_PER_WATT * math.pi
             )
@@ -184,6 +187,18 @@ def _fixed_view(view: list[float], hfov: float | None = None) -> None:
         camera.data.sensor_fit = "HORIZONTAL"
         camera.data.angle = math.radians(hfov)
     scene.camera = camera
+
+
+def _sky_lux() -> float | None:
+    """What the world background gives a level floor under open sky, in lux."""
+    world = bpy.context.scene.world
+    if world is None:
+        return None
+    background = world.node_tree.nodes["Background"]
+    r, g, b, _ = background.inputs["Color"].default_value
+    luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b  # Rec. 709
+    strength = background.inputs["Strength"].default_value
+    return round(math.pi * LUMENS_PER_WATT * strength * luminance, 1)
 
 
 def _metered_exposure(path: Path) -> float:
@@ -304,6 +319,7 @@ def render(
         "proxies_parented": _parent_proxies(stage, objects),
     }
     _lights(stage, objects)
+    report["sky_lux"] = _sky_lux()
     _camera(stage, objects, width, height)
     if view is not None:
         _fixed_view(view, view_hfov)

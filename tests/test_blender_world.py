@@ -73,4 +73,10 @@ def test_cycles_binds_every_material_and_carries_every_proxy(tmp_path: Path) -> 
         "rigidly bound proxies must follow their bone; see "
         "world_blender._parent_proxies"
     )
+    dome = stage.GetPrimAtPath("/World/Lights/sky")
+    sky_lux = dome.GetAttribute("goodvision:photometric:intensity").Get()
+    assert report["sky_lux"] == pytest.approx(sky_lux, rel=1e-3), (
+        f"Cycles' sky gives {report['sky_lux']} lx, the recording {sky_lux} lx; "
+        "world_blender._lights must set the background's colour and strength"
+    )
     assert (tmp_path / "cycles" / "t0002.000.png").exists()

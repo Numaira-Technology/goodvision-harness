@@ -109,6 +109,11 @@ SPINE_HALF_M = 0.6  # the white spine under the keel skylight
 SPINE_DROP_M = 0.6
 RIB_REACH_M = 4.0  # a V rib runs this far along from the spine to a flank
 CEILING_BANDS = 60  # the roof opening follows the boat's plan in 3 m steps
+# Either side of the opening the ceiling curves down into the boat's edge
+# (photos 51, 172); a straight slope this wide and deep stands for the
+# curve. Both assumed: the photos give no scale up there.
+COVE_WIDTH_M = 6.0
+COVE_DROP_M = 2.5
 MULLION_PITCH_M = 1.5  # the glazing's white grid
 FLANK = {-1: "l", 1: "a"}  # the boat's landside and airside flanks, in names
 # Along each gunwale, tree columns on the islands' lines and plain columns
@@ -141,8 +146,11 @@ class XiangAnScene:
     def ceiling_z(self, hall: Hall, x: float, y: float) -> float | None:
         """The roof; over the boat, the louvres' underside, which carries
         lights (Douyin 7650441149425196517 at 270 s)."""
-        if abs(y - BOAT_AXIS_Y) < _boat_half(x):
-            return _hull_z(hall, abs(y - BOAT_AXIS_Y), x) - 0.2
+        d, half = abs(y - BOAT_AXIS_Y), _boat_half(x)
+        if d < half:
+            return _hull_z(hall, d, x) - 0.2
+        if d < half + COVE_WIDTH_M:  # under the cove
+            return hall.height - COVE_DROP_M * (half + COVE_WIDTH_M - d) / COVE_WIDTH_M
         return hall.height
 
     def build(self, hall: Hall, rng: random.Random) -> dict:
@@ -194,20 +202,35 @@ def ceiling(hall: Hall) -> None:
     """The roof, open over the boat: sun and sky come in through the louvres.
 
     Bands along the hall, each open as wide as the boat is there, so no sky
-    shows beside its narrowing ends.
+    shows beside its narrowing ends; next to the opening each band slopes
+    down into a cove.
     """
     L, D, H = hall.length, hall.depth, hall.height
+    A, W = BOAT_AXIS_Y, COVE_WIDTH_M
+    slope = math.hypot(W, COVE_DROP_M) / 2
     n = 0
     for k in range(CEILING_BANDS):
         xa = -L / 2 + L * k / CEILING_BANDS
         xb = -L / 2 + L * (k + 1) / CEILING_BANDS
+        cx, hx = (xa + xb) / 2, (xb - xa) / 2
         half = max(_boat_half(xa), _boat_half(xb))
-        for y0, y1 in ((0.0, BOAT_AXIS_Y - half), (BOAT_AXIS_Y + half, D)):
+        for y0, y1 in ((0.0, A - half - W), (A + half + W, D)):
             hall.box(
                 f"ceiling_{n}",
-                ((xa + xb) / 2, (y0 + y1) / 2, H + 0.1),
-                ((xb - xa) / 2, (y1 - y0) / 2, 0.1),
+                (cx, (y0 + y1) / 2, H + 0.1),
+                (hx, (y1 - y0) / 2, 0.1),
                 "ceiling",
+            )
+            n += 1
+        for side in (-1, 1):
+            # from the flat ceiling at half + W down to the opening's edge
+            tilt = math.degrees(math.atan2(side * COVE_DROP_M, W))
+            hall.box(
+                f"ceiling_{n}",
+                (cx, A + side * (half + W / 2), H + 0.1 - COVE_DROP_M / 2),
+                (hx, slope, 0.1),
+                "ceiling",
+                euler_deg=(round(tilt, 3), 0.0, 0.0),
             )
             n += 1
 
