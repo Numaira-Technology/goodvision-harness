@@ -11,6 +11,12 @@ max-frame score >= 0.5). Arms:
                 scores 0 without a VLM call (this is the cost saving).
     whole+crop  the VLM sees the whole frame and the crop; frames with no box
                 fall back to the whole frame alone.
+    detector    no VLM: a frame scores 1 when the detector proposed a box of
+                the event's classes (detector-only answer, for reference).
+
+--detector also accepts the hosted Ultralytics VLM1 (vlm1-4b / vlm1-2b, key
+ULTRALYTICS_API_KEY in --env-file). VLM1 returns boxes without confidence, so
+every returned box counts as a proposal. Frames are uploaded to Ultralytics.
 
 The detector runs once per frame, on the full-resolution frame. Crops are the box
 expanded by --pad times its size on every side, at least --min-crop px, then
@@ -42,15 +48,17 @@ rv = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(rv)
 
 PROTOCOL = "detector-crop-vlm-v1"
-ARMS = ("whole", "crop", "whole+crop")
+ARMS = ("whole", "crop", "whole+crop", "detector")
+VLM1 = {"vlm1-4b": "vlm-4b", "vlm1-2b": "vlm-2b"}
+VLM1_URL = "https://api.ultralytics.com/v1/predict"
 CROP_NOTE = "Second image: a zoomed crop of a candidate region from the same frame."
 
 
-def api_key(env_file: Path) -> str:
+def api_key(env_file: Path, name: str = "OPENROUTER_API_KEY") -> str:
     for line in Path(env_file).read_text(encoding="utf-8").splitlines():
-        if line.startswith("OPENROUTER_API_KEY="):
+        if line.startswith(name + "="):
             return line.split("=", 1)[1].strip().strip('"').strip("'")
-    raise SystemExit(f"OPENROUTER_API_KEY not found in {env_file}")
+    raise SystemExit(f"{name} not found in {env_file}")
 
 
 def decode_full(path: Path, t: float):
@@ -224,6 +232,54 @@ class Proposer:
         ]
 
 
+class Vlm1Proposer:
+    """Hosted Ultralytics VLM1: class names in, pixel boxes out, no confidence."""
+
+    def __init__(self, args, classes):
+        self.model = VLM1[args.detector]
+        self.classes = sorted(classes)
+        self.key = api_key(args.env_file, "ULTRALYTICS_API_KEY")
+        self.request_seconds = []
+        self.identity = {
+            "model": args.detector,
+            "engine": "ultralytics-vlm1",
+            "api_model": self.model,
+            "classes": self.classes,
+            "endpoint": VLM1_URL,
+            "confidence": "none (every box = 1.0)",
+        }
+
+    def boxes(self, image):
+        import cv2
+        import requests
+
+        ok, buf = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        if not ok:
+            raise ValueError("jpeg encode failed")
+        for attempt in range(5):
+            started = time.perf_counter()
+            response = requests.post(
+                VLM1_URL,
+                headers={"Authorization": "Bearer " + self.key},
+                data={"model": self.model, "classes": self.classes},
+                files={"file": ("frame.jpg", buf.tobytes(), "image/jpeg")},
+                timeout=150,
+            )
+            if response.status_code in (429, 503) and attempt < 4:
+                time.sleep(float(response.headers.get("Retry-After", 2**attempt)))
+                continue
+            response.raise_for_status()
+            self.request_seconds.append(time.perf_counter() - started)
+            out = []
+            for item in response.json()["images"][0].get("results", []):
+                box = item["box"]
+                out.append(
+                    (item["name"], 1.0, [box["x1"], box["y1"], box["x2"], box["y2"]])
+                )
+            return out
+        raise RuntimeError("VLM1 request kept failing")
+
+
 def run_arm(arm, sample, times, frames, model, key):
     qcore = rv.question_core(sample["question"])
     event, name = sample["event"], sample["filename"]
@@ -239,6 +295,10 @@ def run_arm(arm, sample, times, frames, model, key):
             if cand is None
             else {k: cand[k] for k in ("label", "conf", "box", "crop", "file")},
         }
+        if arm == "detector":
+            row.update(called=False, score=1.0 if cand is not None else 0.0)
+            out.append(row)
+            continue
         if arm == "whole" or (arm == "whole+crop" and cand is None):
             _, body = rv.build_request("language", model, qcore, frame["whole_uri"])
         elif arm == "crop":
@@ -288,8 +348,8 @@ def main(argv=None) -> int:
     p.add_argument("--events", default="bag_knife,bag_alcohol_bottle")
     p.add_argument("--event-classes", required=True)
     p.add_argument("--arms", default=",".join(ARMS))
-    p.add_argument("--detector", choices=sorted(det.MODELS), required=True)
-    p.add_argument("--weights", type=Path, required=True)
+    p.add_argument("--detector", choices=sorted([*det.MODELS, *VLM1]), required=True)
+    p.add_argument("--weights", type=Path)
     p.add_argument("--prompts", type=Path)
     p.add_argument("--device", default="cpu")
     p.add_argument("--imgsz", type=int, default=640)
@@ -312,7 +372,13 @@ def main(argv=None) -> int:
     media = det.verify_media(samples, args.media_dir, args.manifest)
     key = api_key(args.env_file)
     args.output.mkdir(parents=True)
-    detector = Proposer(args)
+    if args.detector in VLM1:
+        classes = {n for names in event_classes.values() for n in names}
+        detector = Vlm1Proposer(args, classes)
+    else:
+        if args.weights is None:
+            p.error("--weights is required for local detectors")
+        detector = Proposer(args)
     frames = plan_frames(args, samples, media, detector, event_classes)
     times_by_video = {}
     for name, t in frames:

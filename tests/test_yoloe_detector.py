@@ -481,3 +481,55 @@ def test_pipeline_crop_box_pads_and_clamps():
     assert pipeline.crop_box((0, 0, 10, 10), 200, 100, 1.0, 64) == (0, 0, 64, 64)
     # Never larger than the image.
     assert pipeline.crop_box((0, 0, 190, 90), 200, 100, 1.0, 10) == (0, 0, 200, 100)
+
+
+def test_vlm1_proposer_parses_boxes_and_retries(monkeypatch, tmp_path):
+    from tools.detector_benchmark import pipeline
+
+    env = tmp_path / ".env"
+    env.write_text("ULTRALYTICS_API_KEY=ul_test\n", encoding="utf-8")
+    calls = []
+
+    class _Response:
+        def __init__(self, status, payload=None):
+            self.status_code, self._payload, self.headers = status, payload, {}
+
+        def raise_for_status(self):
+            assert self.status_code == 200
+
+        def json(self):
+            return self._payload
+
+    replies = [
+        _Response(429),
+        _Response(
+            200,
+            {
+                "images": [
+                    {
+                        "results": [
+                            {
+                                "name": "knife",
+                                "class": 0,
+                                "box": {"x1": 1.0, "y1": 2.0, "x2": 3.0, "y2": 4.0},
+                            }
+                        ]
+                    }
+                ]
+            },
+        ),
+    ]
+
+    def post(url, headers, data, files, timeout):
+        calls.append((url, headers["Authorization"], data))
+        return replies.pop(0)
+
+    monkeypatch.setitem(sys.modules, "requests", types.SimpleNamespace(post=post))
+    monkeypatch.setattr(pipeline.time, "sleep", lambda s: None)
+    args = types.SimpleNamespace(detector="vlm1-2b", env_file=env)
+    proposer = pipeline.Vlm1Proposer(args, {"knife", "alcohol bottle"})
+    boxes = proposer.boxes(np.zeros((8, 8, 3), dtype=np.uint8))
+    assert boxes == [("knife", 1.0, [1.0, 2.0, 3.0, 4.0])]
+    assert len(calls) == 2
+    assert calls[0][1] == "Bearer ul_test"
+    assert calls[0][2] == {"model": "vlm-2b", "classes": ["alcohol bottle", "knife"]}
