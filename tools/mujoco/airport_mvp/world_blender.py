@@ -1,0 +1,281 @@
+"""Blender Cycles as an observer of the world recording: path-traced stills.
+
+Runs inside Blender (fetch_blender.py downloads a pinned build):
+
+    BLENDER=$(python tools/mujoco/airport_mvp/fetch_blender.py)
+    "$BLENDER" -b --factory-startup -P tools/mujoco/airport_mvp/world_blender.py -- \\
+        outputs/mujoco/terminal-7/world.usdc --out outputs/mujoco/terminal-7/cycles \\
+        --times 60 112.32
+
+Blender's USD importer reads the geometry, UsdPreviewSurface materials,
+cameras, lights, animated transforms and UsdSkel animation of W. This adapter
+adds what the importer leaves out, reading W with Blender's own pxr:
+
+- material bindings of primitive shapes (the importer binds only meshes);
+- people's proxies, rigidly bound to one joint each: parented to that bone;
+- photometric light units (goodvision:photometric) as Blender's watts;
+- the camera's vertical field of view and the 50 Hz time codes.
+
+Render settings (Cycles on the GPU, samples, denoising, AgX, exposure) are
+this observer's choices, not facts about the world. Standard library and
+Blender only: world.py needs usd-core 26.11, Blender bundles its own USD.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import re
+import sys
+import time
+from pathlib import Path
+
+import bpy
+from pxr import Usd, UsdGeom, UsdShade, UsdSkel
+
+# A watt of light at 555 nm is 683 lumens; Blender's light units are watts.
+LUMENS_PER_WATT = 683.0
+DEFAULT_EXPOSURE_EV = 0.0
+
+
+def _object_paths() -> dict[str, bpy.types.Object]:
+    """USD prim path of every imported object, from its name and parents.
+
+    Blender suffixes repeated names (.001); prim names are unique among
+    siblings, so the parent chain without suffixes is the prim path.
+    """
+    paths = {}
+    for obj in bpy.data.objects:
+        names = []
+        node = obj
+        while node is not None:
+            names.append(re.sub(r"\.\d{3}$", "", node.name))
+            node = node.parent
+        paths["/" + "/".join(reversed(names))] = obj
+    return paths
+
+
+def _bind_materials(stage: Usd.Stage, objects: dict) -> int:
+    bound = 0
+    for path, obj in objects.items():
+        if obj.type != "MESH" or obj.material_slots:
+            continue
+        prim = stage.GetPrimAtPath(path)
+        if not prim:
+            raise ValueError(f"{obj.name}: no prim at {path}; object naming changed")
+        look, _ = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()
+        if not look:
+            continue
+        material = bpy.data.materials.get(look.GetPrim().GetName())
+        if material is None:
+            raise ValueError(f"{path}: material {look.GetPath()} was not imported")
+        obj.data.materials.append(material)
+        bound += 1
+    return bound
+
+
+def _parent_proxies(stage: Usd.Stage, objects: dict) -> int:
+    """Parent each rigidly bound proxy to its joint's bone, keeping its place."""
+    armatures = [o for o in objects.values() if o.type == "ARMATURE"]
+    for armature in armatures:
+        armature.data.pose_position = "REST"
+    bpy.context.view_layer.update()
+    parented = 0
+    for path, obj in objects.items():
+        prim = stage.GetPrimAtPath(path)
+        if obj.type != "MESH" or not prim.HasAPI(UsdSkel.BindingAPI):
+            continue
+        indices = UsdSkel.BindingAPI(prim).GetJointIndicesPrimvar()
+        if indices.GetInterpolation() != UsdGeom.Tokens.constant:
+            continue  # skinned meshes are the importer's job
+        skeleton = UsdSkel.BindingAPI(prim.GetParent()).GetSkeleton()
+        joint = skeleton.GetJointsAttr().Get()[indices.Get()[0]]
+        armature = objects[str(skeleton.GetPath())]
+        world = obj.matrix_world.copy()
+        obj.parent = armature
+        obj.parent_type = "BONE"
+        obj.parent_bone = joint.rsplit("/", 1)[-1]
+        obj.matrix_world = world
+        parented += 1
+    for armature in armatures:
+        armature.data.pose_position = "POSE"
+    return parented
+
+
+def _lights(stage: Usd.Stage, objects: dict) -> None:
+    for prim in stage.GetPrimAtPath("/World/Lights").GetChildren():
+        intensity = prim.GetAttribute("goodvision:photometric:intensity").Get()
+        unit = prim.GetAttribute("goodvision:photometric:unit").Get()
+        if prim.GetTypeName() == "DomeLight":
+            if unit != "lux":
+                raise ValueError(f"{prim.GetPath()}: dome light in {unit}, not lux")
+            # Uniform sky radiance L gives illuminance pi * L on a level floor.
+            world = bpy.data.worlds.new("sky")
+            if hasattr(world, "use_nodes") and bpy.app.version < (6, 0, 0):
+                world.use_nodes = True  # always on from Blender 6
+            background = world.node_tree.nodes["Background"]
+            background.inputs["Strength"].default_value = intensity / (
+                LUMENS_PER_WATT * math.pi
+            )
+            bpy.context.scene.world = world
+            obj = objects.get(str(prim.GetPath()))
+            if obj is not None:
+                bpy.data.objects.remove(obj)
+            continue
+        light = objects[str(prim.GetPath())].data
+        if light.type == "SUN":
+            if unit != "lux":
+                raise ValueError(f"{prim.GetPath()}: sun in {unit}, not lux")
+            light.energy = intensity / LUMENS_PER_WATT  # W/m2
+        elif light.type in ("SPOT", "POINT"):
+            if unit != "candela":
+                raise ValueError(f"{prim.GetPath()}: spot in {unit}, not candela")
+            # Blender rates spots as the point light of the same intensity.
+            light.energy = intensity * 4 * math.pi / LUMENS_PER_WATT
+            cone = prim.GetAttribute("inputs:shaping:cone:angle").Get()
+            if cone is not None and light.type == "SPOT":
+                light.spot_size = math.radians(2 * cone)
+                light.spot_blend = 0.3
+        else:
+            raise ValueError(f"{prim.GetPath()}: no rule for a Blender {light.type}")
+
+
+def _camera(stage: Usd.Stage, objects: dict, width: int, height: int) -> None:
+    usd = UsdGeom.Camera(stage.GetPrimAtPath("/World/Robot/front"))
+    obj = objects["/World/Robot/front"]
+    camera = obj.data
+    camera.sensor_fit = "VERTICAL"
+    camera.sensor_height = usd.GetVerticalApertureAttr().Get()
+    camera.lens = usd.GetFocalLengthAttr().Get()
+    near, far = usd.GetClippingRangeAttr().Get()
+    camera.clip_start, camera.clip_end = near, far
+    scene = bpy.context.scene
+    scene.camera = obj
+    scene.render.resolution_x, scene.render.resolution_y = width, height
+
+
+def _cycles(samples: int, exposure_ev: float) -> None:
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    preferences = bpy.context.preferences.addons["cycles"].preferences
+    for backend in ("METAL", "OPTIX", "CUDA", "HIP", "ONEAPI"):
+        try:
+            preferences.compute_device_type = backend
+        except TypeError:
+            continue
+        preferences.get_devices()
+        if any(d.type == backend for d in preferences.devices):
+            for device in preferences.devices:
+                device.use = True
+            scene.cycles.device = "GPU"
+            break
+    scene.cycles.samples = samples
+    scene.cycles.use_denoising = True
+    scene.cycles.denoiser = "OPENIMAGEDENOISE"
+    scene.cycles.max_bounces = 8
+    # Small bright lights seen in the polished floor make fireflies; clamping
+    # indirect light and blurring glossy paths a little is Cycles' usual cure.
+    scene.cycles.sample_clamp_indirect = 10.0
+    scene.cycles.blur_glossy = 1.0
+    scene.view_settings.view_transform = "AgX"
+    scene.view_settings.look = "AgX - Base Contrast"
+    scene.view_settings.exposure = exposure_ev
+    scene.render.image_settings.file_format = "PNG"
+
+
+def render(
+    world_path: Path,
+    out: Path,
+    times: list[float],
+    width: int,
+    height: int,
+    samples: int,
+    exposure_ev: float,
+    save_blend: bool,
+) -> dict:
+    began = time.perf_counter()
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.wm.usd_import(
+        filepath=str(world_path),
+        import_proxy=True,
+        import_render=True,
+        import_guide=False,
+        import_skeletons=True,
+        import_all_materials=True,
+        import_lights=True,
+        import_cameras=True,
+        set_frame_range=True,
+    )
+    stage = Usd.Stage.Open(str(world_path))
+    rate = stage.GetTimeCodesPerSecond()
+    bpy.context.scene.render.fps = round(rate)
+    objects = _object_paths()
+    report = {
+        "materials_bound": _bind_materials(stage, objects),
+        "proxies_parented": _parent_proxies(stage, objects),
+    }
+    _lights(stage, objects)
+    _camera(stage, objects, width, height)
+    _cycles(samples, exposure_ev)
+    report["import_s"] = round(time.perf_counter() - began, 1)
+    out.mkdir(parents=True, exist_ok=True)
+    if save_blend:
+        bpy.ops.wm.save_as_mainfile(filepath=str(out / "world.blend"))
+    scene = bpy.context.scene
+    frames = []
+    for t in times:
+        code = t * rate
+        frame = math.floor(code)
+        scene.frame_set(frame, subframe=code - frame)
+        path = out / f"t{t:08.3f}.png"
+        scene.render.filepath = str(path)
+        started = time.perf_counter()
+        bpy.ops.render.render(write_still=True)
+        frames.append(
+            {
+                "t_s": t,
+                "file": path.name,
+                "render_s": round(time.perf_counter() - started, 1),
+            }
+        )
+    report |= {
+        "frames": frames,
+        "samples": samples,
+        "resolution": [width, height],
+        "exposure_ev": exposure_ev,
+        "device": scene.cycles.device,
+        "blender": bpy.app.version_string,
+        "usd": ".".join(map(str, Usd.GetVersion())),
+    }
+    (out / "cycles.json").write_text(json.dumps(report, indent=2) + "\n")
+    return report
+
+
+def main() -> None:
+    argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("world", type=Path, help="world.usdc from record_world.py")
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--times", type=float, nargs="+", default=[0.0])
+    parser.add_argument("--width", type=int, default=960)
+    parser.add_argument("--height", type=int, default=540)
+    parser.add_argument("--samples", type=int, default=128)
+    parser.add_argument("--exposure", type=float, default=DEFAULT_EXPOSURE_EV)
+    parser.add_argument("--save-blend", action="store_true", help="keep world.blend")
+    args = parser.parse_args(argv)
+    report = render(
+        args.world.resolve(),
+        args.out.resolve(),
+        args.times,
+        args.width,
+        args.height,
+        args.samples,
+        args.exposure,
+        args.save_blend,
+    )
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -28,7 +28,8 @@ MATERIALS: dict[str, Material] = {
     "stone_floor": Material("1 1 1 1", 1.0, reflectance=0.25),
     "ceiling": Material("0.92 0.92 0.90 1", 0.8),
     "skylight": Material("1 1 0.97 1", 1.0, emission=1.0),
-    "glass": Material("0.55 0.70 0.80 1", 0.05),
+    # Facade glass lets daylight in: mostly transparent, faintly blue-green.
+    "glass": Material("0.55 0.70 0.80 0.25", 0.05),
     "wall": Material("0.80 0.80 0.78 1", 0.6),
     "door": Material("0.20 0.22 0.25 1", 0.3, metallic=0.6),
     "plaster": Material("0.85 0.85 0.83 1", 0.45),

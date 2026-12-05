@@ -172,6 +172,39 @@ passes it (`robot_passes_s`). `route.json` lists waypoints as `t_s`, `x`, `y`
 with the render time per frame, the renderer, the Python version and the git
 commit. `--labels-only` writes everything but the video in a few seconds.
 
+## Cycles
+
+`world_blender.py` renders path-traced stills of the same world with Blender
+Cycles, the photorealistic route. `fetch_blender.py` downloads the official
+Blender 5.1.1 build (GPL) at the SHA-256 blender.org publishes into
+`outputs/mujoco/assets/blender`; nothing is installed system-wide (the Nix
+package does not build on macOS: a dependency's tests crash).
+
+```sh
+BLENDER=$(python tools/mujoco/airport_mvp/fetch_blender.py)
+"$BLENDER" -b --factory-startup -P tools/mujoco/airport_mvp/world_blender.py -- \
+  outputs/mujoco/terminal-7/world.usdc --out outputs/mujoco/terminal-7/cycles \
+  --times 30 112.32
+```
+
+Blender's own USD importer (Blender 5.1.1 bundles OpenUSD 25.08 and reads
+our 26.11 files) brings in the geometry, UsdPreviewSurface materials with the
+floor texture, lights, the camera, animated transforms and the skeleton
+animation. The adapter adds what it leaves out: material bindings on
+primitive shapes, the people's proxies parented to their bones, light power
+from the photometric units (683 lm/W: lux for the sun and sky, candela for
+the downlights), the camera's vertical field of view and 50 frames a second.
+Render settings are the adapter's: Cycles on the GPU (Metal on a Mac), 128
+samples by default, OpenImageDenoise, AgX, indirect light clamped against
+fireflies. `cycles.json` records them with the render time per frame.
+
+On an M3 Max a 960x540 frame of seed 7 takes 9 s at 64 samples, after a
+one-off minute compiling Metal kernels. The renderer is no longer what keeps
+the picture from looking real; the content is. Next to a photo of Xiamen
+Gaoqi T3 the hall lacks a low ceiling with grilles and rows of downlights,
+warm (3000-4000 K) light, dense crowds with luggage and trolleys, signs and
+light-box adverts, and people more detailed than capsules.
+
 ## Labels
 
 `labels.py` decides, frame by frame, whether the camera sees each event. Key
@@ -251,6 +284,11 @@ walks 45 s of two routes and checks that the robot stays on the route and
 within 0.4 m of where the route is at each moment, that the camera rides at
 the route's height and moves with the gait, and that the trace, one row per
 time code, becomes the recorded camera.
+
+`tests/test_blender_world.py` renders one tiny Cycles frame of a recorded
+hall and checks that every object got its material and every proxy follows
+its bone. It needs Blender from `fetch_blender.py` and skips without it, as on
+the CI runner.
 
 `tests/test_mujoco_render.py` checks that the floor texture atlas is
 reproducible polished tiles with darker joints, and that both renderers draw

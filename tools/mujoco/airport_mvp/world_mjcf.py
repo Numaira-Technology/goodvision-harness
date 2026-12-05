@@ -133,6 +133,14 @@ def _geom(
     if prim.IsA(UsdGeom.Cube):
         half = UsdGeom.Cube(prim).GetSizeAttr().Get() / 2
         kind, size = "box", [half * s * scale for s in scales]
+    elif prim.IsA(UsdGeom.Mesh):
+        points = UsdGeom.Mesh(prim).GetPointsAttr().Get()
+        if len(points) != 8 or any(abs(abs(c) - 1) > 1e-6 for p in points for c in p):
+            raise ValueError(
+                f"{prim.GetPath()}: MuJoCo adapter reads only box meshes "
+                "(WorldWriter.textured_box); add a mesh asset path for others"
+            )
+        kind, size = "box", [s * scale for s in scales]
     elif prim.IsA(UsdGeom.Cylinder):
         cyl = UsdGeom.Cylinder(prim)
         kind = "cylinder"

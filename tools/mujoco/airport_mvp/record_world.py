@@ -68,6 +68,9 @@ class Looks:
         self.writer = writer
         self.floor_textures = floor_textures
 
+    def textured(self, name: str) -> bool:
+        return name == "stone_floor" and self.floor_textures is not None
+
     def __call__(self, name: str, rgba=None):
         spec = materials.MATERIALS[name]
         colour = [float(v) for v in (rgba if rgba is not None else spec.rgba.split())]
@@ -96,7 +99,15 @@ class Looks:
 
 def _layout(writer: world.WorldWriter, layout: dict, looks: Looks) -> None:
     for obj in layout["objects"]:
-        if obj["shape"] == "box":
+        if obj["shape"] == "box" and looks.textured(obj["material"]):
+            gprim = writer.textured_box(
+                "/World/Layout",
+                obj["name"],
+                obj["pos"],
+                obj["size"],
+                obj.get("yaw_deg", 0.0),
+            )
+        elif obj["shape"] == "box":
             gprim = writer.box(
                 "/World/Layout",
                 obj["name"],

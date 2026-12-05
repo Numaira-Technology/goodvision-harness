@@ -229,6 +229,53 @@ class WorldWriter:
         cube.AddScaleOp().Set(Gf.Vec3f(*(float(v) for v in half)))
         return cube
 
+    def textured_box(
+        self, parent: str, name: str, centre, half, yaw_deg: float = 0.0
+    ) -> UsdGeom.Mesh:
+        """A box as a mesh with texture coordinates st in metres.
+
+        Each face is mapped straight onto its plane (x y on top and bottom,
+        x z and y z on the sides), measured from the box's centre plus its
+        position, so tiles line up across boxes. A UsdTransform2d in the
+        material turns metres into texture repeats. Readers that want a box
+        primitive find a unit cube (points at +-1) under the same transform.
+        """
+        mesh = UsdGeom.Mesh.Define(self.stage, f"{parent}/{name}")
+        corners = [(x, y, z) for z in (-1, 1) for y in (-1, 1) for x in (-1, 1)]
+        faces = (
+            (0, 2, 3, 1, 2),  # bottom, -z: indices, then the axis kept constant
+            (4, 5, 7, 6, 2),  # top, +z
+            (0, 1, 5, 4, 1),  # -y
+            (2, 6, 7, 3, 1),  # +y
+            (0, 4, 6, 2, 0),  # -x
+            (1, 3, 7, 5, 0),  # +x
+        )
+        mesh.CreatePointsAttr([Gf.Vec3f(*c) for c in corners])
+        mesh.CreateFaceVertexCountsAttr([4] * len(faces))
+        mesh.CreateFaceVertexIndicesAttr([i for f in faces for i in f[:4]])
+        mesh.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
+        mesh.CreateExtentAttr([Gf.Vec3f(-1), Gf.Vec3f(1)])
+        st = []
+        for face in faces:
+            axes = [a for a in range(3) if a != face[4]]
+            for index in face[:4]:
+                st.append(
+                    Gf.Vec2f(
+                        *(
+                            float(centre[a]) + corners[index][a] * float(half[a])
+                            for a in axes
+                        )
+                    )
+                )
+        UsdGeom.PrimvarsAPI(mesh).CreatePrimvar(
+            "st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.faceVarying
+        ).Set(st)
+        mesh.AddTranslateOp().Set(Gf.Vec3d(*(float(v) for v in centre)))
+        if yaw_deg:
+            mesh.AddRotateZOp().Set(float(yaw_deg))
+        mesh.AddScaleOp().Set(Gf.Vec3f(*(float(v) for v in half)))
+        return mesh
+
     def cylinder(
         self, parent: str, name: str, centre, radius: float, half_height: float
     ):
