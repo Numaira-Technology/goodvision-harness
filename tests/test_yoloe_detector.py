@@ -470,3 +470,14 @@ def test_fixed_threshold_nonfinite_does_not_create_report(tmp_path, value):
             ]
         )
     assert not output.exists()
+
+
+def test_pipeline_crop_box_pads_and_clamps():
+    from tools.detector_benchmark import pipeline
+
+    # 20x20 box padded by its size on each side -> 60x60, kept inside the image.
+    assert pipeline.crop_box((40, 40, 60, 60), 200, 100, 1.0, 10) == (20, 20, 80, 80)
+    # Near the corner the window shifts inward instead of shrinking.
+    assert pipeline.crop_box((0, 0, 10, 10), 200, 100, 1.0, 64) == (0, 0, 64, 64)
+    # Never larger than the image.
+    assert pipeline.crop_box((0, 0, 190, 90), 200, 100, 1.0, 10) == (0, 0, 200, 100)
