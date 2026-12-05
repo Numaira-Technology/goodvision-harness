@@ -153,14 +153,27 @@ Douyin 7650441149425196517 at 300-390 s); a red-brick 大厝 facade with arches
 | Counters per island | 23: 12 and 11 on the two sides | stated total; split from photo 284 (F13-23 international) |
 | Counter pitch | 2.0-2.4 m | measured for Chinese halls in terminal-survey-20261204.md; 37 consistent |
 | Ring bottom / height | about 4 m / about 1 m | measured: about 2.3 and 0.6 adult heights in 284 |
-| Ring plan | stadium around the island, about 1 m outside the counters | measured in 209, 330 |
-| End pod | about 6 m across, about 2.5 m tall | measured in 36, 47 against the person |
+| Ring plan | stadium around the island, about 1.25 m outside the counters: 8.1 m across, its white brim 9.5 m | measured in 209, 330; widths in 36 against the pod's counter |
+| End pod | counter about 6 m across; white core about 5.3 m, up to the ring, round the column | measured in 36, 47 against the person |
+| Ring screen brightness | white about 1000 cd/m2 | measured: in 36 the ring reads blue 245/255 where the ceiling reads 107 |
 | Kiosk | about 1.6 m tall, 0.5 m wide, 1 m apart | assumed (typical); spacing measured in 39 |
 | Boat louvres | 602 | stated |
 | Boat strip skylights | 13 a side | stated |
 | Ceiling height | about 18 m | measured roughly in 42: about 14 ring heights from the ring's top to the ceiling up a column |
 | Building plan | about 300 × 270 m; boat about 250 × 33 m | measured on satellite imagery (above) |
 | Island positions, security line | unknown | not visible from above; next from the Douyin walkthrough |
+
+## Renders against the photos
+
+`world_blender.py --view ... --view-hfov` renders a photo's camera; the
+sheet `compare-views.jpg` puts photos 36, 284 and 51 beside their renders.
+On 2026-12-06 the renders' tones matched the photos' (8-bit luminance
+medians 111-117 against 111-128; the ceiling 105-109 against 93-152), so
+the metered exposure is right. What still reads as haze is content: the
+photos have darker things in them (signs, the dock wall and mezzanine
+beyond the boat, people) and textured surfaces, and are a little cooler
+(blue/red on the ceiling 1.00-1.13 against 0.96). More light bounces or no
+indirect clamp brighten the ceiling by only 4%.
 
 ## Sources
 

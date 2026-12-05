@@ -59,9 +59,11 @@ MATERIALS: dict[str, Material] = {
     "wood_slat": Material("0.70 0.58 0.44 1", 0.45),
     "oak": Material("0.62 0.47 0.32 1", 0.5),  # counter posts, light oak
     "granite_wall": Material("0.62 0.60 0.56 1", 0.85),  # carved dock wall
-    # A lit LED screen, its colour the picture's average, dimmed to about
-    # 300 cd/m2 as indoor screens are (outdoor ones run at 5000 or more).
-    "led_screen": Material("0.5 0.7 0.95 1", 0.2, emission=0.45),
+    # A lit LED screen, its colour the picture's average; white at about
+    # 1000 cd/m2. Measured: photo 36's ring reads blue 245/255 where the
+    # ceiling reads 107, which in our renders takes this; 300 cd/m2 left
+    # it at 81. Indoor LED displays run 800-1500 (LCDs about 300).
+    "led_screen": Material("0.5 0.7 0.95 1", 0.2, emission=1.46),
     "blade": Material("0.75 0.75 0.78 1", 0.2, metallic=1.0),
 }
 

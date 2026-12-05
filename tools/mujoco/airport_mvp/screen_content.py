@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-VERSION = 2  # bump when the drawing changes; files are named with it
+VERSION = 5  # bump when the drawing changes; files are named with it
 PX_PER_M = 128
 FONT_URL = (
     "https://github.com/notofonts/noto-cjk/raw/Sans2.004/"
@@ -119,9 +119,9 @@ def _ring(font_path: Path, w: int, h: int, label: str) -> Image.Image:
         else ("国内出发", "Domestic Departures")
     )
     panels = [
-        (
-            XIAMEN_BLUE,
-            (20, 120, 210),
+        (  # photo 36: red through magenta to a saturated blue
+            (225, 60, 90),
+            (30, 110, 250),
             ("厦门翔安国际机场欢迎您", "Welcome to Xiamen"),
             WHITE,
         ),
@@ -132,15 +132,15 @@ def _ring(font_path: Path, w: int, h: int, label: str) -> Image.Image:
             XIAMEN_BLUE,
         ),
         (
-            (40, 150, 220),
-            (90, 190, 235),
+            (0, 90, 230),
+            (40, 170, 250),
             (f"值机岛 {label}", f"Check-in {label}"),
             WHITE,
         ),
         ((200, 30, 50), (230, 90, 60), departures, WHITE),  # airline red field
         (
-            (60, 50, 140),
-            (110, 90, 190),
+            (70, 40, 200),
+            (150, 80, 240),
             (
                 "航班离站前45分钟停止办理乘机手续",
                 "Check-in closes 45 minutes before departure",
@@ -148,8 +148,8 @@ def _ring(font_path: Path, w: int, h: int, label: str) -> Image.Image:
             WHITE,
         ),
         (
-            (10, 110, 150),
-            (40, 170, 170),
+            (0, 140, 200),
+            (40, 200, 190),
             ("鹭岛 · 海上花园", "Xiamen, a garden on the sea"),
             WHITE,
         ),
@@ -162,7 +162,8 @@ def _ring(font_path: Path, w: int, h: int, label: str) -> Image.Image:
         width = x_end - x
         picture.paste(_gradient(width, h, left, right), (x, 0))
         _caption(picture, font_path, lines, colour, (x, 0, x + width, h))
-    return picture
+    # The picture's start is the ring's front: centre the first panel there.
+    return Image.fromarray(np.roll(np.asarray(picture), -(edges[1] // 2), axis=1))
 
 
 def _banner(font_path: Path, w: int, h: int, label: str) -> Image.Image:

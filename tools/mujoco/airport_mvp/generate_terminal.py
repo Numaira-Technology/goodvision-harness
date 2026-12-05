@@ -85,7 +85,7 @@ OBJECT_CLASSES = (
     (r"island_\d+_pod_screen", "monitor"),
     (r"island_\d+_soffit_\d+", "bulkhead"),
     (r"island_\d+_cable_\d+", "beam"),
-    (r"island_\d+_(pod_wall|oak_[we]_\d+)", "partition"),
+    (r"island_\d+_(pod_wall|pod_gap|oak_[we]_\d+)", "partition"),
     (r"island_\d+_(totem|letter|letter_face)", "sign"),
     (r"island_\d+_kiosk_\d+", "kiosk"),
     (r"island_\d+_kiosk_screen_\d+", "kiosk"),

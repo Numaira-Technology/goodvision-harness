@@ -90,19 +90,23 @@ RING_Z = (4.0, 5.0)  # measured: about 2.3 and 0.6 adult heights in photo 284
 RING_FASCIA_M = 0.4  # white band above the screen
 RING_BACK_M = 0.08  # the ring's dark structure behind the screen
 RING_SCREEN_M = 0.02
-RING_MARGIN_M = 0.6  # outside the counters' bulkheads
+# Photo 36, at one depth with the pod's counter (about 6 m, 575 px): the
+# screen ring 780 px, about 8.1 m across, its white brim 915 px, 9.5 m; the
+# core 510 px, 5.3 m.
+RING_MARGIN_M = 1.25  # outside the counters' faces: 8.1 m across
 RING_END_SEGMENTS = 18  # the ends read round (photos 36, 47)
-POD_RADIUS_M = 2.6  # measured: about 6 m across in photos 36 and 47
-# The pod's white core rises from the counter to the ring's soffit:
-# measured in photo 36 at 0.87 of the counter's width.
-POD_WALL_RADIUS_M = 2.3
+POD_RADIUS_M = 3.0  # measured: about 6 m across in photos 36 and 47
+# The pod's white core rises from the counter to the ring's soffit, a dark
+# shadow gap at its top (photo 36).
+POD_WALL_RADIUS_M = 2.65
+POD_GAP_M = 0.25
 POD_Y = ISLAND_Y0 - 0.5
 # Steel cables hang the ring's landside end from the column through the pod
 # (photos 36, 47).
 RING_CABLES = 6
 # The ring's white soffit juts out past the screen like a brim (photo 36)
 # and carries downlights (photo 209).
-RING_BRIM_M = 0.6
+RING_BRIM_M = 0.7
 RING_CABLE_Z = 9.0  # where they leave the column; assumed
 KIOSKS_PER_SIDE = 4  # either side of the pod
 KIOSK_PITCH_M = 1.0  # measured in photo 39
@@ -465,9 +469,19 @@ def island(hall: Hall, k: int, cx: float) -> None:
         cx,
         POD_Y,
         POD_WALL_RADIUS_M,
-        RING_Z[0],
+        RING_Z[0] - 0.1 - POD_GAP_M,
         "plaster",
         WHITE,
+    )
+    hall.cylinder(
+        f"island_{k}_pod_gap",
+        cx,
+        POD_Y,
+        POD_WALL_RADIUS_M - 0.15,
+        POD_GAP_M,
+        "sign",
+        SIGN_BLACK,
+        z0=RING_Z[0] - 0.1 - POD_GAP_M,
     )
     hall.box(  # the flight-information screen on the core's landside face
         f"island_{k}_pod_screen",
@@ -584,6 +598,10 @@ def ring(hall: Hall, k: int, cx: float) -> None:
             segments.append((point, chord / 2, math.degrees(angle) + 90))
         if yc == yb:
             segments.append(((cx - half_w, (ya + yb) / 2), side, -90.0))  # west
+    # The picture starts where the ring faces landside, mid landside arc,
+    # so its first panel greets arrivals there (photo 36).
+    front = len(segments) - RING_END_SEGMENTS // 2
+    segments = segments[front:] + segments[:front]
     perimeter = sum(2 * half_len for _, half_len, _ in segments)
     letter = ISLAND_LETTERS[k]
     s = 0.0
