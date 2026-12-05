@@ -31,7 +31,7 @@ import screen_content
 import world  # registers our USD schemas before any other pxr use
 from pxr import Usd
 
-LAYOUT_VERSIONS = (3, 4)
+LAYOUT_VERSIONS = (3, 4, 5)  # before 5 every luminaire shone straight down
 CAMERA_FOVY_DEG = 90.0
 CAMERA_ASPECT = 16 / 9
 CAMERA_NEAR_M = 0.05  # the Go1 sees the floor from 0.4 m
@@ -165,6 +165,7 @@ def _lights(writer: world.WorldWriter, lights: dict) -> None:
             generate_terminal.spot_candela(lum["flux_lm"], lum["beam_half_angle_deg"]),
             "candela",
             position=lum["pos"],
+            direction=lum.get("aim"),
             cone_deg=lum["beam_half_angle_deg"],
             colour_temperature_k=lum["cct_k"],
         )

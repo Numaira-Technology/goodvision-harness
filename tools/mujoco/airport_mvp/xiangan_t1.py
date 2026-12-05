@@ -119,6 +119,11 @@ RING_SOFFIT_M = 0.35
 RING_DOWNLIGHT_PITCH_M = 1.5
 RING_DOWNLIGHT_LM = 1500.0
 RING_DOWNLIGHT_BEAM_DEG = 30.0
+# Photo 36's pod wall reads brighter than the ceiling: wall-washers in the
+# soffit ring the core. Their offset, pitch and flux are assumed.
+POD_WASHER_OFFSET_M = 0.6
+POD_WASHER_PITCH_M = 1.0
+POD_WASHER_LM = 1200.0
 POD_Y = ISLAND_Y0 - 0.5
 # Steel cables hang the ring's landside end from the column through the pod
 # (photos 36, 47).
@@ -647,6 +652,20 @@ def island(hall: Hall, k: int, cx: float) -> None:
         SIGN_BLACK,
         z0=core_top,
     )
+    washer_r = POD_WALL_RADIUS_M + POD_WASHER_OFFSET_M
+    count = round(2 * math.pi * washer_r / POD_WASHER_PITCH_M)
+    washer_z = core_top + POD_GAP_M - 0.02
+    # Each leans in to the middle of the wall between grille and gap.
+    drop = washer_z - (POD_COUNTER_M + POD_GRILLE_M + core_top) / 2
+    for i in range(count):
+        angle = 2 * math.pi * (i + 0.5) / count
+        c, s = math.cos(angle), math.sin(angle)
+        hall.downlight(
+            (cx + washer_r * c, POD_Y + washer_r * s, washer_z),
+            POD_WASHER_LM,
+            RING_DOWNLIGHT_BEAM_DEG,
+            aim=(-POD_WASHER_OFFSET_M * c, -POD_WASHER_OFFSET_M * s, -drop),
+        )
     hall.box(  # the flight-information screen on the core's landside face
         f"island_{k}_pod_screen",
         (cx, POD_Y - POD_WALL_RADIUS_M - 0.05, 2.45),

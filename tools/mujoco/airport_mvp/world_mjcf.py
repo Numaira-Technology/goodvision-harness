@@ -210,14 +210,14 @@ def _lights(stage: Usd.Stage) -> list[str]:
                 f'intensity="{intensity:g}" {DARK_LIGHT}/>'
             )
         elif prim.IsA(UsdLux.SphereLight):
-            position = (
-                UsdGeom.Xformable(prim)
-                .ComputeLocalToWorldTransform(Usd.TimeCode.Default())
-                .ExtractTranslation()
+            matrix = UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(
+                Usd.TimeCode.Default()
             )
+            position = matrix.ExtractTranslation()
+            direction = matrix.TransformDir(Gf.Vec3d(0, 0, -1)).GetNormalized()
             cone = UsdLux.ShapingAPI(prim).GetShapingConeAngleAttr().Get()
             out.append(
-                f'<light type="spot" pos="{_fmt(position)}" dir="0 0 -1" '
+                f'<light type="spot" pos="{_fmt(position)}" dir="{_fmt(direction)}" '
                 f'cutoff="{cone:g}" exponent="1" intensity="{intensity:g}" '
                 f"{DARK_LIGHT}/>"
             )

@@ -65,7 +65,9 @@ PALETTES = [
 
 
 LAYOUT_SCHEMA = "goodvision.sim.layout"
-LAYOUT_VERSION = 4  # 2: every object has a semantic class; 3: lights; 4: screens
+DOWN = (0.0, 0.0, -1.0)  # a luminaire's aim unless the scene says otherwise
+LAYOUT_VERSION = 5  # 2: every object has a semantic class; 3: lights; 4: screens;
+# 5: luminaires aim
 SIDE = {-1: "w", 1: "e"}  # counter rows facing west and east, in object names
 # Semantic class of every object the generator makes, by name. Classes are
 # data in layout.json and the world recording, never inferred by readers.
@@ -155,10 +157,9 @@ class Hall:
     aisle_width: float = 8.5  # between the front stanchion rows of two islands
     objects: list[dict] = field(default_factory=list)
     # Luminaires a scene fits itself, besides the ceiling grid: (x, y, z) of
-    # the lamp, its flux in lumens and its beam's half angle in degrees.
-    fittings: list[tuple[tuple[float, float, float], float, float]] = field(
-        default_factory=list
-    )
+    # the lamp, its flux in lumens, its beam's half angle in degrees and the
+    # direction its beam's axis points.
+    fittings: list[tuple[tuple, float, float, tuple]] = field(default_factory=list)
 
     @property
     def island_pitch(self) -> float:
@@ -193,9 +194,12 @@ class Hall:
         if screen is not None:
             self.objects[-1]["screen"] = screen
 
-    def downlight(self, pos, flux_lm: float, beam_half_angle_deg: float) -> None:
-        """A luminaire the scene fits itself, shining straight down from pos."""
-        self.fittings.append((tuple(pos), flux_lm, beam_half_angle_deg))
+    def downlight(
+        self, pos, flux_lm: float, beam_half_angle_deg: float, aim=DOWN
+    ) -> None:
+        """A luminaire the scene fits itself at pos, its beam's axis along aim
+        (straight down unless given: a wall-washer leans toward its wall)."""
+        self.fittings.append((tuple(pos), flux_lm, beam_half_angle_deg, _unit(aim)))
 
     def cylinder(
         self,
@@ -702,6 +706,13 @@ def beam_half_angle_deg(mount_z: float) -> float:
     return round(max(LUMINAIRE_BEAM_HALF_ANGLE_DEG, reach), 2)
 
 
+def _unit(v) -> tuple[float, float, float]:
+    length = math.sqrt(sum(c * c for c in v))
+    if length == 0:
+        raise ValueError("a luminaire's aim needs a direction, not (0, 0, 0)")
+    return tuple(c / length for c in v)
+
+
 def spot_candela(flux_lm: float, beam_half_angle_deg: float) -> float:
     """Intensity of a luminaire spreading its flux evenly over its beam cone."""
     solid_angle = 2 * math.pi * (1 - math.cos(math.radians(beam_half_angle_deg)))
@@ -714,11 +725,12 @@ def floor_illuminance(lights: dict, x: float, y: float) -> float:
     for lum in lights["luminaires"]:
         dx, dy, dz = x - lum["pos"][0], y - lum["pos"][1], -lum["pos"][2]
         distance = math.sqrt(dx * dx + dy * dy + dz * dz)
-        cos_angle = -dz / distance  # from the luminaire's axis, straight down
-        if cos_angle < math.cos(math.radians(lum["beam_half_angle_deg"])):
+        ax, ay, az = lum["aim"]
+        off_axis = (dx * ax + dy * ay + dz * az) / distance
+        if off_axis < math.cos(math.radians(lum["beam_half_angle_deg"])):
             continue
         intensity = spot_candela(lum["flux_lm"], lum["beam_half_angle_deg"])
-        total += intensity * cos_angle / distance**2  # cosine law on the floor
+        total += intensity * (-dz / distance) / distance**2  # cosine law, floor
     return total
 
 
@@ -743,17 +755,19 @@ def light_hall(hall: Hall, rng: random.Random, scene: Scene) -> dict:
             "pos": [round(x, 3), round(y, 3), round(z - LUMINAIRE_DROP_M, 3)],
             "flux_lm": flux,
             "beam_half_angle_deg": beam_half_angle_deg(z - LUMINAIRE_DROP_M),
+            "aim": list(DOWN),
             "cct_k": cct,
         }
         for n, (x, y, z) in enumerate(m for m in mounts if m[2] is not None)
     ]
-    for (x, y, z), lumens, beam in hall.fittings:
+    for (x, y, z), lumens, beam, aim in hall.fittings:
         luminaires.append(
             {
                 "name": f"downlight_{len(luminaires)}",
                 "pos": [round(x, 3), round(y, 3), round(z, 3)],
                 "flux_lm": round(lumens),
                 "beam_half_angle_deg": beam,
+                "aim": [round(a, 4) for a in aim],
                 "cct_k": cct,
             }
         )

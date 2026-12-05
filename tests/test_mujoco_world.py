@@ -176,3 +176,32 @@ def test_a_recording_without_labels_is_refused(tmp_path: Path) -> None:
     writer.camera(90.0, 16 / 9, 0.05, 100.0, record_world.CAMERA_AXES)
     problems = world.validate(writer.stage)
     assert any("/World/Layout/floor" in p for p in problems), problems
+
+
+def test_an_aimed_luminaire_keeps_its_aim_in_mujoco(tmp_path: Path) -> None:
+    """A wall-washer leans toward its wall; MuJoCo's spot must lean too."""
+    writer = world.WorldWriter(
+        tmp_path / "w.usdc", 1.0, {"goodvision:seed": 0, "goodvision:gitCommit": "x"}
+    )
+    aim = (0.6, 0.0, -1.2)
+    writer.light(
+        "spot",
+        "washer",
+        1000.0,
+        "candela",
+        position=(1, 2, 3),
+        cone_deg=30.0,
+        direction=aim,
+    )
+    writer.light("spot", "down", 1000.0, "candela", position=(4, 5, 6), cone_deg=30.0)
+    lights = {
+        line.split('pos="')[1].split('"')[0]: line.split('dir="')[1].split('"')[0]
+        for line in world_mjcf._lights(writer.stage)
+    }
+    norm = math.hypot(*aim)
+    washer = [float(v) for v in lights[world_mjcf._fmt((1, 2, 3))].split()]
+    assert washer == pytest.approx([a / norm for a in aim], abs=1e-3), (
+        "the spot lost its aim: world_mjcf must take dir from the light's orientation"
+    )
+    down = [float(v) for v in lights[world_mjcf._fmt((4, 5, 6))].split()]
+    assert down == pytest.approx([0, 0, -1], abs=1e-6)

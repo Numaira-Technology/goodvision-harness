@@ -355,7 +355,8 @@ class WorldWriter:
     def light(
         self, kind: str, name: str, intensity: float, unit: str, **pose
     ) -> Usd.Prim:
-        """kind: distant (pose: direction), dome, spot (pose: position, cone_deg).
+        """kind: distant (pose: direction), dome, spot (pose: position, cone_deg,
+        direction: optional, straight down unless given).
 
         cone_deg is the beam's half angle; colour_temperature_k, optional,
         sets UsdLux's colour temperature.
@@ -370,6 +371,8 @@ class WorldWriter:
             light = UsdLux.SphereLight.Define(self.stage, path)
             light.CreateRadiusAttr(0.1)
             light.AddTranslateOp().Set(Gf.Vec3d(*pose["position"]))
+            if pose.get("direction") is not None:
+                light.AddOrientOp().Set(_look_along(pose["direction"]))
             shaping = UsdLux.ShapingAPI.Apply(light.GetPrim())
             shaping.CreateShapingConeAngleAttr(float(pose["cone_deg"]))
         else:
