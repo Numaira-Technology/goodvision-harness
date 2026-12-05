@@ -52,6 +52,11 @@ OAR_PITCH_M = 18.0  # measured: 13 strip skylights a side, x -108 to +108
 OAR_BLADE_Y = (BOAT_AXIS_Y - 80.0, BOAT_AXIS_Y - 40.0)  # measured: the wide part
 OAR_BLADE_WIDTH_M = 3.0  # measured, roughly
 OAR_SHAFT_WIDTH_M = 1.0  # the narrow part on to the boat; assumed
+# The openings' white grilles (photo 51): slats along each oar and cross
+# members; spacing and depth assumed from the photo's proportions.
+GRILLE_PITCH_M = 0.25
+GRILLE_CROSS_PITCH_M = 1.2
+GRILLE_DEPTH_M = 0.4
 # Islands every other oar, the oars between over the aisles: 6 islands and
 # 7 aisles make the 13 oars (inferred; photos 42, 51 and 284 show islands
 # running in from the facade under the strips).
@@ -199,29 +204,34 @@ def shell(hall: Hall) -> None:
 
 
 def ceiling(hall: Hall) -> None:
-    """The roof, open over the boat: sun and sky come in through the louvres.
+    """The roof, open over the boat and the oars: daylight comes in there.
 
-    Bands along the hall, each open as wide as the boat is there, so no sky
-    shows beside its narrowing ends; next to the opening each band slopes
-    down into a cove.
+    Strips along the hall, each open as wide as the boat is there and cut
+    round the oars' openings; next to the boat each strip slopes down into
+    a cove.
     """
     L, D, H = hall.length, hall.depth, hall.height
     A, W = BOAT_AXIS_Y, COVE_WIDTH_M
     slope = math.hypot(W, COVE_DROP_M) / 2
+    openings = _oar_openings(hall)
+    edges = {-L / 2 + L * k / CEILING_BANDS for k in range(CEILING_BANDS + 1)}
+    for x0, x1, _, _ in openings:
+        edges |= {x0, x1}
+    edges = sorted(e for e in edges if -L / 2 <= e <= L / 2)
     n = 0
-    for k in range(CEILING_BANDS):
-        xa = -L / 2 + L * k / CEILING_BANDS
-        xb = -L / 2 + L * (k + 1) / CEILING_BANDS
+    for xa, xb in itertools.pairwise(edges):
         cx, hx = (xa + xb) / 2, (xb - xa) / 2
         half = max(_boat_half(xa), _boat_half(xb))
+        holes = sorted((y0, y1) for x0, x1, y0, y1 in openings if x0 < cx < x1)
         for y0, y1 in ((0.0, A - half - W), (A + half + W, D)):
-            hall.box(
-                f"ceiling_{n}",
-                (cx, (y0 + y1) / 2, H + 0.1),
-                (hx, (y1 - y0) / 2, 0.1),
-                "ceiling",
-            )
-            n += 1
+            for ya, yb in _subtract(y0, y1, holes):
+                hall.box(
+                    f"ceiling_{n}",
+                    (cx, (ya + yb) / 2, H + 0.1),
+                    (hx, (yb - ya) / 2, 0.1),
+                    "ceiling",
+                )
+                n += 1
         for side in (-1, 1):
             # from the flat ceiling at half + W down to the opening's edge
             tilt = math.degrees(math.atan2(side * COVE_DROP_M, W))
@@ -233,6 +243,20 @@ def ceiling(hall: Hall) -> None:
                 euler_deg=(round(tilt, 3), 0.0, 0.0),
             )
             n += 1
+
+
+def _subtract(y0: float, y1: float, holes: list[tuple[float, float]]):
+    """[y0, y1] less the sorted holes, as a list of intervals."""
+    parts, start = [], y0
+    for h0, h1 in holes:
+        if h1 <= start or h0 >= y1:
+            continue
+        if h0 > start:
+            parts.append((start, h0))
+        start = max(start, h1)
+    if start < y1:
+        parts.append((start, y1))
+    return parts
 
 
 def _lens(x: float) -> float:
@@ -333,28 +357,49 @@ def _oar_xs(hall: Hall) -> list[float]:
     return [x for x in xs if abs(x) < hall.length / 2 - 2]
 
 
-def oars(hall: Hall) -> None:
-    """The 13 strip skylights a side, the boat's oars (photos 36, 51, 285).
-
-    Landside each is a wide louvred blade over the islands' zone and a
-    narrow shaft on to the gunwale; airside only the shaft reaches security.
-    """
-    H, A = hall.height, BOAT_AXIS_Y
-    n = 0
+def _oar_openings(hall: Hall) -> list[tuple[float, float, float, float]]:
+    """(x0, x1, y0, y1) of each oar's opening in the roof: landside a wide
+    blade over the islands' zone and a narrow shaft on to the boat's cove;
+    airside only the shaft, on to security."""
+    A, W = BOAT_AXIS_Y, COVE_WIDTH_M
+    out = []
     for x in _oar_xs(hall):
         edge = _boat_half(x)
         blade_y0, blade_y1 = OAR_BLADE_Y
-        parts = (
+        for y0, y1, width in (
             (blade_y0, blade_y1, OAR_BLADE_WIDTH_M),
-            (blade_y1, A - edge, OAR_SHAFT_WIDTH_M),
-            (A + edge, SECURITY_Y - 2, OAR_SHAFT_WIDTH_M),
-        )
-        for y0, y1, width in parts:
+            (blade_y1, A - edge - W, OAR_SHAFT_WIDTH_M),
+            (A + edge + W, SECURITY_Y - 2, OAR_SHAFT_WIDTH_M),
+        ):
+            out.append((x - width / 2, x + width / 2, y0, y1))
+    return out
+
+
+def oars(hall: Hall) -> None:
+    """The 13 strip skylights a side, the boat's oars (photos 36, 51, 285):
+    openings in the roof, each filled with a white grille of slats along it
+    and cross members, through which the daylight comes (photo 51)."""
+    H = hall.height
+    n = 0
+    for x0, x1, y0, y1 in _oar_openings(hall):
+        width = x1 - x0
+        count = max(2, round(width / GRILLE_PITCH_M))
+        for i in range(count + 1):
             hall.box(
-                f"skylight_{n}",
-                (x, (y0 + y1) / 2, H - 0.05),
-                (width / 2, (y1 - y0) / 2, 0.02),
-                "skylight",
+                f"ceiling_slat_{n}",
+                (x0 + width * i / count, (y0 + y1) / 2, H + 0.1),
+                (0.02, (y1 - y0) / 2, GRILLE_DEPTH_M / 2),
+                "plaster",
+                WHITE,
+            )
+            n += 1
+        for y in terminal._frange(y0, y1 + 1e-6, GRILLE_CROSS_PITCH_M):
+            hall.box(
+                f"ceiling_slat_{n}",
+                ((x0 + x1) / 2, y, H + 0.1),
+                (width / 2, 0.03, GRILLE_DEPTH_M / 2),
+                "plaster",
+                WHITE,
             )
             n += 1
 

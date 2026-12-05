@@ -38,10 +38,14 @@ FLOOR = "floor-granite002a"
 TILE_PX = 512
 GRAIN_REPEAT = 3  # source repeats per tile: grains of a few millimetres
 JOINT_PX = 3  # about 7 mm on a 1.2 m tile
-# Polished to a mirror, as Xiang'an's floor reflects the LED rings sharply
-# (xiangan-t1-survey-20261205.md): source roughness ~0.3 becomes ~0.045.
-ROUGHNESS_SCALE = 0.15
-CONTRAST = 0.45
+# Polished: the stone's roughness is scaled to average 0.08, so reflections
+# stay sharp near and soften with distance, as in Xiang'an's photos 172 and
+# 284 (xiangan-t1-survey-20261205.md). Granite002A's own averages 0.023,
+# which renders a perfect mirror.
+ROUGHNESS_MEAN = 0.08
+# Grain contrast: photo 172's floor varies about +-25% around its local
+# mean, twice what 0.45 gave (+-11%).
+CONTRAST = 0.9
 LIGHTEN = 18
 # Everything the atlas depends on besides the archive: an atlas built with
 # other values is rebuilt.
@@ -50,7 +54,7 @@ BUILD = {
     "tile_px": TILE_PX,
     "grain_repeat": GRAIN_REPEAT,
     "joint_px": JOINT_PX,
-    "roughness_scale": ROUGHNESS_SCALE,
+    "roughness_mean": ROUGHNESS_MEAN,
     "contrast": CONTRAST,
     "lighten": LIGHTEN,
 }
@@ -98,9 +102,10 @@ def build_atlas(maps: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     """4 x 4 tiles with joints; returns uint8 rgb, roughness and normal maps."""
     colour = maps["rgb"]
     mean = colour.reshape(-1, 3).mean(0)
+    roughness = maps["roughness"].astype(np.float32)
     sources = {
         "rgb": mean + (colour - mean) * CONTRAST + LIGHTEN,
-        "roughness": maps["roughness"],
+        "roughness": roughness * (ROUGHNESS_MEAN * 255 / max(roughness.mean(), 1.0)),
         "normal": maps["normal"],
     }
     grain = TILE_PX // GRAIN_REPEAT + 1
@@ -126,8 +131,6 @@ def build_atlas(maps: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
                 tile = np.rot90(image[y : y + t, x : x + t], k)
                 if role == "rgb":
                     tile = tile * shade
-                elif role == "roughness":
-                    tile = tile * ROUGHNESS_SCALE
                 atlas[role][i * t : (i + 1) * t, j * t : (j + 1) * t] = tile
     joint = np.zeros((n * t, n * t), bool)
     half = JOINT_PX // 2 + 1
