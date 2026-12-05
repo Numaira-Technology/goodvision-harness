@@ -2,7 +2,7 @@
 
 A person is a free-floating MuJoCo body built from capsules with hinge joints
 at the hips, knees, shoulders and elbows. Each frame, `actor_state` computes
-where the person is and how every joint is bent; `apply` writes that into
+where the person is and how every joint is bent; `Crowd.pose` writes that into
 `MjData.qpos`, and `mj_forward` places the limbs. Nothing collides.
 
 Scripts are plain dicts so the generator can write them to people.json:
@@ -253,46 +253,49 @@ def _quat(yaw_deg: float, pitch_deg: float) -> tuple[float, float, float, float]
     return (cy * cp, -sy * sp, cy * sp, sy * cp)
 
 
-_ADDRESSES: dict[tuple[int, str], dict[str, int]] = {}
+class Crowd:
+    """The actors of one compiled model, posed into its data frame by frame.
 
+    Each joint's qpos index is looked up once, here, and belongs to this
+    model: a cache keyed by id(model) handed a new model the indices of a
+    freed one at the same address, posing people with the wrong joints.
+    """
 
-def _qpos_addresses(model, name: str) -> dict[str, int]:
-    """qpos index of each joint of one person, looked up once per model."""
-    import mujoco
+    def __init__(self, model, actors: list[dict]) -> None:
+        import mujoco
 
-    key = (id(model), name)
-    if key not in _ADDRESSES:
-        _ADDRESSES[key] = {
-            joint: int(
-                model.jnt_qposadr[
-                    mujoco.mj_name2id(
-                        model, mujoco.mjtObj.mjOBJ_JOINT, f"{name}_{joint}"
-                    )
-                ]
-            )
-            for joint in ("root", *JOINTS)
+        self.actors = actors
+        self.addresses = {
+            actor["name"]: {
+                joint: int(
+                    model.jnt_qposadr[
+                        mujoco.mj_name2id(
+                            model, mujoco.mjtObj.mjOBJ_JOINT, f"{actor['name']}_{joint}"
+                        )
+                    ]
+                )
+                for joint in ("root", *JOINTS)
+            }
+            for actor in actors
         }
-    return _ADDRESSES[key]
 
-
-def apply(model, data, actors: list[dict], t: float) -> None:
-    """Write every actor's pose at time t into data.qpos."""
-    for actor in actors:
-        state = actor_state(actor, t)
-        name = actor["name"]
-        scale = actor.get("scale", 1.0)
-        addresses = _qpos_addresses(model, name)
-        root = addresses["root"]
-        pitch = math.radians(state["pitch_deg"])
-        pelvis = 0.92 * scale
-        # Pitch pivots about the feet, so a tipped body keeps its feet planted.
-        forward = pelvis * math.sin(pitch)
-        yaw = math.radians(state["yaw_deg"])
-        data.qpos[root : root + 3] = (
-            state["x"] + forward * math.cos(yaw),
-            state["y"] + forward * math.sin(yaw),
-            pelvis * math.cos(pitch) + state["z"],
-        )
-        data.qpos[root + 3 : root + 7] = _quat(state["yaw_deg"], state["pitch_deg"])
-        for joint, angle in state["joints"].items():
-            data.qpos[addresses[joint]] = angle
+    def pose(self, data, t: float) -> None:
+        """Write every actor's pose at time t into data.qpos."""
+        for actor in self.actors:
+            state = actor_state(actor, t)
+            scale = actor.get("scale", 1.0)
+            addresses = self.addresses[actor["name"]]
+            root = addresses["root"]
+            pitch = math.radians(state["pitch_deg"])
+            pelvis = 0.92 * scale
+            # Pitch pivots about the feet, so a tipped body keeps its feet planted.
+            forward = pelvis * math.sin(pitch)
+            yaw = math.radians(state["yaw_deg"])
+            data.qpos[root : root + 3] = (
+                state["x"] + forward * math.cos(yaw),
+                state["y"] + forward * math.sin(yaw),
+                pelvis * math.cos(pitch) + state["z"],
+            )
+            data.qpos[root + 3 : root + 7] = _quat(state["yaw_deg"], state["pitch_deg"])
+            for joint, angle in state["joints"].items():
+                data.qpos[addresses[joint]] = angle

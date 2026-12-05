@@ -192,7 +192,7 @@ def render_plan(
     model.vis.global_.fovy = fovy_deg
     model.vis.map.zfar = (distance + float(upper[2] - lower[2])) / model.stat.extent * 2
     data = mujoco.MjData(model)
-    people.apply(model, data, actors, 0.0)
+    people.Crowd(model, actors).pose(data, 0.0)
     mujoco.mj_forward(model, data)
     renderer = mujoco.Renderer(model, size, size)
     camera = mujoco.MjvCamera()
@@ -257,6 +257,7 @@ def render_route(
     data = mujoco.MjData(model)
     renderer = RENDERERS[renderer_name](model, width, height) if video else None
     labeler = labels.EventLabeler(model, events, width, height)
+    crowd = people.Crowd(model, actors)
     count = len(poses)
     start, end = poses[0][0], poses[-1][0]
     out.mkdir(parents=True, exist_ok=True)
@@ -273,7 +274,7 @@ def render_route(
         frame_began = time.perf_counter()
         data.mocap_pos[0] = position
         data.mocap_quat[0] = quat
-        people.apply(model, data, actors, t)
+        crowd.pose(data, t)
         mujoco.mj_forward(model, data)
         labeler.frame(data, t)
         if container is not None:

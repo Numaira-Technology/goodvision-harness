@@ -64,7 +64,7 @@ def scene(actor: dict, wall_x: float | None = None) -> tuple:
 
 def label_once(actor: dict, event_type: str, t: float = 5.0, wall_x=None) -> dict:
     model, data = scene(actor, wall_x)
-    people.apply(model, data, [actor], t)
+    people.Crowd(model, [actor]).pose(data, t)
     mujoco.mj_forward(model, data)
     event = {"type": event_type, "actors": [actor["name"]], "start_s": 0.0}
     event["end_s"] = 10.0
@@ -166,3 +166,30 @@ def test_camera_draws_from_the_floor_at_its_feet_to_the_far_wall(
     assert far >= diagonal, (
         f"far plane {far:.0f} m is short of the hall {diagonal:.0f} m"
     )
+
+
+def test_crowd_poses_each_model_with_its_own_joints() -> None:
+    """Joint indices belong to one model; a second model must not reuse them."""
+    standers = [standing(3.0 + n, y=n) | {"name": f"p{n}"} for n in range(3)]
+    for actors in (standers, standers[2:]):
+        bodies = "".join(
+            people.humanoid_xml(
+                a["name"], 1.0, "0.5 0.5 0.5 1", "0.2 0.2 0.2 1", "0.8 0.7 0.6 1"
+            )
+            for a in actors
+        )
+        assets = materials.mjcf_assets(None)
+        xml = (
+            f"<mujoco><asset>{assets}</asset>"
+            f"<worldbody>{bodies}</worldbody></mujoco>"
+        )
+        model = mujoco.MjModel.from_xml_string(xml)
+        data = mujoco.MjData(model)
+        people.Crowd(model, actors).pose(data, 0.0)
+        mujoco.mj_forward(model, data)
+        for a in actors:
+            x, y, _ = data.xpos[model.body(a["name"]).id]
+            assert abs(x - a["x"]) < 0.05 and abs(y - a["y"]) < 0.05, (
+                f"{a['name']} stands at ({x:.2f}, {y:.2f}), not ({a['x']}, {a['y']}); "
+                "look joint indices up per model (people.Crowd)"
+            )

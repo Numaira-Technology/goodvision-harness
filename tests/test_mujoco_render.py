@@ -73,7 +73,7 @@ def test_renderer_draws_the_floor_in_front_of_the_robot(
     route = json.loads((out / "route.json").read_text())
     _, position, quat = render.route_poses(route, 5)[0]
     data.mocap_pos[0], data.mocap_quat[0] = position, quat
-    people.apply(model, data, [], 0.0)
+    people.Crowd(model, []).pose(data, 0.0)
     mujoco.mj_forward(model, data)
     renderer = make_renderer(name, model, 320, 180)
     frame = renderer.render(data)
