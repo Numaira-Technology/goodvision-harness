@@ -2,7 +2,8 @@ fastapi>=0.115,<1
 uvicorn[standard]>=0.30,<1
 numpy>=1.26,<3
 opencv-python-headless>=4.10,<5
-# Detector engines (GPU). ultralytics covers YOLOv8 + YOLO26; rfdetr covers RF-DETR.
-ultralytics>=8.3,<9
+# Detector engines (GPU). ultralytics covers YOLOv8 + YOLO26 + YOLOE-26
+# (YOLOE-26 needs 8.4+); rfdetr covers RF-DETR.
+ultralytics>=8.4,<9
 rfdetr>=1.0
 torch>=2.1

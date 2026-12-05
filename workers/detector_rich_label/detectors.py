@@ -8,12 +8,19 @@ DETECTOR_MODEL env var (surfaced in the harness console):
     yolov8-m  -> YOLOv8-M   (accuracy pick; ultralytics)
     yolo26-s  -> YOLO26-S   (speed pick;    ultralytics)
     rfdetr-l  -> RF-DETR-L  (DETR pick;     rfdetr package)
+    yoloe26-s -> YOLOE-26-S open vocabulary (ultralytics>=8.4; frozen text prompts)
     sam3-onnx -> SAM3 ONNX text segmentation (optional OSAM; local files only)
     dummy     -> fixed box  (tests / no model deps)
 
 Weights resolve from DETECTOR_WEIGHTS (explicit path) or a per-model default
 filename under DETECTOR_WEIGHTS_DIR (default /models). COCO "person" is class 0.
 SAM3 uses its own SAM3_ONNX_* configuration; see docs/guides/sam3-onnx.md.
+
+YOLOE-26 needs DETECTOR_PROMPTS: a prompt-embedding NPZ written offline by
+tools/yoloe_prompts.py, so the worker never loads the CLIP text encoder. Only
+labels listed in DETECTOR_LABELS (comma separated, default "person") are
+emitted, so the default worker contract stays person boxes. See
+docs/guides/yoloe-open-vocab.md.
 """
 
 from __future__ import annotations
@@ -33,6 +40,7 @@ MODEL_REGISTRY: dict[str, tuple[str, str]] = {
     "yolov8-m": ("yolo", "yolov8m.pt"),
     "yolo26-s": ("yolo", "yolo26s.pt"),
     "rfdetr-l": ("rfdetr", "rfdetr-l.pth"),
+    "yoloe26-s": ("yoloe", "yoloe-26s-seg.pt"),
     "sam3-onnx": ("sam3-onnx", ""),
     "dummy": ("dummy", ""),
 }
@@ -68,6 +76,20 @@ def _device() -> str:
     return os.environ.get("DETECTOR_DEVICE", "cuda").strip() or "cuda"
 
 
+def _prompts_path() -> str:
+    return os.environ.get("DETECTOR_PROMPTS", "").strip()
+
+
+def _prompts_sha256() -> str:
+    return os.environ.get("DETECTOR_PROMPTS_SHA256", "").strip().lower()
+
+
+def _emitted_labels() -> frozenset[str]:
+    raw = os.environ.get("DETECTOR_LABELS", _PERSON)
+    labels = frozenset(part.strip() for part in raw.split(",") if part.strip())
+    return labels or frozenset({_PERSON})
+
+
 def build_detector(model_key: str) -> Detector:
     """Construct the detector selected by DETECTOR_MODEL / model_key."""
     key = (model_key or "").strip().lower()
@@ -88,6 +110,10 @@ def build_detector(model_key: str) -> Detector:
     if engine == "yolo":
         return YoloDetector(key, _weights_path(key, default_file), _device(),
                             _conf_threshold())
+    if engine == "yoloe":
+        return YoloeDetector(key, _weights_path(key, default_file), _device(),
+                             _conf_threshold(), _prompts_path(),
+                             _prompts_sha256(), _emitted_labels())
     if engine == "rfdetr":
         return RFDetrDetector(key, _weights_path(key, default_file), _device(),
                              _conf_threshold())
@@ -187,6 +213,87 @@ class YoloDetector:
     @property
     def gpu_ready(self) -> bool:
         return self._gpu_ready
+
+
+class YoloeDetector(YoloDetector):
+    """Ultralytics YOLOE-26 with frozen text-prompt embeddings (boxes only).
+
+    The prompt NPZ is model-bound (ultralytics refuses one built for another
+    YOLOE architecture) and optionally pinned by DETECTOR_PROMPTS_SHA256.
+    Masks from the -seg head are ignored; this worker reports boxes.
+    """
+
+    def __init__(self, name: str, weights: str, device: str, conf: float,
+                 prompts: str, prompts_sha256: str = "",
+                 labels: frozenset[str] = frozenset({_PERSON})) -> None:
+        super().__init__(name, weights, device, conf)
+        if not prompts:
+            raise ValueError(f"{name} needs DETECTOR_PROMPTS (prompt NPZ path)")
+        self._prompts = prompts
+        self._prompts_sha256 = prompts_sha256
+        self._labels = frozenset(labels)
+        self.class_names: tuple[str, ...] = ()
+
+    def _ensure(self) -> None:
+        if self._model is not None:
+            return
+        if not os.path.isfile(self._prompts):
+            raise FileNotFoundError(f"prompt NPZ not found: {self._prompts}")
+        if self._prompts_sha256:
+            import hashlib
+
+            with open(self._prompts, "rb") as handle:
+                actual = hashlib.sha256(handle.read()).hexdigest()
+            if actual != self._prompts_sha256:
+                raise ValueError("DETECTOR_PROMPTS sha256 mismatch")
+        from ultralytics import YOLOE  # lazy: only inside the worker image
+
+        weights = self._weights
+        if not os.path.exists(weights):
+            from ultralytics.utils.downloads import attempt_download_asset
+
+            os.makedirs(os.path.dirname(os.path.abspath(weights)), exist_ok=True)
+            weights = attempt_download_asset(weights)
+        model = YOLOE(weights)
+        model.load_prompt_embeddings(self._prompts)
+        names = model.names
+        if isinstance(names, dict):
+            self.class_names = tuple(names[i] for i in sorted(names))
+        else:
+            self.class_names = tuple(names)
+        missing = self._labels - set(self.class_names)
+        if missing:
+            raise ValueError(
+                f"DETECTOR_LABELS not in prompt classes: {sorted(missing)}")
+        self._model = model
+
+    def detect(self, image_bgr: np.ndarray) -> tuple[Detection, ...]:
+        self._ensure()
+        results = self._model.predict(
+            image_bgr, imgsz=self._infer_size(), conf=self._conf,
+            device=self._device, verbose=False,
+        )
+        h, w = image_bgr.shape[:2]
+        first = next(iter(results), None)
+        if first is None or first.boxes is None:
+            return ()
+        out: list[Detection] = []
+        for box in first.boxes:
+            index = int(box.cls[0])
+            in_range = 0 <= index < len(self.class_names)
+            label = self.class_names[index] if in_range else ""
+            if label not in self._labels:
+                continue
+            xyxy = [float(v) for v in box.xyxy[0].tolist()]
+            conf = float(box.conf[0])
+            if conf < self._conf or not valid_pixel_bbox(xyxy, w, h):
+                continue
+            out.append(Detection(label, conf, tuple(xyxy)))
+        return tuple(out)
+
+    def health(self) -> dict:
+        return {**super().health(), "runtime": "ultralytics-yoloe",
+                "labels": sorted(self._labels)}
 
 
 class RFDetrDetector:
