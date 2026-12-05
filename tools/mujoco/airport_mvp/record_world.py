@@ -105,6 +105,7 @@ class Looks:
             spec.reflectance,
             textures,
             metres,
+            spec.relief_m,
         )
 
 
@@ -137,9 +138,14 @@ def _layout(writer: world.WorldWriter, layout: dict, looks: Looks) -> None:
             gprim = writer.cylinder(
                 "/World/Layout", name, centre, radius, half, rotation
             )
+        elif obj["shape"] == "ellipsoid":
+            gprim = writer.ellipsoid(
+                "/World/Layout", name, centre, obj["size"], rotation
+            )
         else:
             raise ValueError(
-                f"{name}: unknown shape {obj['shape']!r}; use box or cylinder"
+                f"{name}: unknown shape {obj['shape']!r}; "
+                "use box, cylinder or ellipsoid"
             )
         look = looks(
             obj["material"], obj.get("rgba"), screen if looks.shows(obj) else None

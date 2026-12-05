@@ -114,6 +114,7 @@ class WorldWriter:
         reflectance: float = 0.0,
         textures: dict[str, Path] | None = None,
         texture_metres: float | None = None,
+        relief_m: float = 0.0,
     ) -> UsdShade.Material:
         """A UsdPreviewSurface material, shared by every prim with these values.
 
@@ -139,6 +140,8 @@ class WorldWriter:
         path = f"/World/Looks/{name}{suffix}"
         mat = UsdShade.Material.Define(self.stage, path)
         mat.GetPrim().SetCustomDataByKey("goodvision:material", name)
+        if relief_m:  # a renderer's bump; not in UsdPreviewSurface
+            mat.GetPrim().SetCustomDataByKey("goodvision:relief_m", float(relief_m))
         shader = UsdShade.Shader.Define(self.stage, f"{path}/Surface")
         shader.CreateIdAttr("UsdPreviewSurface")
         colour = Gf.Vec3f(*(float(v) for v in rgb))
@@ -340,6 +343,16 @@ class WorldWriter:
         cap.CreateHeightAttr(float(2 * half_length))
         cap.AddTranslateOp().Set(Gf.Vec3d(*(float(v) for v in centre)))
         return cap
+
+    def ellipsoid(
+        self, parent: str, name: str, centre, radii, euler_deg=(0.0, 0.0, 0.0)
+    ):
+        """A unit sphere scaled to radii, the semi-axes along its own x, y, z."""
+        sph = UsdGeom.Sphere.Define(self.stage, f"{parent}/{name}")
+        sph.CreateRadiusAttr(1.0)
+        _place(sph, centre, euler_deg)
+        sph.AddScaleOp().Set(Gf.Vec3f(*(float(v) for v in radii)))
+        return sph
 
     def sphere(self, parent: str, name: str, centre, radius: float):
         sph = UsdGeom.Sphere.Define(self.stage, f"{parent}/{name}")

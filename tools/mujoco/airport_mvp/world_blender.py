@@ -115,6 +115,36 @@ def _apply_opacity(stage: Usd.Stage) -> dict[str, float]:
     return applied
 
 
+RELIEF_FEATURE_M = 0.25  # the noise's feature size for goodvision:relief_m
+
+
+def _relief(stage: Usd.Stage) -> int:
+    """Bump each material that records goodvision:relief_m with fractal
+    noise of that height, in object space; return how many."""
+    count = 0
+    for look in stage.GetPrimAtPath("/World/Looks").GetChildren():
+        relief = look.GetCustomDataByKey("goodvision:relief_m")
+        if not relief:
+            continue
+        material = bpy.data.materials.get(look.GetName())
+        if material is None:
+            raise ValueError(f"{look.GetPath()} was not imported")
+        tree = material.node_tree
+        principled = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+        coords = tree.nodes.new("ShaderNodeTexCoord")
+        noise = tree.nodes.new("ShaderNodeTexNoise")
+        noise.inputs["Scale"].default_value = 1.0 / RELIEF_FEATURE_M
+        noise.inputs["Detail"].default_value = 6.0
+        noise.inputs["Roughness"].default_value = 0.6
+        bump = tree.nodes.new("ShaderNodeBump")
+        bump.inputs["Distance"].default_value = float(relief)
+        tree.links.new(coords.outputs["Object"], noise.inputs["Vector"])
+        tree.links.new(noise.outputs["Fac"], bump.inputs["Height"])
+        tree.links.new(bump.outputs["Normal"], principled.inputs["Normal"])
+        count += 1
+    return count
+
+
 def _bevel_edges() -> int:
     """Round every material's edges in shading; returns how many."""
     rounded = 0
@@ -394,6 +424,7 @@ def render(
     report = {
         "materials_bound": _bind_materials(stage, objects),
         "proxies_parented": _parent_proxies(stage, objects),
+        "materials_relief": _relief(stage),
         "materials_bevelled": _bevel_edges(),
         "translucent": _apply_opacity(stage),
     }

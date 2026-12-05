@@ -120,6 +120,8 @@ OBJECT_CLASSES = (
     (r"bin_\d+", "bin"),
     (r"planter_\d+", "planter"),
     (r"plant_\d+", "plant"),
+    (r"dock_boulder_\d+", "rock"),
+    (r"dock_shrub_\d+", "plant"),
 )
 
 
@@ -214,6 +216,18 @@ class Hall:
     ) -> None:
         centre = (x, y, z0 + height / 2)
         self._add(name, "cylinder", centre, (radius, height / 2), material, color, 0.0)
+
+    def ellipsoid(
+        self,
+        name: str,
+        centre,
+        radii,
+        material: str,
+        color: str | None = None,
+        yaw_deg: float = 0.0,
+    ) -> None:
+        """An ellipsoid with semi-axes radii along x, y and z, turned yaw_deg."""
+        self._add(name, "ellipsoid", centre, radii, material, color, yaw_deg)
 
     def strut(
         self,

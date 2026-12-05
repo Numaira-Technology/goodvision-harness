@@ -77,6 +77,13 @@ def obstacle_distance(obj: dict, x: float, y: float) -> float | None:
             return None
         dx, dy = max(abs(x - px) - hx, 0.0), max(abs(y - py) - hy, 0.0)
         return math.hypot(dx, dy)
+    if obj["shape"] == "ellipsoid":  # within its widest circle, whatever its yaw
+        rx, ry, rz = size
+        if pz - rz > ROBOT_HEIGHT_M:
+            return None
+        return max(math.hypot(x - px, y - py) - max(rx, ry), 0.0)
+    if obj["shape"] != "cylinder":
+        raise ValueError(f"{obj['name']}: add {obj['shape']!r} to obstacle_distance")
     radius, half_height = size
     if pz - half_height > ROBOT_HEIGHT_M:
         return None

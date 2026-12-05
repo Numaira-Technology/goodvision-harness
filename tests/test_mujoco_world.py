@@ -29,6 +29,8 @@ generator = importlib.import_module("generate_terminal")
 people = importlib.import_module("people")
 camera_track = importlib.import_module("camera_track")
 
+from pxr import Usd  # noqa: E402
+
 POSITION_TOLERANCE_M = 0.005
 # Walk and stand clips are sampled at the time code rate and interpolated.
 JOINT_TOLERANCE_DEG = 1.5
@@ -205,3 +207,19 @@ def test_an_aimed_luminaire_keeps_its_aim_in_mujoco(tmp_path: Path) -> None:
     )
     down = [float(v) for v in lights[world_mjcf._fmt((4, 5, 6))].split()]
     assert down == pytest.approx([0, 0, -1], abs=1e-6)
+
+
+def test_an_ellipsoid_keeps_its_semi_axes_in_mujoco(tmp_path: Path) -> None:
+    writer = world.WorldWriter(
+        tmp_path / "w.usdc", 1.0, {"goodvision:seed": 0, "goodvision:gitCommit": "x"}
+    )
+    prim = writer.ellipsoid(
+        "/World/Layout", "rock", (1, 2, 0.5), (1.5, 0.8, 0.6), (0, 0, 30)
+    )
+    matrix = prim.ComputeLocalToWorldTransform(Usd.TimeCode.Default())
+    geom = world_mjcf._geom(prim.GetPrim(), "rock", matrix, "stone")
+    assert 'type="ellipsoid"' in geom, geom
+    size = [float(v) for v in geom.split('size="')[1].split('"')[0].split()]
+    assert size == pytest.approx([1.5, 0.8, 0.6], abs=1e-5), (
+        "world_mjcf._geom must read an unevenly scaled sphere as an ellipsoid"
+    )

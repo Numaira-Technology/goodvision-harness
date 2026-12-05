@@ -169,10 +169,11 @@ def _geom(
             cap.GetHeightAttr().Get() / 2 * scales[2] * scale,
         ]
     elif prim.IsA(UsdGeom.Sphere):
-        kind, size = (
-            "sphere",
-            [UsdGeom.Sphere(prim).GetRadiusAttr().Get() * scales[0] * scale],
-        )
+        radius = UsdGeom.Sphere(prim).GetRadiusAttr().Get() * scale
+        if max(scales) - min(scales) < 1e-6 * max(scales):
+            kind, size = "sphere", [radius * scales[0]]
+        else:  # scaled unevenly: an ellipsoid (WorldWriter.ellipsoid)
+            kind, size = "ellipsoid", [radius * s for s in scales]
     else:
         raise ValueError(
             f"{prim.GetPath()}: MuJoCo adapter has no geom for {prim.GetTypeName()}"

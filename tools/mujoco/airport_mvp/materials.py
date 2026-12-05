@@ -24,6 +24,10 @@ class Material:
     # Self-luminous surfaces: emissiveColor = colour x emission, which Cycles
     # reads as radiance at 683 lm/W, so a white emission of 1 is 683 cd/m2.
     emission: float = 0.0
+    # Surface relief, metres: rough natural surfaces (boulders) are not
+    # smooth ovals. Kept as goodvision:relief_m on the material; Cycles
+    # bumps it with fractal noise, MuJoCo ignores it.
+    relief_m: float = 0.0
 
 
 # Colours are linear RGB, as UsdPreviewSurface's diffuseColor is.
@@ -71,6 +75,10 @@ MATERIALS: dict[str, Material] = {
     "wood_slat": Material("0.70 0.58 0.44 1", 0.45),
     "oak": Material("0.62 0.47 0.32 1", 0.5),  # counter posts, light oak
     "granite_wall": Material("0.62 0.60 0.56 1", 0.85),  # carved dock wall
+    # Weathered granite boulders (photo 31): rough, a darker grey-beige.
+    "boulder": Material("0.36 0.33 0.28 1", 0.9, relief_m=0.04),
+    # Clipped shrubs: dense leaves, bumpy.
+    "shrub": Material("0.05 0.14 0.05 1", 0.8, relief_m=0.08),
     # Minnan roof tiles, dark grey-brown (photo 31); albedo assumed.
     "roof_tile": Material("0.10 0.085 0.08 1", 0.7),
     # A lit LED screen, its colour the picture's average; white at about

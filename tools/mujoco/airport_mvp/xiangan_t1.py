@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import generate_terminal as terminal
+import materials
 from generate_terminal import COUNTER_FACE_M, SIDE, Hall
 
 # Plan, measured on satellite imagery (survey, "Site plan"). The landside
@@ -210,6 +211,11 @@ PAVILION_PITCH_DEG = 27.0
 PAVILION_TIMBER_RGB = "0.42 0.28 0.17 1"  # posts, beams, rafters (photo 31)
 PAVILION_BOARD_RGB = "0.55 0.40 0.26 1"  # the boards between, paler
 RAFTER_PITCH_M = 0.6  # assumed
+# Boulders at the wall's foot (photo 31): 2-4 m long, up to about 1.5 m
+# out of the floor; a weathered granite a little warmer than the wall.
+BOULDER_HALF_LENGTH_M = (1.0, 2.0)
+BOULDER_HEIGHT_M = (0.6, 1.0)  # semi-axis
+BOULDER_SINK = 0.4  # the centre's height, in semi-axes: mostly buried
 GLASS_LIFTS_X = (-22.0, 22.0)
 
 # Landside, outside the facade: the roof runs on 22 m as a canopy over the
@@ -1117,6 +1123,69 @@ def dock_wall(hall: Hall) -> None:
         _pavilion(hall, k, x, DOCK_Y + 1.5 + PAVILION_SIZE_M[1] / 2)
     for k, x in enumerate(GLASS_LIFTS_X):
         _glass_lift(hall, k, x, DOCK_Y - 1.6)
+    _boulders(hall)
+
+
+def _boulders(hall: Hall) -> None:
+    """Weathered granite boulders along the wall's foot, half sunk, with
+    clipped shrubs between them (photo 31). Each is three or four
+    overlapping ellipsoids, so its outline is lumpy, not an oval."""
+    rng = random.Random(37)  # the same every seed, as the wall
+    base = [float(v) for v in materials.MATERIALS["boulder"].rgba.split()[:3]]
+    n = s = 0
+    for side in (-1, 1):
+        x = side * (SECURITY_HALF_WIDTH_M + 1.5)
+        end = side * (hall.length / 2 - 2.0)
+        while side * (end - x) > 0:
+            a = rng.uniform(*BOULDER_HALF_LENGTH_M)
+            cx = x + side * a
+            if any(abs(cx - lx) < a + 2.0 for lx in GLASS_LIFTS_X):
+                x += side * (2 * a + 1.0)
+                continue
+            b = rng.uniform(0.5, 0.75) * a
+            c = rng.uniform(*BOULDER_HEIGHT_M)
+            shade = rng.uniform(0.8, 1.15)
+            rgb = " ".join(f"{v * shade:.3f}" for v in base) + " 1"
+            yaw = rng.uniform(-20, 20)
+            y = DOCK_Y - b * 0.8
+            lobes = [((0.0, 0.0, 0.0), (a, b, c))] + [
+                (
+                    (rng.uniform(-0.7, 0.7) * a, rng.uniform(-0.4, 0.4) * b, 0.0),
+                    (
+                        a * rng.uniform(0.35, 0.65),
+                        b * rng.uniform(0.5, 0.9),
+                        c * rng.uniform(0.6, 1.05),
+                    ),
+                )
+                for _ in range(rng.randint(2, 3))
+            ]
+            for (ox, oy, _), radii in lobes:
+                hall.ellipsoid(
+                    f"dock_boulder_{n}",
+                    (cx + ox, y + oy, radii[2] * BOULDER_SINK),
+                    radii,
+                    "boulder",
+                    rgb,
+                    yaw + rng.uniform(-25, 25),
+                )
+                n += 1
+            x += side * (2 * a * rng.uniform(0.7, 0.95))
+            if rng.random() < 0.7:  # a shrub in the gap, a clump of six
+                r = rng.uniform(0.3, 0.5)
+                for _ in range(6):
+                    q = r * rng.uniform(0.45, 0.8)
+                    hall.ellipsoid(
+                        f"dock_shrub_{s}",
+                        (
+                            x + side * rng.uniform(-0.6, 0.6),
+                            DOCK_Y - rng.uniform(0.3, 0.7),  # behind, on the rocks
+                            rng.uniform(0.5, 1.2),
+                        ),
+                        (q * 1.2, q, q * 0.85),
+                        "shrub",
+                    )
+                    s += 1
+                x += side * r
 
 
 def _pavilion(hall: Hall, k: int, cx: float, cy: float) -> None:
