@@ -46,6 +46,30 @@ def test_floor_atlas_is_polished_tiles_with_joints() -> None:
     )
 
 
+def test_floor_atlas_is_flat_and_near_grey() -> None:
+    """Polished stone: no relief from a honed scan, and grey as the photos'."""
+    maps = synthetic_maps()
+    # A honed scan's relief: every normal leans 0.4 (resampling keeps it).
+    lean = np.array([0.4, 0.0, 1.0]) / np.hypot(0.4, 1.0)
+    maps["normal"] = np.broadcast_to(lean, (1024, 1024, 3)).copy()
+    maps["normal"] = ((maps["normal"] + 1) * 127.5).astype(np.float32)
+    maps["rgb"] = np.full((1024, 1024, 3), (180, 150, 130), np.float32)  # pinkish
+    atlas = fetch_textures.build_atlas(maps)
+    normal = atlas["normal"].astype(float) / 127.5 - 1
+    slope = np.hypot(normal[..., 0], normal[..., 1]).mean()
+    assert slope < 0.1, (
+        f"floor normals tilt {slope:.2f} on average; polished stone is flat, so "
+        "fetch_textures.NORMAL_STRENGTH must keep a scan's relief small"
+    )
+    rgb = atlas["rgb"].astype(float)
+    chroma = (rgb.max(-1) - rgb.min(-1)).mean()
+    source = (maps["rgb"].max(-1) - maps["rgb"].min(-1)).mean()
+    assert chroma < 0.6 * source, (
+        f"floor chroma {chroma:.0f} of the source's {source:.0f}; photos 51, 172 "
+        "and 284 are near grey, so fetch_textures.CHROMA must damp it"
+    )
+
+
 mujoco = pytest.importorskip("mujoco")
 pytest.importorskip("av")
 pytest.importorskip("pxr")

@@ -35,10 +35,10 @@ SOURCE = "Granite002A"
 URL = f"https://ambientcg.com/get?file={SOURCE}_1K-PNG.zip"
 SHA256 = "fa92393df0f250c6e54501b77ecd5a54f8ce2ac2b517130c3808e77829783a11"
 FLOOR = "floor-granite002a"
-TILE_PX = 512
-GRAIN_REPEAT = 3  # source repeats per tile: grains of a few millimetres
+TILE_PX = 1024  # 1.2 mm a pixel: the robot camera sees the floor from 0.5 m
+GRAIN_REPEAT = 6  # source repeats per tile: grains of a few millimetres
 # Polished granite is laid with joints of a millimetre or two, grouted
-# near the stone's colour: photo 36's are faint lines. One pixel, 2.3 mm.
+# near the stone's colour: photo 36's are faint lines. One pixel, 1.2 mm.
 JOINT_PX = 1
 JOINT_SHADE = 0.8
 # Tiles differ a little in shade; Granite002A's grain runs one way, so a
@@ -53,6 +53,14 @@ ROUGHNESS_MEAN = 0.05
 # Grain contrast: photo 172's floor varies about +-25% around its local
 # mean, twice what 0.45 gave (+-11%).
 CONTRAST = 0.9
+# The floors of photos 51, 172 and 284 are near grey: their mean chroma
+# (max - min of 8-bit RGB) is 5-10; Granite002A's pink and brown grains
+# gave 10-17 in renders. Its chroma is halved about each pixel's grey.
+CHROMA = 0.5
+# Polished stone is optically flat: its grain shows in colour, not relief.
+# Granite002A's normal map is of honed stone and made a robot's near floor
+# read as gravel; its tilt is kept at a tenth.
+NORMAL_STRENGTH = 0.1
 LIGHTEN = 18
 # Everything the atlas depends on besides the archive: an atlas built with
 # other values is rebuilt.
@@ -66,6 +74,8 @@ BUILD = {
     "turns": "half",
     "roughness_mean": ROUGHNESS_MEAN,
     "contrast": CONTRAST,
+    "chroma": CHROMA,
+    "normal_strength": NORMAL_STRENGTH,
     "lighten": LIGHTEN,
 }
 
@@ -115,15 +125,28 @@ def _maps(archive: bytes) -> dict[str, np.ndarray]:
         }
 
 
+def _desaturate(rgb: np.ndarray, chroma: float) -> np.ndarray:
+    grey = rgb.mean(axis=-1, keepdims=True)
+    return grey + (rgb - grey) * chroma
+
+
+def _flatten(normal: np.ndarray, strength: float) -> np.ndarray:
+    """A tangent-space normal map with its tilt scaled by strength."""
+    n = normal / 127.5 - 1.0
+    n[..., :2] *= strength
+    n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    return (n + 1.0) * 127.5
+
+
 def build_atlas(maps: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     """4 x 4 tiles with joints; returns uint8 rgb, roughness and normal maps."""
     colour = maps["rgb"]
     mean = colour.reshape(-1, 3).mean(0)
     roughness = maps["roughness"].astype(np.float32)
     sources = {
-        "rgb": mean + (colour - mean) * CONTRAST + LIGHTEN,
+        "rgb": _desaturate(mean + (colour - mean) * CONTRAST + LIGHTEN, CHROMA),
         "roughness": roughness * (ROUGHNESS_MEAN * 255 / max(roughness.mean(), 1.0)),
-        "normal": maps["normal"],
+        "normal": _flatten(maps["normal"], NORMAL_STRENGTH),
     }
     grain = TILE_PX // GRAIN_REPEAT + 1
     for role, image in sources.items():
