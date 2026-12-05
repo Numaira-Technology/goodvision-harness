@@ -13,6 +13,12 @@ fight and a person holding a knife), so a walk can feed the event detectors.
 
 ## Pipeline
 
+The target architecture is decided in
+[docs/architecture/sim-world-format-20261205.md](../../../docs/architecture/sim-world-format-20261205.md):
+a scene spec of our own, MuJoCo authoritative while simulating, and an
+OpenUSD recording of the world W(t) that every renderer and label writer
+reads. The stages below are today's implementation, before that migration.
+
 Stages hand over files, so each can be replaced without touching the others:
 
 | Stage | Module | Writes | Replaceable by |
