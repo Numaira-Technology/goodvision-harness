@@ -1,7 +1,7 @@
 """Pictures for the hall's LED screens, drawn from what the layout asks.
 
-A layout object may carry a screen: what it shows ("ring", "banner" or
-"letter"), a label (the island's letter) and the screen's size in metres.
+A layout object may carry a screen: what it shows ("ring", "banner",
+"letter" or "sign"), a label (the island's letter) and the screen's size in metres.
 image() draws that picture at PX_PER_M, once, and returns its file; every
 segment of one ring shares the picture and shows its own slice of it.
 
@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-VERSION = 5  # bump when the drawing changes; files are named with it
+VERSION = 6  # bump when the drawing changes; files are named with it
 PX_PER_M = 128
 FONT_URL = (
     "https://github.com/notofonts/noto-cjk/raw/Sans2.004/"
@@ -67,7 +67,9 @@ def image(out: Path, screen: dict) -> Path:
     path = out / f"v{VERSION}-{screen['content']}-{label or 'none'}-{w}x{h}.png"
     if path.exists():
         return path
-    draw = {"ring": _ring, "banner": _banner, "letter": _letter}.get(screen["content"])
+    draw = {"ring": _ring, "banner": _banner, "letter": _letter, "sign": _sign}.get(
+        screen["content"]
+    )
     if draw is None:
         raise ValueError(
             f"unknown screen content {screen['content']!r}; draw it in screen_content"
@@ -174,6 +176,95 @@ def _banner(font_path: Path, w: int, h: int, label: str) -> Image.Image:
     )
     _caption(picture, font_path, lines, XIAMEN_BLUE, (0, 0, w, h), scale=0.40)
     return picture
+
+
+SIGN_BLACK_RGB = (14, 16, 18)
+SIGN_GREEN_RGB = (0, 150, 70)  # departures and check-in pictograms (84, 124)
+SIGN_RED_RGB = (200, 30, 40)  # services and toilets
+
+
+def _sign(font_path: Path, w: int, h: int, label: str) -> Image.Image:
+    """A wayfinding sign as Xiang'an's (photos 84, 284): black, a row per
+    destination, an arrow, a coloured pictogram, Chinese over English."""
+    rows = (
+        ("up", SIGN_GREEN_RGB, "plane", f"值机岛 {label}", f"Check-in Island {label}"),
+        ("up", SIGN_GREEN_RGB, "gate", "国内安全检查", "Domestic Security Check"),
+        ("right", SIGN_RED_RGB, "WC", "卫生间", "Toilets"),
+    )
+    picture = Image.new("RGB", (w, h), SIGN_BLACK_RGB)
+    draw = ImageDraw.Draw(picture)
+    row_h = h / len(rows)
+    pad = row_h * 0.14
+    big = ImageFont.truetype(str(font_path), int(row_h * 0.36))
+    small = ImageFont.truetype(str(font_path), int(row_h * 0.2))
+    for i, (arrow, colour, icon, chinese, english) in enumerate(rows):
+        y0 = i * row_h
+        s = row_h - 2 * pad
+        _arrow(draw, pad, y0 + pad, s, arrow)
+        x = pad * 2 + s
+        draw.rounded_rectangle(
+            (x, y0 + pad, x + s, y0 + pad + s), radius=s * 0.12, fill=colour
+        )
+        _pictogram(draw, font_path, x, y0 + pad, s, icon)
+        tx = x + s + pad * 1.5
+        draw.text((tx, y0 + pad * 0.6), chinese, font=big, fill=WHITE)
+        draw.text(
+            (tx, y0 + pad * 0.6 + big.size * 1.2), english, font=small, fill=WHITE
+        )
+        if i:
+            draw.line((pad, y0, w - pad, y0), fill=(70, 72, 76), width=max(1, h // 200))
+    return picture
+
+
+def _arrow(draw: ImageDraw.ImageDraw, x: float, y: float, s: float, way: str) -> None:
+    """A white wayfinding arrow in the square (x, y, s), pointing up or right."""
+    head = [
+        (0.5, 0.08),
+        (0.92, 0.5),
+        (0.64, 0.5),
+        (0.64, 0.92),
+        (0.36, 0.92),
+        (0.36, 0.5),
+        (0.08, 0.5),
+    ]
+    if way == "right":
+        head = [(1 - v, u) for u, v in head]
+    draw.polygon([(x + u * s, y + v * s) for u, v in head], fill=WHITE)
+
+
+def _pictogram(draw, font_path: Path, x: float, y: float, s: float, icon: str) -> None:
+    """A simple white glyph inside a pictogram square."""
+    if icon == "plane":
+        shape = [
+            (0.5, 0.1),
+            (0.57, 0.38),
+            (0.9, 0.58),
+            (0.9, 0.66),
+            (0.57, 0.56),
+            (0.55, 0.8),
+            (0.66, 0.88),
+            (0.66, 0.93),
+            (0.5, 0.88),
+            (0.34, 0.93),
+            (0.34, 0.88),
+            (0.45, 0.8),
+            (0.43, 0.56),
+            (0.1, 0.66),
+            (0.1, 0.58),
+            (0.43, 0.38),
+        ]
+        draw.polygon([(x + u * s, y + v * s) for u, v in shape], fill=WHITE)
+    elif icon == "gate":
+        for u0 in (0.2, 0.62):
+            draw.rectangle(
+                (x + u0 * s, y + 0.25 * s, x + (u0 + 0.18) * s, y + 0.85 * s),
+                fill=WHITE,
+            )
+        draw.ellipse((x + 0.4 * s, y + 0.12 * s, x + 0.6 * s, y + 0.32 * s), fill=WHITE)
+    else:
+        face = ImageFont.truetype(str(font_path), int(s * 0.5))
+        width = draw.textlength(icon, font=face)
+        draw.text((x + (s - width) / 2, y + s * 0.2), icon, font=face, fill=WHITE)
 
 
 def _letter(font_path: Path, w: int, h: int, label: str) -> Image.Image:

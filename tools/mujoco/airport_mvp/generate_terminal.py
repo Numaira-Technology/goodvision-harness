@@ -111,7 +111,7 @@ OBJECT_CLASSES = (
     (r"seat(_back)?_\d+_\d+_\d+", "seat"),
     (r"seat_beam_\d+_\d+", "seat"),
     (r"info_desk", "information_desk"),
-    (r"(info_sign|wayfinding_\d+|wayfinding_icon_\d+)", "sign"),
+    (r"(info_sign|wayfinding_\d+|wayfinding_icon_\d+|wayfinding_post_\d+_\d+)", "sign"),
     (r"bin_\d+", "bin"),
     (r"planter_\d+", "planter"),
     (r"plant_\d+", "plant"),

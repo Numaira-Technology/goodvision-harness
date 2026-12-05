@@ -108,6 +108,11 @@ RING_CABLES = 6
 # and carries downlights (photo 209).
 RING_BRIM_M = 0.7
 RING_CABLE_Z = 9.0  # where they leave the column; assumed
+# Wayfinding signs: black, about 4 m wide on two posts (photo 284); assumed
+# a sign's rows at about 0.6 m and its bottom above heads.
+SIGN_SIZE_M = (4.0, 1.8)
+SIGN_BOTTOM_M = 2.4
+SIGN_Y = 24.0
 KIOSKS_PER_SIDE = 4  # either side of the pod
 KIOSK_PITCH_M = 1.0  # measured in photo 39
 
@@ -960,19 +965,31 @@ def _glass_lift(hall: Hall, k: int, cx: float, cy: float) -> None:
 
 def signs_and_bins(hall: Hall, island_xs: list[float]) -> None:
     """Black overhead signs with green pictograms; bins along the facade."""
-    n = 0
-    for x in terminal._frange(-hall.length / 2 + 15, hall.length / 2 - 10, 22):
+    # A free-standing sign on two posts before each island (photo 284).
+    w, h = SIGN_SIZE_M
+    z = SIGN_BOTTOM_M + h / 2
+    for k, x in enumerate(island_xs):
+        letter = ISLAND_LETTERS[k]
         hall.box(
-            f"wayfinding_{n}", (x, 10.0, 4.6), (2.5, 0.08, 0.45), "sign", SIGN_BLACK
+            f"wayfinding_{k}", (x, SIGN_Y, z), (w / 2, 0.06, h / 2), "sign", SIGN_BLACK
         )
         hall.box(
-            f"wayfinding_icon_{n}",
-            (x - 2.0, 9.9, 4.6),
-            (0.3, 0.02, 0.3),
+            f"wayfinding_icon_{k}",
+            (x, SIGN_Y - 0.07, z),
+            (w / 2, 0.01, h / 2),
             "display",
-            SIGN_GREEN,
+            SIGN_BLACK,
+            screen={"content": "sign", "label": letter, "width_m": w, "height_m": h},
         )
-        n += 1
+        for j, dx in enumerate((-0.42, 0.42)):
+            hall.cylinder(
+                f"wayfinding_post_{k}_{j}",
+                x + dx * w,
+                SIGN_Y + 0.1,
+                0.06,
+                SIGN_BOTTOM_M + h,
+                "steel",
+            )
     for n in range(10):
         hall.cylinder(
             f"bin_{n}",
