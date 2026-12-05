@@ -80,7 +80,7 @@ OBJECT_CLASSES = (
     (r"pavilion_\d+_(roof_\d+|ridge|swallowtail_\d+)", "roof"),
     (r"lift_\d+_(post_\d+|glass_\d+|roof|car)", "elevator"),
     (r"entrance_\d+", "door"),
-    (r"skylight_\d+", "skylight"),
+    (r"skylight_(\d+|glazing)", "skylight"),
     (r"column_\d+_\d+(_branch_\d)?", "column"),
     (r"(ceiling_slat_\d+|boat_louvre_[la]_\d+_\d+)", "ceiling_slat"),
     (r"boat_(spine|frame_[la]_\d+|mullion_\d+)", "beam"),

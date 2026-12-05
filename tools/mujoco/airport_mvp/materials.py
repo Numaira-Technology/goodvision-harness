@@ -35,6 +35,9 @@ MATERIALS: dict[str, Material] = {
     "skylight": Material("1 1 0.97 1", 1.0, emission=2.9),
     # Facade glass lets daylight in: mostly transparent, faintly blue-green.
     "glass": Material("0.55 0.70 0.80 0.25", 0.05),
+    # Fritted low-E skylight glazing: half the daylight through (opacity 0.5;
+    # such glazing transmits 0.4-0.6 of visible light; assumed).
+    "skylight_glass": Material("0.92 0.92 0.92 0.5", 0.3),
     "wall": Material("0.80 0.80 0.78 1", 0.6),
     "door": Material("0.20 0.22 0.25 1", 0.3, metallic=0.6),
     "plaster": Material("0.85 0.85 0.83 1", 0.45),

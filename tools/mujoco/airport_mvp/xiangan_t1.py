@@ -267,6 +267,11 @@ def shell(hall: Hall) -> None:
     # Airside the hall goes on over the mezzanine: no sky is seen there
     # (photo 51), so a closed light wall ends the model.
     hall.box("wall_airside", (0, D + 0.2, H / 2), (L / 2, 0.2, H / 2), "wall")
+    # One glazed plane over the whole roof: the ceiling hides it but where
+    # the boat and the oars open it (photo 51: white, fritted).
+    hall.box(
+        "skylight_glazing", (0, D / 2, H + 0.5), (L / 2, D / 2, 0.02), "skylight_glass"
+    )
     hall.box("wall_west", (-L / 2 - 0.2, D / 2, H / 2), (0.2, D / 2, H / 2), "wall")
     hall.box("wall_east", (L / 2 + 0.2, D / 2, H / 2), (0.2, D / 2, H / 2), "wall")
     for index, x in enumerate(range(int(-L / 2 + 12), int(L / 2), 24)):

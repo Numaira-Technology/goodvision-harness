@@ -304,7 +304,10 @@ def _cycles(samples: int, exposure_ev: float | None) -> None:
     scene.cycles.sample_clamp_indirect = 10.0
     scene.cycles.blur_glossy = 1.0
     scene.view_settings.view_transform = "AgX"
-    scene.view_settings.look = "AgX - Base Contrast"
+    # Medium high contrast: of AgX's looks, the closest to the photos'
+    # tones (photo 51: 8-bit luminance p5/p50/p95 45/108/212, std 51;
+    # this look 52/114/205, std 42; base contrast 60/114/194, std 37).
+    scene.view_settings.look = "AgX - Medium High Contrast"
     scene.view_settings.exposure = exposure_ev or 0.0
     scene.render.image_settings.file_format = "PNG"
 
