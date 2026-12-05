@@ -45,9 +45,10 @@ MATERIALS: dict[str, Material] = {
     "wall": Material("0.80 0.80 0.78 1", 0.6),
     "door": Material("0.20 0.22 0.25 1", 0.3, metallic=0.6),
     "asphalt": Material("0.07 0.07 0.07 1", 0.9),  # road surface, albedo ~0.07
-    # A diffused linear LED, warm white as in photo 31: 3000 K's linear RGB,
-    # about 2000 cd/m2 (assumed, typical; the colour's luminance is 0.54).
-    "linear_led": Material("1 0.44 0.155 1", 0.5, emission=5.4),
+    # A diffused linear LED, warm white as in photo 31 (golden, not orange):
+    # 3500 K's linear RGB, about 2000 cd/m2 (assumed, typical; the colour's
+    # luminance is 0.62).
+    "linear_led": Material("1 0.55 0.25 1", 0.5, emission=4.65),
     "plaster": Material("0.85 0.85 0.83 1", 0.45),
     "laminate": Material("0.88 0.86 0.80 1", 0.35),
     "panel": Material("0.5 0.5 0.5 1", 0.4),
