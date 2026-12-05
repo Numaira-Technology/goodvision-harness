@@ -42,11 +42,18 @@ calibration against the real robot's videos.
 photos of eleven Chinese airports and lists what is missing.
 
 `generate_terminal.py` builds a departure hall from MuJoCo boxes and
-cylinders: glass facades, an 18 m column grid, check-in islands centred on the
-column lines, a security checkpoint, seating, signs and bins. It also writes a
-patrol route: the landside aisle, then a serpentine through the aisles between
-islands at 1.2 m/s. The seed sets the island count, zone positions and colours;
-the same seed always gives the same scene and route.
+cylinders: glass facades, check-in islands one structural bay apart with
+columns on their centre lines, a security checkpoint, seating, signs and bins.
+Island dimensions follow the photographed halls (terminal-survey-20261204.md,
+"Dimensions measured from photos"): desks with bag scales 2.0-2.4 m apart, a
+bulkhead over each counter row with a lit display per counter at 2.2-2.7 m,
+and a queue maze 4.5-7 m deep from the counter face to its front stanchion
+row, its belts open at alternate ends. It also writes a patrol route: the
+landside aisle, then a serpentine through the 8-9.5 m aisles between islands
+at 1.2 m/s. The seed sets the island count (4-6), counter pitch, queue depth,
+aisle width, zone positions and colours, and the hall is as long as its
+islands need (`--length` fixes it instead); the same seed always gives the
+same scene and route.
 
 Materials follow the photographed halls: a polished light granite floor in
 1.2 m tiles (a CC0 texture from ambientCG, which `fetch_textures.py` downloads
@@ -63,7 +70,7 @@ computes where the limbs go, with no physics. Walkers loop beside each robot
 corridor (the landside side of the main aisle, the airside side of the far
 aisle, the west side of each island aisle), at least 1.5 m from the robot's
 centre line; everyone on one loop shares a speed and spacing, so nobody meets.
-Others stand at check-in counters. Clothes, skin and height (±8 %) are seeded
+Others stand at the counters or wait in the queue mazes. Clothes, skin and height (±8 %) are seeded
 separately from the hall, so a seed keeps its hall and route.
 
 ## Events
@@ -159,23 +166,28 @@ visible fraction, the box in pixels and whether it counts as visible.
 
 ## Numbers
 
-The Go1 walks seed 7's 206 s route in 1.1 s of simulation. The camera rides
+On the layout before the measured dimensions (seed 7 then had 5 islands, 590
+objects and 36 people), the Go1 walked seed 7's 206 s route in 1.1 s of simulation. The camera rides
 at 0.653 m (standard deviation 5 mm) with 0.9 degrees of roll and 0.6 degrees
 of pitch (standard deviations); the robot stays within 0.17 m of the route
 (mean 0.02 m). Along that trace the robot sees the fall for 5.5 s, the fight
 for 5.5 s and the person with the knife for 15.3 s, against 5.6, 5.8 and 15.1 s
 for the gliding camera below.
 
-Seed 7 (5 islands, 590 objects, 36 people including 4 in events) gives a 206 s
-walk: 5146 frames at 960x540 and 25 fps rendered in 99 s (19 ms per frame),
+On that layout seed 7 gave a 206 s walk: 5146 frames at 960x540 and 25 fps rendered in 99 s (19 ms per frame),
 112 s including labels and H.264 encoding, on an Apple Silicon Mac; labels
 alone take 3 s. The robot sees the fall for 5.6 s, the fight for 5.8 s of its
 8 s and the person with the knife for 15 s. Curved surfaces use 16 slices and
 8 stacks; MuJoCo's default 28/16 took 27 ms per frame with the people.
 
-With Filament, the same Go1 walk renders in 32 s (6.2 ms per frame) and
+With Filament, the same Go1 walk rendered in 32 s (6.2 ms per frame) and
 55 s including labels and encoding; the labels are unchanged, since they come
 from rays.
+
+With the measured dimensions seed 7 has 4 islands in a 132 m hall, 1300
+objects and 68 people (4 in events). Its 181 s Go1 walk renders with Filament
+in 39 s (8.5 ms per frame), 59 s including labels and encoding; the robot sees
+the fall for 5.2 s, the fight for 5.7 s and the knife for 14.8 s.
 
 ## Tests
 
@@ -184,14 +196,17 @@ checks that the route keeps 0.5 m from anything a 1.2 m robot could hit, that
 people keep their 0.3 m body radius clear of obstacles, stay 1.2 m from the
 robot and 0.6 m from each other, that every event is under way and 1.5-3 m
 off the patrol line when the robot passes, that a fallen body lies clear of
-obstacles and at least 1 m from the robot, and that a seed always gives the
-same scene, route, people and events.
+obstacles and at least 1 m from the robot, that counters stand 1.8-2.5 m apart
+with queues 4.5-7.6 m deep and at least 3.7 m between facing queues (the
+photographed range and ACRP 25), and that a seed always gives the same scene,
+route, people and events.
 
 `tests/test_mujoco_labels.py` needs the `sim` extra and runs in the
 `mujoco-sim` CI job. It checks the labels against hand-built scenes (a
 person ahead with a pinhole-sized box, behind a wall, behind the camera,
-lying across the view, holding a knife) and that the robot sees every staged
-event for at least a second in six generated halls.
+lying across the view, holding a knife), that people are posed through
+their own model's joints, and that the robot sees every staged event for at
+least a second in six generated halls.
 
 `tests/test_mujoco_gait.py` also needs the Go1 files: it skips without them,
 except in CI, which fetches them first and sets `MUJOCO_GO1_REQUIRED=1`. It

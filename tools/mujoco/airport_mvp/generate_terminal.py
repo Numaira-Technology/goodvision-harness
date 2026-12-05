@@ -54,6 +54,12 @@ PALETTES = [
 ]
 
 
+COUNTER_FACE_M = 2.8  # island centre line to the passenger side of the desks
+SERVICE_ZONE_M = 1.6  # desk face to the first stanchion row: the served passenger
+LANE_M = 1.2  # queue lane between stanchion rows
+SECURITY_DEPTH_M = 11.2  # security_x to the far side of its screen, with margin
+
+
 @dataclass
 class Hall:
     """The hall's size and its objects, each a primitive with a material."""
@@ -65,7 +71,28 @@ class Hall:
     islands: int = 6
     island_length: float = 30.0
     island_width: float = 8.0
+    # Measured in terminal-survey-20261204.md ("Dimensions measured from
+    # photos"): counters 1.8-2.5 m apart, queues 4.5-6 m deep for single lanes
+    # and 8-12 m for mazes; ACRP 25 asks 4.5-7.6 m.
+    counter_pitch: float = 2.2
+    queue_depth: float = 5.5  # counter face to the front stanchion row
+    aisle_width: float = 8.5  # between the front stanchion rows of two islands
     objects: list[dict] = field(default_factory=list)
+
+    @property
+    def island_pitch(self) -> float:
+        """Centre to centre: two counter rows, two queues and the aisle."""
+        return 2 * COUNTER_FACE_M + 2 * self.queue_depth + self.aisle_width
+
+    def max_islands(self) -> int:
+        """Islands that fit west of security, which needs a pitch plus 11 m."""
+        free = self.length - 1.5 * self.island_pitch - SECURITY_DEPTH_M
+        return int(free // self.island_pitch) + 1
+
+    def length_for(self, islands: int) -> float:
+        """Shortest hall, in whole 12 m bays, that holds islands and security."""
+        needed = (islands + 0.5) * self.island_pitch + SECURITY_DEPTH_M
+        return 12.0 * math.ceil(needed / 12.0)
 
     def box(
         self,
@@ -142,17 +169,18 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
     for n, y in enumerate(_frange(hall.column_spacing / 2, D, hall.column_spacing)):
         hall.box(f"skylight_{n}", (0, y, H - 0.05), (L / 2 - 4, 1.2, 0.02), "skylight")
 
-    # Column grid, skipping the landside aisle.
-    s = hall.column_spacing
-    for i, x in enumerate(_frange(x0 + s / 2, -x0, s)):
-        for j, y in enumerate(_frange(s, D, s)):
-            hall.cylinder(f"column_{i}_{j}", x, y, 0.6, H, "plaster")
-
-    # Check-in islands: perpendicular to the landside facade, centred on the
-    # column lines from the west, so aisles between islands are column-free.
-    # Security sits one bay east of the last island.
+    # Check-in islands: perpendicular to the landside facade, one structural
+    # bay apart along X. Columns stand on the island centre lines, so the
+    # aisles between islands are column-free. Security sits one bay east of
+    # the last island.
+    bay = hall.island_pitch
+    if hall.islands > hall.max_islands():
+        raise ValueError(
+            f"{hall.islands} islands at {bay:.1f} m pitch do not fit a "
+            f"{L:.0f} m hall (at most {hall.max_islands()}); lengthen the hall"
+        )
     island_y0 = 12.0
-    column_xs = list(_frange(x0 + s / 2, -x0, s))
+    column_xs = list(_frange(x0 + bay / 2, -x0, bay))
     island_xs = column_xs[: hall.islands]
     for k, cx in enumerate(island_xs):
         cy = island_y0 + hall.island_length / 2
@@ -178,33 +206,66 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
             palette["sign"],
         )
         for side in (-1, 1):
-            for n, y in enumerate(_frange(island_y0 + 1.5, island_y0 + span - 1, 3.0)):
+            face = cx + side * COUNTER_FACE_M
+            # A bulkhead over each counter row carries the counter displays,
+            # hung 2.2-2.9 m up as photographed.
+            hall.box(
+                f"island_{k}_bulkhead_{side}",
+                (face - side * 0.5, cy, 3.05),
+                (0.5, span / 2, 0.35),
+                "panel",
+                palette["island"],
+            )
+            for n, y in enumerate(counter_ys(hall, island_y0)):
                 hall.box(
                     f"island_{k}_desk_{side}_{n}",
-                    (cx + side * 1.9, y, 0.53),
-                    (0.9, 0.8, 0.53),
+                    (face - side * 0.9, y, 0.53),
+                    (0.9, 0.55, 0.53),
                     "laminate",
                 )
                 hall.box(
+                    f"island_{k}_scale_{side}_{n}",
+                    (face - side * 0.45, y + 0.97, 0.18),
+                    (0.45, 0.4, 0.18),
+                    "rubber",
+                )
+                hall.box(
                     f"island_{k}_screen_{side}_{n}",
-                    (cx + side * 1.3, y, 1.25),
+                    (face - side * 1.5, y, 1.25),
                     (0.03, 0.25, 0.18),
                     "screen",
                 )
-            # Queue stanchions in front of each counter row.
-            qx = cx + side * 4.6
-            for n, y in enumerate(_frange(island_y0 + 1, island_y0 + span - 1, 2.0)):
-                hall.cylinder(f"island_{k}_post_{side}_{n}", qx, y, 0.035, 1.0, "steel")
-            hall.box(
-                f"island_{k}_tape_{side}",
-                (qx, island_y0 + span / 2, 0.95),
-                (0.01, span / 2 - 1, 0.03),
-                "fabric",
-                palette["accent"],
-            )
+                hall.box(
+                    f"island_{k}_display_{side}_{n}",
+                    (face - side * 0.05, y, 2.45),
+                    (0.04, 0.45, 0.25),
+                    "display",
+                )
+            # A queue maze in front of each counter row: stanchion rows
+            # parallel to the counters, belts open at alternate ends.
+            posts = list(_frange(island_y0 + 1, island_y0 + span - 0.9, 2.0))
+            for r, offset in enumerate(maze_rows(hall)):
+                qx = face + side * offset
+                for n, y in enumerate(posts):
+                    hall.cylinder(
+                        f"island_{k}_post_{side}_{r}_{n}", qx, y, 0.035, 1.0, "steel"
+                    )
+                # The front row opens at the landside end, where people enter.
+                y_a, y_b = posts[0], posts[-1]
+                if r % 2 == 0:
+                    y_a += 2.0
+                else:
+                    y_b -= 2.0
+                hall.box(
+                    f"island_{k}_tape_{side}_{r}",
+                    (qx, (y_a + y_b) / 2, 0.95),
+                    (0.01, (y_b - y_a) / 2, 0.03),
+                    "fabric",
+                    palette["accent"],
+                )
 
     # Security checkpoint at the east end.
-    sec_x = island_xs[-1] + s + rng.uniform(-2, 2)
+    sec_x = island_xs[-1] + bay + rng.uniform(-2, 2)
     lanes = rng.randint(4, 7)
     for n in range(lanes):
         y = 14 + n * 5.0
@@ -244,6 +305,14 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
         "wall",
         "0.92 0.92 0.92 1",
     )
+
+    # Column grid on the island lines, every column_spacing along Y, leaving
+    # the landside aisle and the security lanes clear.
+    for i, x in enumerate(column_xs):
+        for j, y in enumerate(_frange(hall.column_spacing, D, hall.column_spacing)):
+            if abs(x - sec_x) < 9 and y < 14 + lanes * 5:
+                continue
+            hall.cylinder(f"column_{i}_{j}", x, y, 0.6, H, "plaster")
 
     # Seating zones along the landside aisle and an information desk.
     for z in range(rng.randint(2, 4)):
@@ -300,6 +369,19 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
         hall.cylinder(f"plant_{n}", x, y, 0.5, 1.4, "leaf", z0=0.6)
 
     return {"island_xs": island_xs, "island_y0": island_y0, "security_x": sec_x}
+
+
+def counter_ys(hall: Hall, island_y0: float) -> list[float]:
+    """Desk centres along an island; each desk has its bag scale on its +Y side."""
+    end = island_y0 + hall.island_length - 1.5
+    return list(_frange(island_y0 + 1.5, end, hall.counter_pitch))
+
+
+def maze_rows(hall: Hall) -> list[float]:
+    """Stanchion rows' distances from the counter face, the front row first."""
+    lanes = max(2, round((hall.queue_depth - SERVICE_ZONE_M) / LANE_M))
+    lane = (hall.queue_depth - SERVICE_ZONE_M) / lanes
+    return [hall.queue_depth - n * lane for n in range(lanes + 1)]
 
 
 def corridors(hall: Hall, layout: dict) -> dict:
@@ -437,22 +519,30 @@ def place_people(hall: Hall, layout: dict, rng: random.Random) -> list[dict]:
             )
             actors.append(actor)
 
+    y0 = layout["island_y0"]
+    rows = maze_rows(hall)
+    spots = list(_frange(y0 + 2.0, y0 + hall.island_length - 2.0, 0.9))
     for k, cx in enumerate(layout["island_xs"]):
         for side in (-1, 1):
-            desks = list(
-                _frange(
-                    layout["island_y0"] + 1.5,
-                    layout["island_y0"] + hall.island_length - 1,
-                    3.0,
-                )
-            )
-            for n, y in enumerate(rng.sample(desks, rng.randint(0, 3))):
+            face = cx + side * COUNTER_FACE_M
+            facing = 180.0 if side > 0 else 0.0
+            # The served passenger stands 0.7 m from the desk.
+            places = [
+                (face + side * 0.7, y, facing)
+                for y in rng.sample(counter_ys(hall, y0), rng.randint(1, 4))
+            ]
+            # Others wait in the maze lanes, facing along the lane.
+            for front, back in itertools.pairwise(rows):
+                lane_x = face + side * (front + back) / 2
+                for y in rng.sample(spots, rng.randint(0, 4)):
+                    places.append((lane_x, y, rng.choice([90.0, -90.0])))
+            for n, (x, y, yaw) in enumerate(places):
                 actor = dress(f"queue_{k}_{side}_{n}")
                 actor.update(
                     kind="stand",
-                    x=round(cx + side * 3.5, 3),
+                    x=round(x, 3),
                     y=round(y, 3),
-                    yaw_deg=180.0 if side > 0 else 0.0,
+                    yaw_deg=yaw,
                     sway_seed=round(rng.uniform(0, 6.28), 3),
                 )
                 actors.append(actor)
@@ -575,7 +665,7 @@ def _frange(start: float, stop: float, step: float):
 def generate(
     out: Path,
     seed: int = 0,
-    length: float = 144.0,
+    length: float | None = None,
     depth: float = 60.0,
     islands: int | None = None,
     speed: float = 1.2,
@@ -585,13 +675,20 @@ def generate(
 ) -> dict:
     """Write layout.json, scene.xml, route, people and events; return the report.
 
+    Without a length the hall is as long as its islands and security need.
     floor_textures is fetch_textures.py's floor folder; None uses a checker.
     """
     rng = random.Random(seed)
-    hall = Hall(length=length, depth=depth)
-    hall.islands = islands or rng.randint(
-        4, max(4, int(hall.length // hall.column_spacing) - 2)
-    )
+    hall = Hall(depth=depth)
+    hall.counter_pitch = round(rng.uniform(2.0, 2.4), 2)
+    hall.queue_depth = round(rng.uniform(4.5, 7.0), 2)
+    hall.aisle_width = round(rng.uniform(8.0, 9.5), 2)
+    if length is None:
+        hall.islands = islands or rng.randint(4, 6)
+        hall.length = hall.length_for(hall.islands)
+    else:
+        hall.length = length
+        hall.islands = islands or rng.randint(4, max(4, hall.max_islands()))
     layout = build_hall(hall, rng)
     waypoints = patrol_route(hall, layout, speed, turn_s=1.5)
     if max_seconds is not None:
@@ -627,6 +724,10 @@ def generate(
     report = {
         "seed": seed,
         "islands": hall.islands,
+        "hall_length_m": hall.length,
+        "counter_pitch_m": hall.counter_pitch,
+        "queue_depth_m": hall.queue_depth,
+        "aisle_width_m": hall.aisle_width,
         "objects": len(hall.objects),
         "people": len(actors),
         "events": [e["type"] for e in staged],
@@ -649,13 +750,15 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
-        "--length", type=float, default=144.0, help="hall length along X (m)"
+        "--length",
+        type=float,
+        help="hall length along X (m; default: fits the islands)",
     )
     parser.add_argument(
         "--depth", type=float, default=60.0, help="hall depth along Y (m)"
     )
     parser.add_argument(
-        "--islands", type=int, help="check-in islands (default: seeded, at least 4)"
+        "--islands", type=int, help="check-in islands (default: seeded, 4-6)"
     )
     parser.add_argument("--speed", type=float, default=1.2, help="patrol speed (m/s)")
     parser.add_argument(

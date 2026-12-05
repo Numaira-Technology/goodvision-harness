@@ -135,6 +135,11 @@ Against the generator:
 | Stanchion height | about 1.0 m | 1.0 m |
 | Overhead counter screens | 2.2-2.9 m high | none (desk monitors only) |
 
+The generator columns are as surveyed. The generator now draws counter pitch
+from 2.0-2.4 m and queue depth from 4.5-7 m, hangs a lit display over every
+counter, and spaces islands by two queues plus an 8-9.5 m aisle;
+`test_islands_have_the_photographed_dimensions` holds it to these ranges.
+
 Island width and the spacing between islands could not be measured from these
 photos; they need a nearer view of island ends or drawings.
 

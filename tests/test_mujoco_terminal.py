@@ -220,3 +220,40 @@ def test_route_time_is_monotonic(tmp_path: Path) -> None:
     _, route, _ = generate(tmp_path, 1)
     times = [w["t_s"] for w in route["waypoints"]]
     assert times == sorted(times) and len(set(times)) == len(times)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_islands_have_the_photographed_dimensions(tmp_path: Path, seed: int) -> None:
+    """Counter pitch and queue depth stay within terminal-survey-20261204.md."""
+    objects, _, _ = generate(tmp_path, seed)
+    by_name = {o["name"]: o for o in objects}
+    fronts = {}
+    for k in itertools.count():
+        if f"island_{k}_belt" not in by_name:
+            break
+        for side in (-1, 1):
+            desks = [
+                o
+                for n, o in by_name.items()
+                if n.startswith(f"island_{k}_desk_{side}_")
+            ]
+            ys = sorted(o["pos"][1] for o in desks)
+            pitches = [b - a for a, b in itertools.pairwise(ys)]
+            assert pitches and all(1.8 <= p <= 2.5 for p in pitches), (
+                f"seed {seed}: island {k} counters {pitches} m apart; the "
+                "photographed halls have 1.8-2.5 m (Hall.counter_pitch)"
+            )
+            face = desks[0]["pos"][0] + side * desks[0]["size"][0]
+            front = by_name[f"island_{k}_post_{side}_0_0"]["pos"][0]
+            depth = abs(front - face)
+            assert 4.5 <= depth <= 7.6, (
+                f"seed {seed}: island {k} queue is {depth:.2f} m deep; ACRP 25 "
+                "and the photos give 4.5-7.6 m (Hall.queue_depth)"
+            )
+            fronts[k, side] = front
+    for k in range(len(fronts) // 2 - 1):
+        aisle = fronts[k + 1, -1] - fronts[k, 1]
+        assert aisle >= 3.7, (
+            f"seed {seed}: {aisle:.2f} m between the queues of islands {k} and "
+            f"{k + 1}; ACRP 25 asks at least 3.7 m of cross-circulation"
+        )

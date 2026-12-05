@@ -37,6 +37,7 @@ MATERIALS: dict[str, Material] = {
     "panel": Material("0.5 0.5 0.5 1", 0.4),
     "sign": Material("0.9 0.9 0.9 1", 0.3),
     "screen": Material("0.05 0.05 0.08 1", 0.05),
+    "display": Material("0.20 0.35 0.75 1", 0.1, emission=0.6),  # lit sign
     "steel": Material("0.6 0.6 0.62 1", 0.3, metallic=1.0),
     "rubber": Material("0.12 0.12 0.13 1", 0.9),
     "fabric": Material("0.5 0.5 0.5 1", 0.7),
