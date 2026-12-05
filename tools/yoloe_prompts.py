@@ -50,6 +50,8 @@ def build(weights: Path, classes: list[str], output: Path) -> dict:
     import ultralytics
     from ultralytics import YOLOE
 
+    if not callable(getattr(YOLOE, "save_prompt_embeddings", None)):
+        raise RuntimeError("YOLOE prompt NPZ support requires ultralytics>=8.4.116")
     model = YOLOE(str(weights))
     model.set_classes(classes)
     output.parent.mkdir(parents=True, exist_ok=True)

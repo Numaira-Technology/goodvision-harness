@@ -8,7 +8,7 @@ DETECTOR_MODEL env var (surfaced in the harness console):
     yolov8-m  -> YOLOv8-M   (accuracy pick; ultralytics)
     yolo26-s  -> YOLO26-S   (speed pick;    ultralytics)
     rfdetr-l  -> RF-DETR-L  (DETR pick;     rfdetr package)
-    yoloe26-s -> YOLOE-26-S open vocabulary (ultralytics>=8.4; frozen text prompts)
+    yoloe26-s -> YOLOE-26-S open vocabulary (ultralytics>=8.4.116; frozen text prompts)
     sam3-onnx -> SAM3 ONNX text segmentation (optional OSAM; local files only)
     dummy     -> fixed box  (tests / no model deps)
 
@@ -254,6 +254,8 @@ class YoloeDetector(YoloDetector):
 
             os.makedirs(os.path.dirname(os.path.abspath(weights)), exist_ok=True)
             weights = attempt_download_asset(weights)
+        if not callable(getattr(YOLOE, "load_prompt_embeddings", None)):
+            raise RuntimeError("YOLOE prompt NPZ support requires ultralytics>=8.4.116")
         model = YOLOE(weights)
         model.load_prompt_embeddings(self._prompts)
         names = model.names

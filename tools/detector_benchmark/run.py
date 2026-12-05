@@ -129,6 +129,8 @@ def verify_media(samples: list[dict], media_dir: Path, manifest: Path | None) ->
                 expected[entry["filename"]] = entry["sha256"].lower()
     media = {}
     for name in sorted({row["filename"] for row in samples}):
+        if manifest is not None and name not in expected:
+            raise ValueError(f"manifest is missing a SHA-256 entry for {name}")
         path = Path(media_dir) / name
         if not path.is_file():
             raise FileNotFoundError(f"missing media: {path}")
@@ -222,6 +224,10 @@ class Detector:
                 )
             from ultralytics import YOLOE
 
+            if not callable(getattr(YOLOE, "load_prompt_embeddings", None)):
+                raise RuntimeError(
+                    "YOLOE prompt NPZ support requires ultralytics>=8.4.116"
+                )
             self.model = YOLOE(str(weights))
             self.model.load_prompt_embeddings(str(prompts))
         else:
@@ -270,14 +276,21 @@ class Detector:
         ]
 
 
-def decode_frames(path: str):
+def decode_frames(path: str, metadata: dict):
+    """Stream selected frames, preserving presentation timestamps when available.
+
+    OpenCV backends without timestamps fall back to FPS metadata. Record that
+    fallback explicitly; never retain an entire decoded video in memory.
+    """
     import cv2
 
     capture = cv2.VideoCapture(path)
     if not capture.isOpened():
         raise ValueError(f"cannot open {path}")
     fps = capture.get(cv2.CAP_PROP_FPS) or 0.0
-    frames, times = [], []
+    metadata.update(frames=0, source_fps=fps, timestamp_fallback_frames=0)
+    next_sample = 0.0
+    previous = -1.0
     try:
         index = 0
         while True:
@@ -285,12 +298,24 @@ def decode_frames(path: str):
             if not ok:
                 break
             msec = capture.get(cv2.CAP_PROP_POS_MSEC)
-            times.append(index / fps if fps > 0 else msec / 1000.0)
-            frames.append(frame)
+            timestamp = msec / 1000.0
+            if not math.isfinite(timestamp) or (index > 0 and timestamp == 0):
+                if not math.isfinite(fps) or fps <= 0:
+                    raise ValueError(f"no usable timestamps or FPS for {path}")
+                timestamp = index / fps
+                metadata["timestamp_fallback_frames"] += 1
+            if timestamp < 0 or timestamp < previous:
+                raise ValueError(f"non-monotonic video timestamps for {path}")
+            previous = timestamp
+            metadata["frames"] += 1
+            if timestamp + 1e-8 >= next_sample:
+                next_sample += (
+                    math.floor((timestamp - next_sample) / INTERVAL_SECONDS + 1e-8) + 1
+                ) * INTERVAL_SECONDS
+                yield index, frame, timestamp
             index += 1
     finally:
         capture.release()
-    return frames, times, fps
 
 
 # ------------------------------------------------------------------ phases
@@ -313,12 +338,10 @@ def collect(args) -> int:
     infer_seconds = []
     with (args.output / "records.jsonl").open("x", encoding="utf-8") as handle:
         for name, info in media.items():
-            frames, times, fps = decode_frames(info["path"])
-            info.update(frames=len(frames), source_fps=fps)
-            for index in sample_times(times):
+            for index, frame, timestamp in decode_frames(info["path"], info):
                 ingress = time.monotonic()
                 try:
-                    detections = detector(frames[index])
+                    detections = detector(frame)
                     ready = time.monotonic()
                     margins = frame_margins(detections, event_classes)
                     row = {
@@ -340,8 +363,8 @@ def collect(args) -> int:
                             "filename": name,
                             "quality_reference": True,
                             "frame_index": index,
-                            "timestamp_seconds": times[index],
-                            "source_times": [times[index]],
+                            "timestamp_seconds": timestamp,
+                            "source_times": [timestamp],
                             "last_frame_ingress": ingress,
                             **row,
                         },
@@ -449,6 +472,14 @@ def report(args) -> int:
     if args.thresholds is not None:
         frozen = json.loads(args.thresholds.read_text(encoding="utf-8"))
         if (
+            frozen.get("protocol") != PROTOCOL
+            or frozen.get("validation_only") is not True
+            or frozen.get("selection_rule") != scoring.SELECTION_RULE
+        ):
+            raise ValueError(
+                "frozen thresholds must be selected by this validation protocol"
+            )
+        if (
             frozen.get("detector", {}).get("weights_sha256")
             != run["detector"]["weights_sha256"]
             or frozen.get("detector", {}).get("prompts_sha256")
@@ -458,12 +489,35 @@ def report(args) -> int:
             raise ValueError(
                 "frozen thresholds belong to a different detector or prompt set"
             )
+        # Thresholds are specific to the inference configuration, not just weights.
+        for key in (
+            "model",
+            "engine",
+            "classes",
+            "imgsz",
+            "conf_floor",
+            "device",
+            "ultralytics",
+            "torch",
+        ):
+            if frozen["detector"].get(key) != run["detector"].get(key):
+                raise ValueError(f"frozen thresholds use a different detector {key}")
         chosen = frozen["thresholds"]
+        if not isinstance(chosen, dict) or set(chosen) != set(run["events"]):
+            raise ValueError(
+                "frozen thresholds must contain exactly the selected events"
+            )
+        if any(
+            type(v) not in (int, float) or not math.isfinite(v) for v in chosen.values()
+        ):
+            raise ValueError("frozen thresholds must be finite numbers")
         calibration = {
             "status": "validation_selected",
             "thresholds_sha256": sha256_file(args.thresholds),
         }
     else:
+        if not math.isfinite(args.fixed_threshold):
+            raise ValueError("fixed threshold must be finite")
         chosen = dict.fromkeys(run["events"], float(args.fixed_threshold))
         calibration = {
             "status": "fixed_pre_declared_uncalibrated",

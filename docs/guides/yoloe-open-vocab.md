@@ -2,7 +2,7 @@
 
 YOLOE-26 is Ultralytics' open-vocabulary YOLO: you name the classes in text and
 it detects them, without training. Weights: `yoloe-26{n,s,m,l,x}-seg.pt` from the
-Ultralytics v8.4.0 GitHub release. Needs `ultralytics>=8.4`.
+Ultralytics v8.4.0 GitHub release. Needs `ultralytics>=8.4.116`.
 
 License: AGPL-3.0 or a paid Ultralytics Enterprise license, like the YOLOv8 and
 YOLO26 weights this repository already uses. Shipping it to a customer, or
@@ -82,3 +82,9 @@ python tools/detector_benchmark/run.py report --bundle out/yoloe26s-test \
 `fixed_pre_declared_uncalibrated`. Outputs never overwrite. This is a separate
 object-detector table: it does not touch the frozen event benchmark or its
 qwen-vl-8b baseline.
+
+Video decoding is streamed rather than buffered in memory. Sampling uses decoded
+presentation timestamps; backends without them fall back to nominal FPS, with the
+fallback count recorded in `run.json`. A supplied manifest must contain every
+selected video. Frozen validation thresholds must include every selected event
+and match the model, prompt, runtime, device and inference resolution.
