@@ -408,7 +408,7 @@ class RichLabelHTTPClient:
                 return False
             requested = httpx.Headers(self._headers).get("X-GoodVision-Detector-Model")
             model = payload.get("model")
-            yolo_models = {"yolo26-s", "yolov8-m"}
+            yolo_models = {"yolo26-s", "yolov8-m", "yoloe26-s"}
             if requested in yolo_models or (
                 isinstance(model, str) and model in yolo_models
             ):
@@ -420,7 +420,10 @@ class RichLabelHTTPClient:
                         payload.get("gpu_ready") is True
                         or (
                             payload.get("device") == "cpu"
-                            and payload.get("runtime") == "ultralytics"
+                            and payload.get("runtime") == (
+                                "ultralytics-yoloe" if model == "yoloe26-s"
+                                else "ultralytics"
+                            )
                             and payload.get("provider_ready") is True
                             and payload.get("gpu_ready") is False
                         )
