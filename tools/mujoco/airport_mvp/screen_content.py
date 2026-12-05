@@ -1,8 +1,8 @@
 """Pictures for the hall's LED screens, drawn from what the layout asks.
 
 A layout object may carry a screen: what it shows ("ring", "banner",
-"letter", "sign", "kiosk", "totem" or
-"counter"), a label (the island's letter) and the
+"letter", "sign", "kiosk", "totem",
+"counter" or "fids"), a label (the island's letter) and the
 screen's size in metres.
 image() draws that picture at PX_PER_M, once, and returns its file; every
 segment of one ring shares the picture and shows its own slice of it.
@@ -26,7 +26,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-VERSION = 9  # bump when the drawing changes; files are named with it
+VERSION = 10  # bump when the drawing changes; files are named with it
 PX_PER_M = 128
 MIN_PX = 256  # a small screen's short side, so its text stays legible
 MAX_PX = 8192  # but no picture is raised past this on its long side
@@ -90,6 +90,7 @@ def image(out: Path, screen: dict) -> Path:
         "kiosk": _kiosk,
         "totem": _totem,
         "counter": _counter,
+        "fids": _fids,
     }.get(screen["content"])
     if draw is None:
         raise ValueError(
@@ -357,6 +358,45 @@ def _counter(font_path: Path, w: int, h: int, label: str) -> Image.Image:
         (0, h * 0.62, w, h),
         0.5,
     )
+    return picture
+
+
+# A departures board's rows (illustrative, not a real timetable).
+FIDS_ROWS = (
+    ("07:35", "MF8101", "北京首都", "正在值机"),
+    ("07:50", "MF8501", "上海虹桥", "正在值机"),
+    ("08:05", "MF8401", "成都天府", "正在值机"),
+    ("08:20", "MF8301", "广州", "正在值机"),
+    ("08:40", "MF8601", "杭州", "计划"),
+    ("09:00", "MF8201", "重庆江北", "计划"),
+    ("09:15", "MF8701", "西安", "计划"),
+    ("09:30", "MF8801", "昆明", "计划"),
+    ("09:55", "MF8001", "武汉", "计划"),
+    ("10:10", "MF8901", "深圳", "计划"),
+)
+
+
+def _fids(font_path: Path, w: int, h: int, label: str) -> Image.Image:
+    """A portrait flight-information screen: a blue header, then rows of
+    time, flight, destination and status on dark blue, as on the pod in
+    photo 284."""
+    picture = Image.new("RGB", (w, h), (6, 22, 60))
+    draw = ImageDraw.Draw(picture)
+    head = h * 0.1
+    draw.rectangle((0, 0, w, head), fill=XIAMEN_BLUE)
+    _caption(
+        picture, font_path, ("出发航班", "Departures"), WHITE, (0, 0, w, head), 0.5
+    )
+    row = (h - head) / (len(FIDS_ROWS) + 0.5)
+    face = ImageFont.truetype(str(font_path), int(row * 0.42))
+    columns = (0.04, 0.24, 0.5, 0.78)
+    for i, cells in enumerate(FIDS_ROWS):
+        y = head + row * (i + 0.5)
+        if i % 2:
+            draw.rectangle((0, y - row * 0.2, w, y + row * 0.8), fill=(12, 34, 82))
+        for x, text in zip(columns, cells, strict=True):
+            colour = (90, 220, 120) if text == "正在值机" else WHITE
+            draw.text((w * x, y), text, font=face, fill=colour)
     return picture
 
 

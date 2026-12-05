@@ -651,7 +651,9 @@ def island(hall: Hall, k: int, cx: float) -> None:
         f"island_{k}_pod_screen",
         (cx, POD_Y - POD_WALL_RADIUS_M - 0.05, 2.45),
         (0.55, 0.03, 0.75),
-        "screen",
+        "led_screen",
+        "0.05 0.12 0.30 1",
+        screen={"content": "fids", "width_m": 1.1, "height_m": 1.5},
     )
     n = 0
     for side in (-1, 1):
