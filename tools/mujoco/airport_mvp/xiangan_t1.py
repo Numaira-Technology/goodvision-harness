@@ -888,8 +888,17 @@ def ring(hall: Hall, k: int, cx: float) -> None:
         WHITE,
     )
     for n, yc in enumerate((ya, yb), start=1):
+        # 2 mm proud of the box above and below: coplanar faces that overlap
+        # render black in Cycles (the kiosk view's black patch).
         hall.cylinder(
-            f"island_{k}_soffit_{n}", cx, yc, brim, depth, "plaster", WHITE, z0=soffit_z
+            f"island_{k}_soffit_{n}",
+            cx,
+            yc,
+            brim,
+            depth + 0.004,
+            "plaster",
+            WHITE,
+            z0=soffit_z - 0.002,
         )
     # Downlights along the middle of the brim, all the way round.
     r = half_w + RING_BRIM_M / 2 - 0.2
