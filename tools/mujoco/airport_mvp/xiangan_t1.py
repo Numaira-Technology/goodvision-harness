@@ -146,6 +146,31 @@ COLUMN_YS = tuple(POD_Y + 18.0 * k for k in (-2, -1, 0, 1))
 
 E_GATES = 8
 E_GATE_PITCH_M = 3.0
+SECURITY_HALF_WIDTH_M = E_GATES * E_GATE_PITCH_M / 2 + 2
+
+# The dock wall (码头墙, photos 31, 51, 78): granite ashlar, the edge of the
+# commercial mezzanine (3.5F) over security, which passes through it. Its
+# top, the mezzanine floor, carries a glass balustrade and Minnan pavilions.
+DOCK_Y = SECURITY_Y + 1.5  # its face; assumed just behind the e-gates
+MEZZANINE_Z = 5.0  # assumed: half the 3F-4F storey
+MEZZANINE_SLAB_M = 0.4
+# Photo 31: about ten courses over the wall's height, blocks two to three
+# times as long as high; the stone a grey beige between photo 78's wall
+# (linear 0.195 0.190 0.147) and photo 31's (0.186 0.156 0.126), at a
+# light granite's albedo, about 0.45 (assumed).
+DOCK_COURSE_M = 0.42
+DOCK_BLOCK_M = (0.6, 1.5)
+DOCK_JOINT_M = 0.015
+DOCK_STONE_RGB = (0.47, 0.44, 0.38)
+CLEAR_GLASS = "0.85 0.90 0.92 0.12"  # low-iron glass of lifts and balustrades
+BALUSTRADE_M = 1.1
+# Pavilions on the mezzanine, timber frames under dark tiled roofs with
+# swallowtail ridges (燕尾脊, photo 31); placement and sizes assumed.
+PAVILION_XS = (-62.0, -32.0, 34.0, 66.0)
+PAVILION_SIZE_M = (12.0, 5.0)  # along the wall, deep
+PAVILION_EAVE_M = 3.4
+PAVILION_PITCH_DEG = 27.0
+GLASS_LIFTS_X = (-22.0, 22.0)  # glass lifts up to the mezzanine (photo 51)
 
 
 @dataclass
@@ -170,6 +195,8 @@ class XiangAnScene:
         ring's soffit, which carries downlights (photo 209)."""
         if _under_island(x, y):
             return RING_Z[0] - 0.1
+        if y > DOCK_Y:  # under the mezzanine
+            return MEZZANINE_Z - MEZZANINE_SLAB_M
         d, half = abs(y - BOAT_AXIS_Y), _boat_half(x)
         if d < half:
             return _hull_z(hall, d, x) - 0.2
@@ -186,6 +213,7 @@ class XiangAnScene:
             island(hall, k, cx)
         columns(hall, island_xs)
         security(hall)
+        dock_wall(hall)
         signs_and_bins(hall, island_xs)
         east = hall.length / 2 - 6
         return {
@@ -212,10 +240,16 @@ def shell(hall: Hall) -> None:
     L, D, H = hall.length, hall.depth, hall.height
     hall.box("floor", (0, D / 2, -0.05), (L / 2, D / 2, 0.05), "stone_floor")
     ceiling(hall)
-    for name, y in (("facade_landside", -0.1), ("facade_airside", D + 0.1)):
-        hall.box(
-            name, (0, y, H / 2), (L / 2, 0.1, H / 2), "glass", "0.55 0.70 0.80 0.35"
-        )
+    hall.box(
+        "facade_landside",
+        (0, -0.1, H / 2),
+        (L / 2, 0.1, H / 2),
+        "glass",
+        "0.55 0.70 0.80 0.35",
+    )
+    # Airside the hall goes on over the mezzanine: no sky is seen there
+    # (photo 51), so a closed light wall ends the model.
+    hall.box("wall_airside", (0, D + 0.2, H / 2), (L / 2, 0.2, H / 2), "wall")
     hall.box("wall_west", (-L / 2 - 0.2, D / 2, H / 2), (0.2, D / 2, H / 2), "wall")
     hall.box("wall_east", (L / 2 + 0.2, D / 2, H / 2), (0.2, D / 2, H / 2), "wall")
     for index, x in enumerate(range(int(-L / 2 + 12), int(L / 2), 24)):
@@ -743,7 +777,7 @@ def security(hall: Hall) -> None:
             (0.04, 0.04, 0.35),
             "steel",
         )
-    width = E_GATES * E_GATE_PITCH_M / 2 + 2
+    width = SECURITY_HALF_WIDTH_M
     hall.box(
         "security_banner",
         (0, SECURITY_Y + 0.5, 5.2),
@@ -761,14 +795,167 @@ def security(hall: Hall) -> None:
         "wall",
         "0.92 0.92 0.92 1",
     )
-    # The dock wall: carved granite blocks, planted on top, flanking security.
-    for side, s in ((-1, "w"), (1, "e")):
-        hall.box(
-            f"wall_dock_{s}",
-            (side * (width + 7), SECURITY_Y + 1.5, 1.75),
-            (6.0, 1.0, 1.75),
+
+
+def dock_wall(hall: Hall) -> None:
+    """The granite dock wall either side of security, the mezzanine behind
+    and over it, its balustrade, pavilions and glass lifts."""
+    L, D = hall.length, hall.depth
+    gap = SECURITY_HALF_WIDTH_M
+    rng = random.Random(31)  # the wall's own pattern, the same every seed
+    n = 0
+    courses = round(MEZZANINE_Z / DOCK_COURSE_M)
+    for x0, x1, z_from in ((-L / 2, -gap, 0), (gap, L / 2, 0), (-gap, gap, 4.0)):
+        hall.box(  # the mortar behind the blocks
+            f"wall_dock_{n}",
+            ((x0 + x1) / 2, DOCK_Y + 0.4, (z_from + MEZZANINE_Z) / 2),
+            ((x1 - x0) / 2, 0.1, (MEZZANINE_Z - z_from) / 2),
             "granite_wall",
+            "0.20 0.19 0.16 1",
         )
+        n += 1
+        for c in range(courses):
+            z0 = c * MEZZANINE_Z / courses
+            if z0 < z_from - 1e-6:
+                continue
+            h = MEZZANINE_Z / courses
+            x = x0 - rng.uniform(0, DOCK_BLOCK_M[1]) if c % 2 else x0
+            while x < x1:
+                length = rng.uniform(*DOCK_BLOCK_M)
+                a, b = max(x, x0), min(x + length, x1)
+                if b - a > 0.1:
+                    shade = rng.uniform(0.82, 1.15)
+                    warm = rng.uniform(-0.03, 0.03)
+                    rgb = (
+                        DOCK_STONE_RGB[0] * shade * (1 + warm),
+                        DOCK_STONE_RGB[1] * shade,
+                        DOCK_STONE_RGB[2] * shade * (1 - warm),
+                    )
+                    proud = rng.uniform(0.0, 0.04)
+                    hall.box(
+                        f"wall_dock_{n}",
+                        ((a + b) / 2, DOCK_Y + 0.15 - proud / 2, z0 + h / 2),
+                        (
+                            (b - a) / 2 - DOCK_JOINT_M,
+                            0.15 + proud / 2,
+                            h / 2 - DOCK_JOINT_M,
+                        ),
+                        "granite_wall",
+                        " ".join(f"{v:.3f}" for v in rgb) + " 1",
+                    )
+                    n += 1
+                x += length
+    # The mezzanine's slab, over security and back to the airside wall.
+    z = MEZZANINE_Z - MEZZANINE_SLAB_M / 2
+    hall.box(
+        "mezzanine_slab",
+        (0, (DOCK_Y + 0.5 + D) / 2, z),
+        (L / 2, (D - DOCK_Y - 0.5) / 2, MEZZANINE_SLAB_M / 2),
+        "ceiling",
+    )
+    for k, (x0, x1) in enumerate(((-L / 2, -gap), (-gap, gap), (gap, L / 2))):
+        hall.box(
+            f"mezzanine_balustrade_{k}",
+            ((x0 + x1) / 2, DOCK_Y + 0.1, MEZZANINE_Z + BALUSTRADE_M / 2),
+            ((x1 - x0) / 2, 0.01, BALUSTRADE_M / 2),
+            "glass",
+            CLEAR_GLASS,
+        )
+        hall.box(
+            f"mezzanine_rail_{k}",
+            ((x0 + x1) / 2, DOCK_Y + 0.1, MEZZANINE_Z + BALUSTRADE_M),
+            ((x1 - x0) / 2, 0.03, 0.03),
+            "steel",
+        )
+    for k, x in enumerate(PAVILION_XS):
+        _pavilion(hall, k, x, DOCK_Y + 1.5 + PAVILION_SIZE_M[1] / 2)
+    for k, x in enumerate(GLASS_LIFTS_X):
+        _glass_lift(hall, k, x, DOCK_Y - 1.6)
+
+
+def _pavilion(hall: Hall, k: int, cx: float, cy: float) -> None:
+    """A timber pavilion: posts, beams and a tiled gable roof whose ridge
+    sweeps up at both ends into swallowtails (photo 31)."""
+    length, depth = PAVILION_SIZE_M
+    z0, eave = MEZZANINE_Z, MEZZANINE_Z + PAVILION_EAVE_M
+    n = 0
+    for x in terminal._frange(cx - length / 2, cx + length / 2 + 1e-6, length / 4):
+        for y in (cy - depth / 2, cy + depth / 2):
+            hall.box(
+                f"pavilion_{k}_post_{n}",
+                (x, y, (z0 + eave) / 2),
+                (0.13, 0.13, (eave - z0) / 2),
+                "oak",
+                "0.42 0.28 0.17 1",
+            )
+            n += 1
+    for j, y in enumerate((cy - depth / 2, cy + depth / 2)):
+        hall.box(
+            f"pavilion_{k}_beam_{j}",
+            (cx, y, eave - 0.2),
+            (length / 2 + 0.3, 0.15, 0.2),
+            "oak",
+            "0.42 0.28 0.17 1",
+        )
+    pitch = math.radians(PAVILION_PITCH_DEG)
+    run = depth / 2 + 1.0  # eaves overhang a metre
+    rise = run * math.tan(pitch)
+    slope = run / math.cos(pitch) / 2
+    for j, side in enumerate((-1, 1)):
+        hall.box(
+            f"pavilion_{k}_roof_{j}",
+            (cx, cy + side * run / 2, eave + rise / 2),
+            (length / 2 + 1.0, slope, 0.08),
+            "roof_tile",
+            euler_deg=(round(-side * PAVILION_PITCH_DEG, 3), 0.0, 0.0),
+        )
+    ridge = eave + rise + 0.1
+    hall.box(
+        f"pavilion_{k}_ridge",
+        (cx, cy, ridge),
+        (length / 2 + 0.8, 0.15, 0.18),
+        "roof_tile",
+    )
+    for j, side in enumerate((-1, 1)):
+        end = cx + side * (length / 2 + 0.8)
+        hall.strut(
+            f"pavilion_{k}_swallowtail_{j}",
+            (end, cy, ridge),
+            (end + side * 1.4, cy, ridge + 0.9),
+            0.12,
+            "roof_tile",
+        )
+
+
+def _glass_lift(hall: Hall, k: int, cx: float, cy: float) -> None:
+    """A glass lift shaft from the hall floor to above the mezzanine."""
+    half, top = 1.3, MEZZANINE_Z + 3.2
+    for j, (dx, dy) in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1))):
+        hall.box(
+            f"lift_{k}_post_{j}",
+            (cx + dx * half, cy + dy * half, top / 2),
+            (0.06, 0.06, top / 2),
+            "steel",
+        )
+    for j, (dx, dy, hx, hy) in enumerate(
+        (
+            (0, -1, half, 0.01),
+            (0, 1, half, 0.01),
+            (-1, 0, 0.01, half),
+            (1, 0, 0.01, half),
+        )
+    ):
+        hall.box(
+            f"lift_{k}_glass_{j}",
+            (cx + dx * half, cy + dy * half, top / 2),
+            (hx, hy, top / 2),
+            "glass",
+            CLEAR_GLASS,
+        )
+    hall.box(f"lift_{k}_roof", (cx, cy, top + 0.1), (half, half, 0.1), "steel")
+    hall.box(
+        f"lift_{k}_car", (cx, cy, 1.25), (half - 0.25, half - 0.25, 1.25), "machine"
+    )
 
 
 def signs_and_bins(hall: Hall, island_xs: list[float]) -> None:

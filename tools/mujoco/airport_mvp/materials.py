@@ -59,6 +59,8 @@ MATERIALS: dict[str, Material] = {
     "wood_slat": Material("0.70 0.58 0.44 1", 0.45),
     "oak": Material("0.62 0.47 0.32 1", 0.5),  # counter posts, light oak
     "granite_wall": Material("0.62 0.60 0.56 1", 0.85),  # carved dock wall
+    # Minnan roof tiles, dark grey-brown (photo 31); albedo assumed.
+    "roof_tile": Material("0.10 0.085 0.08 1", 0.7),
     # A lit LED screen, its colour the picture's average; white at about
     # 1000 cd/m2. Measured: photo 36's ring reads blue 245/255 where the
     # ceiling reads 107, which in our renders takes this; 300 cd/m2 left
