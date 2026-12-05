@@ -60,6 +60,8 @@ MATERIALS: dict[str, Material] = {
     "screen": Material("0.05 0.05 0.08 1", 0.05),
     "display": Material("0.20 0.35 0.75 1", 0.1, emission=0.6),  # lit sign
     "steel": Material("0.6 0.6 0.62 1", 0.3, metallic=1.0),
+    # Aluminium shutter slats (photo 36's pod): matte, no mirror.
+    "shutter": Material("0.62 0.63 0.65 1", 0.55, metallic=1.0),
     "rubber": Material("0.12 0.12 0.13 1", 0.9),
     "fabric": Material("0.5 0.5 0.5 1", 0.7),
     "machine": Material("0.75 0.76 0.78 1", 0.4),

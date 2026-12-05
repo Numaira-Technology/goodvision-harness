@@ -112,6 +112,7 @@ POD_GAP_M = 0.25
 POD_COUNTER_M = 1.1
 POD_PLINTH_M = 0.12  # the counter's oak plinth (photo 36)
 POD_GRILLE_M = 0.5  # grey louvred band low on the core (photo 36)
+POD_PANEL_M = 1.25  # the core's white panels, seam to seam (photo 36)
 # The ring's white soffit, deep enough that its rim reads as a white band
 # under the screen (photo 36); depth assumed.
 RING_SOFFIT_M = 0.35
@@ -660,10 +661,25 @@ def island(hall: Hall, k: int, cx: float) -> None:
         POD_Y,
         POD_WALL_RADIUS_M + 0.02,
         POD_GRILLE_M,
-        "steel",
-        "0.50 0.51 0.53 1",
+        "shutter",
         z0=POD_COUNTER_M,
     )
+    seams = round(2 * math.pi * POD_WALL_RADIUS_M / POD_PANEL_M)
+    for i in range(seams):
+        angle = 2 * math.pi * i / seams
+        r = POD_WALL_RADIUS_M + 0.002
+        hall.box(  # a panel joint: a dark hairline from counter to gap
+            f"island_{k}_pod_seam_{i}",
+            (
+                cx + r * math.cos(angle),
+                POD_Y + r * math.sin(angle),
+                (POD_COUNTER_M + core_top) / 2,
+            ),
+            (0.004, 0.003, (core_top - POD_COUNTER_M) / 2),
+            "sign",
+            SIGN_BLACK,
+            yaw_deg=round(math.degrees(angle), 3),
+        )
     hall.cylinder(
         f"island_{k}_pod_gap",
         cx,
