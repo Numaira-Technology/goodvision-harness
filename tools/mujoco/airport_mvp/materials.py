@@ -75,10 +75,9 @@ MATERIALS: dict[str, Material] = {
     "roof_tile": Material("0.10 0.085 0.08 1", 0.7),
     # A lit LED screen, its colour the picture's average; white at about
     # 500 cd/m2, as indoor LED displays are dimmed to (400-600 of their
-    # 800-1500; assumed). AgX still pales them: photo 36's ring reads blue
-    # 246 with red 42, Xiang'an's render 211 with red 170 (at 1000 cd/m2,
-    # 229 and 198). Khronos PBR Neutral keeps the blue but darkens the
-    # photos' shadows (p5 31-43 against 51-80); phones tone-map locally.
+    # 800-1500; assumed). Photo 36's ring reads blue 246 with red 42; with
+    # daylight in the hall (glass translucent in Cycles) the render's reads
+    # 136-160 with red 2-38: as saturated, a little darker.
     "led_screen": Material("0.5 0.7 0.95 1", 0.2, emission=0.73),
     "blade": Material("0.75 0.75 0.78 1", 0.2, metallic=1.0),
 }

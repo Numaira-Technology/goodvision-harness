@@ -25,6 +25,8 @@ record_world = importlib.import_module("record_world")
 people = importlib.import_module("people")
 world = importlib.import_module("world")
 
+from pxr import UsdShade  # noqa: E402
+
 BLENDER = Path(__file__).resolve().parents[1] / "outputs/mujoco/assets/blender"
 
 
@@ -78,6 +80,16 @@ def test_cycles_binds_every_material_and_carries_every_proxy(tmp_path: Path) -> 
     assert report["sky_lux"] == pytest.approx(sky_lux, rel=1e-3), (
         f"Cycles' sky gives {report['sky_lux']} lx, the recording {sky_lux} lx; "
         "world_blender._lights must set the background's colour and strength"
+    )
+    looks = {}
+    for look in stage.GetPrimAtPath("/World/Looks").GetChildren():
+        opacity = UsdShade.Shader(look.GetChild("Surface")).GetInput("opacity")
+        if opacity and opacity.Get() < 1:
+            looks[look.GetName()] = pytest.approx(opacity.Get(), abs=1e-4)
+    assert looks, "the test world should have glass"
+    assert report["translucent"] == looks, (
+        "Blender's USD importer drops opacity, so glass renders opaque; "
+        "world_blender._apply_opacity must set every material's Alpha"
     )
     assert (tmp_path / "cycles" / "t0002.000.png").exists()
     for frame in report["frames"]:

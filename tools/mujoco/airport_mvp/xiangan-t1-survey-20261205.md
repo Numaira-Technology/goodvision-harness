@@ -176,14 +176,17 @@ beyond the boat, people) and textured surfaces, and are a little cooler
 indirect clamp brighten the ceiling by only 4%.
 
 Later the same night, with the glass and the glazed roof made physical,
-the hall came out about eight times darker than before (metered exposure
--2.1 EV became +0.9): the old glass's pale opaque share had lit like a
-180 m light panel. The ceiling now reads about 67 cd/m2, about 230 lx on
-it. AgX's medium high contrast look still matches the photos' tones
-(p5/p50/p95 49/112/206 against photo 51's 51/111/208), but it pales the
-LED rings that photo 36 shows saturated; Khronos PBR Neutral keeps them
-saturated but crushes shadows (p5 31-43 against 51-80). The photos come
-from phones, which tone-map locally.
+the hall came out about eight times darker (metered exposure -2.1 EV became
++0.9), and AgX's medium high contrast look paled the LED rings. That was a
+bug, not physics: Blender's USD importer drops UsdPreviewSurface's opacity,
+so every glass imported opaque, a dark mirror that let no daylight in.
+`world_blender._apply_opacity` now sets each material's Alpha from the
+recording. With daylight in, the metered exposure is -1.1 to -1.5 EV, the
+pods read white as in photos 36 and 284, the rings keep their colour under
+AgX, and the tones are as close as before or closer (p5/p50/p95 69/118/193
+against photo 36's 79/128/183, 70/116/193 against 284's 80/121/203,
+59/114/201 against 51's 51/111/208). The photos come from phones, which
+tone-map locally.
 
 ## Sources
 

@@ -94,6 +94,27 @@ def _bind_materials(stage: Usd.Stage, objects: dict) -> int:
     return bound
 
 
+def _apply_opacity(stage: Usd.Stage) -> dict[str, float]:
+    """Blender's USD importer drops UsdPreviewSurface's opacity, so glass
+    imported opaque: dark mirrors that let no daylight in. Set each
+    material's Alpha from its shader's opacity; return name -> alpha."""
+    applied = {}
+    for look in stage.GetPrimAtPath("/World/Looks").GetChildren():
+        shader = UsdShade.Shader(look.GetChild("Surface"))
+        opacity = shader.GetInput("opacity") if shader else None
+        if not opacity or opacity.HasConnectedSource() or opacity.Get() >= 1:
+            continue
+        material = bpy.data.materials.get(look.GetName())
+        if material is None:
+            raise ValueError(f"{look.GetPath()} was not imported")
+        principled = next(
+            n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED"
+        )
+        principled.inputs["Alpha"].default_value = opacity.Get()
+        applied[look.GetName()] = round(float(opacity.Get()), 4)
+    return applied
+
+
 def _bevel_edges() -> int:
     """Round every material's edges in shading; returns how many."""
     rounded = 0
@@ -374,6 +395,7 @@ def render(
         "materials_bound": _bind_materials(stage, objects),
         "proxies_parented": _parent_proxies(stage, objects),
         "materials_bevelled": _bevel_edges(),
+        "translucent": _apply_opacity(stage),
     }
     _lights(stage, objects)
     report["sky_lux"] = _sky_lux()
