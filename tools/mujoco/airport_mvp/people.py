@@ -1,9 +1,10 @@
 """Articulated people, posed kinematically (no physics) each frame.
 
 A person is a skeleton (SKELETON) carrying proxy shapes (PROXIES): capsules,
-spheres and boxes rigid on its joints. `actor_state` computes where a person
-is and how every joint is bent at a time; record_world.py writes that into the
-world recording as UsdSkel animation, and every renderer reads it from there.
+spheres, ellipsoids and boxes rigid on its joints. `actor_state` computes where
+a person is and how every joint is bent at a time; record_world.py writes that
+into the world recording as UsdSkel animation, and every renderer reads it from
+there.
 Nothing collides.
 
 Scripts are plain dicts so the generator can write them to people.json:
@@ -70,16 +71,54 @@ JOINT_NAMES = tuple(path.rsplit("/", 1)[-1] for path, _ in SKELETON)
 # Proxy shapes, rigid on one joint, in that joint's frame (scale 1):
 # (joint, name, shape, centre, size, material, colour), where colour names the
 # actor's shirt, trousers or skin, or is an RGB triple. Capsules lie along Z
-# with size (radius, half length); spheres (radius,); boxes half extents.
+# with size (radius, half length); spheres (radius,); ellipsoids semi-axes
+# (x forward, y left, z up); boxes half extents. A body is wider than deep:
+# chest about 0.34 m across and 0.22 deep, the head 0.16 by 0.20 and 0.23
+# high (adult anthropometry, rounded).
 PROXIES = (
-    ("pelvis", "torso", "capsule", (0, 0, 0.25), (0.15, 0.23), "cloth", "shirt"),
-    ("pelvis", "head", "sphere", (0, 0, 0.67), (0.11,), "skin", "skin"),
+    (
+        "pelvis",
+        "torso",
+        "ellipsoid",
+        (0, 0, 0.30),
+        (0.11, 0.17, 0.26),
+        "cloth",
+        "shirt",
+    ),
+    (
+        "pelvis",
+        "shoulders",
+        "ellipsoid",
+        (0, 0, 0.46),
+        (0.10, 0.22, 0.07),
+        "cloth",
+        "shirt",
+    ),
+    (
+        "pelvis",
+        "hips",
+        "ellipsoid",
+        (0, 0, 0.02),
+        (0.11, 0.16, 0.12),
+        "cloth",
+        "trousers",
+    ),
+    ("pelvis", "neck", "capsule", (0, 0, 0.57), (0.05, 0.04), "skin", "skin"),
+    (
+        "pelvis",
+        "head",
+        "ellipsoid",
+        (0.01, 0, 0.69),
+        (0.10, 0.08, 0.115),
+        "skin",
+        "skin",
+    ),
     (
         "pelvis",
         "hair",
-        "sphere",
-        (-0.02, 0, 0.71),
-        (0.10,),
+        "ellipsoid",
+        (-0.015, 0, 0.725),
+        (0.10, 0.085, 0.09),
         "cloth",
         (0.10, 0.08, 0.06),
     ),
@@ -123,7 +162,15 @@ PROXIES = (
         "skin",
         "skin",
     ),
-    ("forearm_l", "hand_l", "sphere", (0, 0, -0.29), (0.05,), "skin", "skin"),
+    (
+        "forearm_l",
+        "hand_l",
+        "ellipsoid",
+        (0, 0, -0.3),
+        (0.045, 0.02, 0.08),
+        "skin",
+        "skin",
+    ),
     (
         "upperarm_r",
         "upperarm_r",
@@ -142,7 +189,15 @@ PROXIES = (
         "skin",
         "skin",
     ),
-    ("forearm_r", "hand_r", "sphere", (0, 0, -0.29), (0.05,), "skin", "skin"),
+    (
+        "forearm_r",
+        "hand_r",
+        "ellipsoid",
+        (0, 0, -0.3),
+        (0.045, 0.02, 0.08),
+        "skin",
+        "skin",
+    ),
 )
 # A knife in the right hand, blade forward when the forearm hangs down.
 KNIFE_PROXIES = (

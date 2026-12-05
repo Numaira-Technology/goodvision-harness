@@ -268,8 +268,12 @@ def add_person(
             gprim = writer.capsule(parent, proxy, at, size[0], size[1])
         elif shape == "sphere":
             gprim = writer.sphere(parent, proxy, at, size[0])
-        else:
+        elif shape == "ellipsoid":
+            gprim = writer.ellipsoid(parent, proxy, at, size)
+        elif shape == "box":
             gprim = writer.box(parent, proxy, at, size)
+        else:
+            raise ValueError(f"{proxy}: no proxy shape {shape!r}; see people.PROXIES")
         writer.proxy(
             root, people.JOINT_NAMES.index(joint), gprim, looks(material, [*rgb, 1.0])
         )
