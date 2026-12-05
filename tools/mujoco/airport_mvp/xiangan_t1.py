@@ -647,12 +647,21 @@ def island(hall: Hall, k: int, cx: float) -> None:
             x = cx + side * (POD_RADIUS_M + 1.2 + i * KIOSK_PITCH_M)
             _kiosk(hall, k, n, x, y0 - 1.0)
             n += 1
+    totem_x = cx - POD_RADIUS_M - 1.2 - KIOSKS_PER_SIDE * KIOSK_PITCH_M
     hall.box(
         f"island_{k}_totem",
-        (cx - POD_RADIUS_M - 1.2 - KIOSKS_PER_SIDE * KIOSK_PITCH_M, y0 - 1.0, 1.25),
+        (totem_x, y0 - 1.0, 1.25),
         (0.3, 0.08, 1.25),
         "sign",
         SIGN_BLACK,
+    )
+    hall.box(  # its lit face (photo 442: "自助值机 Self Check-in")
+        f"island_{k}_totem_face",
+        (totem_x, y0 - 1.09, 1.25),
+        (0.28, 0.01, 1.2),
+        "display",
+        SIGN_BLACK,
+        screen={"content": "totem", "width_m": 0.56, "height_m": 2.4},
     )
     ring(hall, k, cx)
 
@@ -716,17 +725,28 @@ def _queue(hall: Hall, k: int, side: int, face: float) -> None:
 
 
 def _kiosk(hall: Hall, k: int, n: int, x: float, y: float) -> None:
-    """A slim white kiosk, its screen tilted back toward the passenger."""
+    """A slim white kiosk (photos 39, 41, 442): a round foot, a narrow
+    waist, a deeper head about 1.6 m tall whose screen leans back toward
+    the passenger. Proportions measured against the 1 m spacing in 39."""
+    hall.cylinder(f"island_{k}_kiosk_base_{n}", x, y, 0.24, 0.04, "laminate", WHITE)
     hall.box(
-        f"island_{k}_kiosk_{n}", (x, y, 0.75), (0.25, 0.2, 0.75), "laminate", WHITE
+        f"island_{k}_kiosk_stem_{n}",
+        (x, y + 0.03, 0.5),
+        (0.15, 0.11, 0.46),
+        "laminate",
+        WHITE,
+    )
+    hall.box(
+        f"island_{k}_kiosk_{n}", (x, y, 1.27), (0.23, 0.17, 0.33), "laminate", WHITE
     )
     hall.box(
         f"island_{k}_kiosk_screen_{n}",
-        (x, y - 0.22, 1.3),
-        (0.2, 0.015, 0.15),
+        (x, y - 0.19, 1.36),
+        (0.19, 0.01, 0.17),
         "led_screen",
-        "0.55 0.75 0.95 1",
-        euler_deg=(-25.0, 0.0, 0.0),
+        "0.20 0.45 0.85 1",
+        euler_deg=(-20.0, 0.0, 0.0),
+        screen={"content": "kiosk", "width_m": 0.38, "height_m": 0.34},
     )
 
 

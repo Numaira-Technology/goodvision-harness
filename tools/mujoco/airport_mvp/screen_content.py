@@ -1,7 +1,8 @@
 """Pictures for the hall's LED screens, drawn from what the layout asks.
 
 A layout object may carry a screen: what it shows ("ring", "banner",
-"letter" or "sign"), a label (the island's letter) and the screen's size in metres.
+"letter", "sign", "kiosk" or "totem"), a label (the island's letter) and the
+screen's size in metres.
 image() draws that picture at PX_PER_M, once, and returns its file; every
 segment of one ring shares the picture and shows its own slice of it.
 
@@ -24,8 +25,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-VERSION = 6  # bump when the drawing changes; files are named with it
+VERSION = 8  # bump when the drawing changes; files are named with it
 PX_PER_M = 128
+MIN_PX = 256  # a small screen's short side, so its text stays legible
 FONT_URL = (
     "https://github.com/notofonts/noto-cjk/raw/Sans2.004/"
     "Sans/SubsetOTF/SC/NotoSansSC-Bold.otf"
@@ -61,15 +63,21 @@ def font(out: Path) -> Path:
 
 def image(out: Path, screen: dict) -> Path:
     """The picture for a screen spec, drawn into out on first use."""
-    w = max(1, round(screen["width_m"] * PX_PER_M))
-    h = max(1, round(screen["height_m"] * PX_PER_M))
+    scale = max(PX_PER_M, MIN_PX / min(screen["width_m"], screen["height_m"]))
+    w = max(1, round(screen["width_m"] * scale))
+    h = max(1, round(screen["height_m"] * scale))
     label = screen.get("label", "")
     path = out / f"v{VERSION}-{screen['content']}-{label or 'none'}-{w}x{h}.png"
     if path.exists():
         return path
-    draw = {"ring": _ring, "banner": _banner, "letter": _letter, "sign": _sign}.get(
-        screen["content"]
-    )
+    draw = {
+        "ring": _ring,
+        "banner": _banner,
+        "letter": _letter,
+        "sign": _sign,
+        "kiosk": _kiosk,
+        "totem": _totem,
+    }.get(screen["content"])
     if draw is None:
         raise ValueError(
             f"unknown screen content {screen['content']!r}; draw it in screen_content"
@@ -265,6 +273,58 @@ def _pictogram(draw, font_path: Path, x: float, y: float, s: float, icon: str) -
         face = ImageFont.truetype(str(font_path), int(s * 0.5))
         width = draw.textlength(icon, font=face)
         draw.text((x + (s - width) / 2, y + s * 0.2), icon, font=face, fill=WHITE)
+
+
+def _kiosk(font_path: Path, w: int, h: int, label: str) -> Image.Image:
+    """A self check-in kiosk's start screen: a blue page, a white header and
+    two large buttons, as on the kiosks in photos 39 and 41."""
+    picture = _gradient(w, h, (0, 70, 160), (20, 120, 210))
+    draw = ImageDraw.Draw(picture)
+    draw.rectangle((0, 0, w, h * 0.16), fill=(245, 248, 252))
+    head = ImageFont.truetype(str(font_path), max(8, int(h * 0.09)))
+    draw.text(
+        (w * 0.05, h * 0.035), "自助值机 Self Check-in", font=head, fill=XIAMEN_BLUE
+    )
+    label_font = ImageFont.truetype(str(font_path), max(8, int(h * 0.08)))
+    for i, text in enumerate(("身份证", "护照")):
+        x0 = w * (0.08 + 0.46 * i)
+        draw.rounded_rectangle(
+            (x0, h * 0.35, x0 + w * 0.38, h * 0.75), radius=h * 0.04, fill=WHITE
+        )
+        width = draw.textlength(text, font=label_font)
+        draw.text(
+            (x0 + (w * 0.38 - width) / 2, h * 0.49),
+            text,
+            font=label_font,
+            fill=XIAMEN_BLUE,
+        )
+    return picture
+
+
+def _totem(font_path: Path, w: int, h: int, label: str) -> Image.Image:
+    """The self check-in totem (photo 442): black, a green pictogram at the
+    top, 自助值机 down it and Self Check-in beside."""
+    picture = Image.new("RGB", (w, h), SIGN_BLACK_RGB)
+    draw = ImageDraw.Draw(picture)
+    s = w * 0.7
+    x, y = (w - s) / 2, w * 0.15
+    draw.rounded_rectangle((x, y, x + s, y + s), radius=s * 0.12, fill=SIGN_GREEN_RGB)
+    _pictogram(draw, font_path, x, y, s, "i")
+    face = ImageFont.truetype(str(font_path), int(w * 0.5))
+    top = y + s + w * 0.2
+    for i, char in enumerate("自助值机"):
+        width = draw.textlength(char, font=face)
+        draw.text(
+            ((w - width) / 2, top + i * face.size * 1.15), char, font=face, fill=WHITE
+        )
+    small = ImageFont.truetype(str(font_path), int(w * 0.13))
+    draw.text(
+        (w * 0.1, top + 4 * face.size * 1.15 + w * 0.1),
+        "Self Check-in",
+        font=small,
+        fill=WHITE,
+    )
+    return picture
 
 
 def _letter(font_path: Path, w: int, h: int, label: str) -> Image.Image:
