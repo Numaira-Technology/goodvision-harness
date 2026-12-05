@@ -86,11 +86,11 @@ OBJECT_CLASSES = (
     (r"boat_(spine|frame_[la]_\d+|mullion_\d+)", "beam"),
     (r"island_\d+_ring_((fascia|back)_)?\d+", "led_screen"),
     (r"security_banner", "led_screen"),
-    (r"island_\d+_pod", "information_desk"),
+    (r"island_\d+_pod(_top|_plinth)?", "information_desk"),
     (r"island_\d+_pod_screen", "monitor"),
     (r"island_\d+_soffit_\d+", "bulkhead"),
     (r"island_\d+_cable_\d+", "beam"),
-    (r"island_\d+_(pod_wall|pod_gap|oak_[we]_\d+)", "partition"),
+    (r"island_\d+_(pod_wall|pod_gap|pod_grille|oak_[we]_\d+)", "partition"),
     (r"island_\d+_(totem|letter|letter_face)", "sign"),
     (r"island_\d+_kiosk_\d+", "kiosk"),
     (r"island_\d+_kiosk_screen_\d+", "kiosk"),
@@ -151,6 +151,11 @@ class Hall:
     queue_depth: float = 5.5  # counter face to the front stanchion row
     aisle_width: float = 8.5  # between the front stanchion rows of two islands
     objects: list[dict] = field(default_factory=list)
+    # Luminaires a scene fits itself, besides the ceiling grid: (x, y, z) of
+    # the lamp, its flux in lumens and its beam's half angle in degrees.
+    fittings: list[tuple[tuple[float, float, float], float, float]] = field(
+        default_factory=list
+    )
 
     @property
     def island_pitch(self) -> float:
@@ -184,6 +189,10 @@ class Hall:
         self._add(name, "box", centre, half, material, color, yaw_deg, euler_deg)
         if screen is not None:
             self.objects[-1]["screen"] = screen
+
+    def downlight(self, pos, flux_lm: float, beam_half_angle_deg: float) -> None:
+        """A luminaire the scene fits itself, shining straight down from pos."""
+        self.fittings.append((tuple(pos), flux_lm, beam_half_angle_deg))
 
     def cylinder(
         self,
@@ -716,7 +725,8 @@ def light_hall(hall: Hall, rng: random.Random, scene: Scene) -> dict:
     """Daylight and a grid of ceiling luminaires, as physical quantities.
 
     The grid skips where the scene's roof is open, and hangs each luminaire
-    under the ceiling above it.
+    under the ceiling above it; the scene's own fittings (Hall.downlight)
+    follow, with the grid's colour temperature.
     """
     cct = round(rng.uniform(*LED_CCT_K), -1)
     flux = round(luminaire_flux_lm(DEPARTURE_HALL_LUX, LUMINAIRE_SPACING_M))
@@ -736,6 +746,16 @@ def light_hall(hall: Hall, rng: random.Random, scene: Scene) -> dict:
         }
         for n, (x, y, z) in enumerate(m for m in mounts if m[2] is not None)
     ]
+    for (x, y, z), lumens, beam in hall.fittings:
+        luminaires.append(
+            {
+                "name": f"downlight_{len(luminaires)}",
+                "pos": [round(x, 3), round(y, 3), round(z, 3)],
+                "flux_lm": round(lumens),
+                "beam_half_angle_deg": beam,
+                "cct_k": cct,
+            }
+        )
     return {
         "daylight": {
             "sun_lux": SUN_LUX,

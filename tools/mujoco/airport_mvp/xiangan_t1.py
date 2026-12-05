@@ -100,6 +100,18 @@ POD_RADIUS_M = 3.0  # measured: about 6 m across in photos 36 and 47
 # shadow gap at its top (photo 36).
 POD_WALL_RADIUS_M = 2.65
 POD_GAP_M = 0.25
+POD_COUNTER_M = 1.1
+POD_PLINTH_M = 0.12  # the counter's oak plinth (photo 36)
+POD_GRILLE_M = 0.5  # grey louvred band low on the core (photo 36)
+# The ring's white soffit, deep enough that its rim reads as a white band
+# under the screen (photo 36); depth assumed.
+RING_SOFFIT_M = 0.35
+# Downlights round the soffit's edge light the counters' passenger side and
+# the pod (photo 209 shows them in a row). Spacing and lamp assumed: typical
+# recessed downlights of 1500 lm with a 30-degree half angle.
+RING_DOWNLIGHT_PITCH_M = 1.5
+RING_DOWNLIGHT_LM = 1500.0
+RING_DOWNLIGHT_BEAM_DEG = 30.0
 POD_Y = ISLAND_Y0 - 0.5
 # Steel cables hang the ring's landside end from the column through the pod
 # (photos 36, 47).
@@ -199,7 +211,7 @@ class XiangAnScene:
         lights (Douyin 7650441149425196517 at 270 s); over an island, its
         ring's soffit, which carries downlights (photo 209)."""
         if _under_island(x, y):
-            return RING_Z[0] - 0.1
+            return RING_Z[0] - RING_SOFFIT_M
         if y > DOCK_Y:  # under the mezzanine
             return MEZZANINE_Z - MEZZANINE_SLAB_M
         d, half = abs(y - BOAT_AXIS_Y), _boat_half(x)
@@ -502,15 +514,53 @@ def island(hall: Hall, k: int, cx: float) -> None:
         for n, y in enumerate(ys):
             _counter(hall, k, side, n, face, y)
         _queue(hall, k, side, face)
-    hall.cylinder(f"island_{k}_pod", cx, POD_Y, POD_RADIUS_M, 1.1, "laminate", WHITE)
+    hall.cylinder(
+        f"island_{k}_pod_plinth",
+        cx,
+        POD_Y,
+        POD_RADIUS_M - 0.04,
+        POD_PLINTH_M,
+        "oak",
+    )
+    hall.cylinder(
+        f"island_{k}_pod",
+        cx,
+        POD_Y,
+        POD_RADIUS_M,
+        POD_COUNTER_M - POD_PLINTH_M - 0.04,
+        "laminate",
+        WHITE,
+        z0=POD_PLINTH_M,
+    )
+    hall.cylinder(  # the counter top, a little proud
+        f"island_{k}_pod_top",
+        cx,
+        POD_Y,
+        POD_RADIUS_M + 0.05,
+        0.04,
+        "laminate",
+        WHITE,
+        z0=POD_COUNTER_M - 0.04,
+    )
+    core_top = RING_Z[0] - RING_SOFFIT_M - POD_GAP_M
     hall.cylinder(
         f"island_{k}_pod_wall",
         cx,
         POD_Y,
         POD_WALL_RADIUS_M,
-        RING_Z[0] - 0.1 - POD_GAP_M,
+        core_top,
         "plaster",
         WHITE,
+    )
+    hall.cylinder(
+        f"island_{k}_pod_grille",
+        cx,
+        POD_Y,
+        POD_WALL_RADIUS_M + 0.02,
+        POD_GRILLE_M,
+        "steel",
+        "0.50 0.51 0.53 1",
+        z0=POD_COUNTER_M,
     )
     hall.cylinder(
         f"island_{k}_pod_gap",
@@ -520,11 +570,11 @@ def island(hall: Hall, k: int, cx: float) -> None:
         POD_GAP_M,
         "sign",
         SIGN_BLACK,
-        z0=RING_Z[0] - 0.1 - POD_GAP_M,
+        z0=core_top,
     )
     hall.box(  # the flight-information screen on the core's landside face
         f"island_{k}_pod_screen",
-        (cx, POD_Y - POD_WALL_RADIUS_M - 0.03, 2.1),
+        (cx, POD_Y - POD_WALL_RADIUS_M - 0.05, 2.45),
         (0.55, 0.03, 0.75),
         "screen",
     )
@@ -682,19 +732,36 @@ def ring(hall: Hall, k: int, cx: float) -> None:
             yaw_deg=yaw,
         )
     # A white soffit closes the ring underneath (photo 209).
-    soffit_z = z0 - 0.1
+    soffit_z, depth = z0 - RING_SOFFIT_M, RING_SOFFIT_M
     brim = half_w + RING_BRIM_M
     hall.box(
         f"island_{k}_soffit_0",
-        (cx, (ya + yb) / 2, soffit_z + 0.05),
-        (brim, (yb - ya) / 2, 0.05),
+        (cx, (ya + yb) / 2, soffit_z + depth / 2),
+        (brim, (yb - ya) / 2, depth / 2),
         "plaster",
         WHITE,
     )
     for n, yc in enumerate((ya, yb), start=1):
         hall.cylinder(
-            f"island_{k}_soffit_{n}", cx, yc, brim, 0.1, "plaster", WHITE, z0=soffit_z
+            f"island_{k}_soffit_{n}", cx, yc, brim, depth, "plaster", WHITE, z0=soffit_z
         )
+    # Downlights along the middle of the brim, all the way round.
+    r = half_w + RING_BRIM_M / 2 - 0.2
+    z = soffit_z - 0.02
+    for side in (-1, 1):
+        for y in terminal._frange(ya, yb, RING_DOWNLIGHT_PITCH_M):
+            hall.downlight(
+                (cx + side * r, y, z), RING_DOWNLIGHT_LM, RING_DOWNLIGHT_BEAM_DEG
+            )
+    for yc, start in ((yb, 0.0), (ya, math.pi)):
+        count = round(math.pi * r / RING_DOWNLIGHT_PITCH_M)
+        for i in range(1, count):
+            angle = start + math.pi * i / count
+            hall.downlight(
+                (cx + r * math.cos(angle), yc + r * math.sin(angle), z),
+                RING_DOWNLIGHT_LM,
+                RING_DOWNLIGHT_BEAM_DEG,
+            )
     # Cables from the column through the pod to the ring's landside end.
     for n in range(RING_CABLES):
         angle = math.pi + math.pi * (n + 0.5) / RING_CABLES
