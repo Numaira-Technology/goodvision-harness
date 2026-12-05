@@ -60,6 +60,9 @@ GRILLE_DEPTH_M = 0.4
 # Each opening is a light well: white sides rising to the glazing, lit by
 # the daylight coming down them (photos 31, 36); depth assumed.
 OAR_WELL_M = 1.2
+# A line of LED light runs along each long edge of every opening (photos
+# 31, 51); its width assumed.
+OAR_LED_M = 0.08
 # Islands every other oar, the oars between over the aisles: 6 islands and
 # 7 aisles make the 13 oars (inferred; photos 42, 51 and 284 show islands
 # running in from the facade under the strips).
@@ -516,6 +519,14 @@ def oars(hall: Hall) -> None:
             (((x0 + x1) / 2, y1 + 0.05, zc), (width / 2 + 0.1, 0.05, hz)),
         ):
             hall.box(f"ceiling_well_{w}", centre, half, "ceiling")
+            w += 1
+        for x in (x0 - 0.12, x1 + 0.12):
+            hall.box(
+                f"ceiling_led_{w}",
+                (x, (y0 + y1) / 2, H - 0.01),
+                (OAR_LED_M / 2, (y1 - y0) / 2, 0.01),
+                "linear_led",
+            )
             w += 1
         count = max(2, round(width / GRILLE_PITCH_M))
         for i in range(count + 1):

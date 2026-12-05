@@ -72,6 +72,7 @@ SIDE = {-1: "w", 1: "e"}  # counter rows facing west and east, in object names
 OBJECT_CLASSES = (
     (r"floor", "floor"),
     (r"ceiling(_\d+|_well_\d+|_canopy)?", "ceiling"),
+    (r"ceiling_led_\d+", "luminaire"),
     (r"facade_mullion_\d+", "beam"),
     (r"facade_\w+", "glass_facade"),
     (r"outdoor_(pavement|road)", "ground"),
