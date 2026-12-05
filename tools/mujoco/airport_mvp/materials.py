@@ -21,6 +21,8 @@ class Material:
     roughness: float
     metallic: float = 0.0
     reflectance: float = 0.0  # planar mirror reflection, both renderers
+    # Self-luminous surfaces: emissiveColor = colour x emission, which Cycles
+    # reads as radiance at 683 lm/W, so a white emission of 1 is 683 cd/m2.
     emission: float = 0.0
 
 
@@ -46,6 +48,11 @@ MATERIALS: dict[str, Material] = {
     "leaf": Material("0.20 0.50 0.25 1", 0.7),
     "cloth": Material("0.5 0.5 0.5 1", 0.85),
     "skin": Material("0.8 0.65 0.55 1", 0.6),
+    # Wood-grain aluminium slats, the orange-red of Xiang'an's ceiling.
+    "wood_slat": Material("0.78 0.36 0.22 1", 0.45),
+    # A lit LED screen, its colour the picture's average, dimmed to about
+    # 300 cd/m2 as indoor screens are (outdoor ones run at 5000 or more).
+    "led_screen": Material("0.5 0.7 0.95 1", 0.2, emission=0.45),
     "blade": Material("0.75 0.75 0.78 1", 0.2, metallic=1.0),
 }
 

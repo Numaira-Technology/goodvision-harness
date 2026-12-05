@@ -219,18 +219,17 @@ class WorldWriter:
 
     # -- static layout -----------------------------------------------------
     def box(
-        self, parent: str, name: str, centre, half, yaw_deg: float = 0.0
+        self, parent: str, name: str, centre, half, euler_deg=(0.0, 0.0, 0.0)
     ) -> UsdGeom.Cube:
+        """euler_deg: about X, then Y, then Z, fixed axes (rotateXYZ)."""
         cube = UsdGeom.Cube.Define(self.stage, f"{parent}/{name}")
         cube.CreateSizeAttr(2.0)  # unit half-extent, scaled to the box
-        cube.AddTranslateOp().Set(Gf.Vec3d(*(float(v) for v in centre)))
-        if yaw_deg:
-            cube.AddRotateZOp().Set(float(yaw_deg))
+        _place(cube, centre, euler_deg)
         cube.AddScaleOp().Set(Gf.Vec3f(*(float(v) for v in half)))
         return cube
 
     def textured_box(
-        self, parent: str, name: str, centre, half, yaw_deg: float = 0.0
+        self, parent: str, name: str, centre, half, euler_deg=(0.0, 0.0, 0.0)
     ) -> UsdGeom.Mesh:
         """A box as a mesh with texture coordinates st in metres.
 
@@ -270,20 +269,24 @@ class WorldWriter:
         UsdGeom.PrimvarsAPI(mesh).CreatePrimvar(
             "st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.faceVarying
         ).Set(st)
-        mesh.AddTranslateOp().Set(Gf.Vec3d(*(float(v) for v in centre)))
-        if yaw_deg:
-            mesh.AddRotateZOp().Set(float(yaw_deg))
+        _place(mesh, centre, euler_deg)
         mesh.AddScaleOp().Set(Gf.Vec3f(*(float(v) for v in half)))
         return mesh
 
     def cylinder(
-        self, parent: str, name: str, centre, radius: float, half_height: float
+        self,
+        parent: str,
+        name: str,
+        centre,
+        radius: float,
+        half_height: float,
+        euler_deg=(0.0, 0.0, 0.0),
     ):
         cyl = UsdGeom.Cylinder.Define(self.stage, f"{parent}/{name}")
         cyl.CreateAxisAttr(UsdGeom.Tokens.z)
         cyl.CreateRadiusAttr(float(radius))
         cyl.CreateHeightAttr(float(2 * half_height))
-        cyl.AddTranslateOp().Set(Gf.Vec3d(*(float(v) for v in centre)))
+        _place(cyl, centre, euler_deg)
         return cyl
 
     def capsule(
@@ -630,6 +633,15 @@ def _write_animation(anim: UsdSkel.Animation, joints, translations, samples) -> 
             moved.Set(Vt.Vec3fArray(frame), time_code)
     if static:
         moved.Set(Vt.Vec3fArray(base))
+
+
+def _place(xformable: UsdGeom.Xformable, centre, euler_deg) -> None:
+    xformable.AddTranslateOp().Set(Gf.Vec3d(*(float(v) for v in centre)))
+    rx, ry, rz = (float(v) for v in euler_deg)
+    if rx or ry:
+        xformable.AddRotateXYZOp().Set(Gf.Vec3f(rx, ry, rz))
+    elif rz:
+        xformable.AddRotateZOp().Set(rz)
 
 
 def _world_transforms(

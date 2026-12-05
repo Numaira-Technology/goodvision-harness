@@ -8,6 +8,7 @@ looks forward and +Z is up. Waypoints are x, y in metres and yaw in degrees
 from __future__ import annotations
 
 import csv
+import math
 from pathlib import Path
 
 import numpy as np
@@ -38,7 +39,9 @@ def route_poses(route: dict, rate_hz: float) -> list[Pose]:
     pitch = route.get("camera_pitch_deg", 0.0)
     start, end = waypoints[0]["t_s"], waypoints[-1]["t_s"]
     poses = []
-    for index in range(round((end - start) * rate_hz) + 1):
+    # Up, not round: the last sample is at or past the end, which interpolate
+    # holds, so every rate records the final pose.
+    for index in range(math.ceil((end - start) * rate_hz - 1e-9) + 1):
         t = start + index / rate_hz
         x, y, yaw = interpolate(waypoints, t)
         poses.append((t, np.array([x, y, height_m]), camera_quat(yaw, pitch)))

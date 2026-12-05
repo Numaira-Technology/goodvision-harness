@@ -31,7 +31,15 @@ from pathlib import Path
 
 import materials
 
+# Xiamen Xiang'an T1 (2026 photos): white islands, dark wayfinding panels,
+# the orange-red of its wood-grain ceiling slats.
+XIANGAN_PALETTE = {
+    "island": "0.92 0.92 0.91 1",
+    "sign": "0.13 0.15 0.16 1",
+    "accent": "0.78 0.36 0.22 1",
+}
 PALETTES = [
+    XIANGAN_PALETTE,
     {
         "island": "0.20 0.36 0.62 1",
         "sign": "0.95 0.75 0.10 1",
@@ -67,7 +75,11 @@ OBJECT_CLASSES = (
     (r"wall_\w+", "wall"),
     (r"entrance_\d+", "door"),
     (r"skylight_\d+", "skylight"),
-    (r"column_\d+_\d+", "column"),
+    (r"column_\d+_\d+(_branch_\d)?", "column"),
+    (r"ceiling_slat_\d+", "ceiling_slat"),
+    (r"island_\d+_ring_\d+", "led_screen"),
+    (r"island_\d+_kiosk_\d+", "kiosk"),
+    (r"island_\d+_kiosk_screen_\d+", "kiosk"),
     (r"island_\d+_belt", "baggage_belt"),
     (r"island_\d+_backboard", "partition"),
     (r"island_\d+_sign", "sign"),
@@ -149,8 +161,9 @@ class Hall:
         material: str,
         color: str | None = None,
         yaw_deg: float = 0.0,
+        euler_deg: tuple[float, float, float] | None = None,
     ) -> None:
-        self._add(name, "box", centre, half, material, color, yaw_deg)
+        self._add(name, "box", centre, half, material, color, yaw_deg, euler_deg)
 
     def cylinder(
         self,
@@ -166,7 +179,35 @@ class Hall:
         centre = (x, y, z0 + height / 2)
         self._add(name, "cylinder", centre, (radius, height / 2), material, color, 0.0)
 
-    def _add(self, name, shape, centre, size, material, color, yaw_deg) -> None:
+    def strut(
+        self,
+        name: str,
+        start,
+        end,
+        radius: float,
+        material: str,
+        color: str | None = None,
+    ) -> None:
+        """A cylinder from start to end, at any angle."""
+        d = [b - a for a, b in zip(start, end, strict=True)]
+        length = math.sqrt(sum(v * v for v in d))
+        tilt = math.degrees(math.acos(d[2] / length))
+        heading = math.degrees(math.atan2(d[1], d[0]))
+        centre = [(a + b) / 2 for a, b in zip(start, end, strict=True)]
+        self._add(
+            name,
+            "cylinder",
+            centre,
+            (radius, length / 2),
+            material,
+            color,
+            0.0,
+            (0.0, round(tilt, 3), round(heading, 3)),
+        )
+
+    def _add(
+        self, name, shape, centre, size, material, color, yaw_deg, euler_deg=None
+    ) -> None:
         if material not in materials.MATERIALS:
             raise ValueError(
                 f"{name}: unknown material {material!r}; add it to materials.MATERIALS"
@@ -185,13 +226,131 @@ class Hall:
         }
         if color is not None:
             obj["rgba"] = [float(v) for v in color.split()]
-        if yaw_deg:
+        if euler_deg is not None and any(euler_deg):
+            # About X, then Y, then Z, fixed axes (USD's rotateXYZ).
+            obj["euler_deg"] = [float(v) for v in euler_deg]
+        elif yaw_deg:
             obj["yaw_deg"] = yaw_deg
         self.objects.append(obj)
 
 
+# Xiamen Xiang'an T1, from photos published at its fit-out (2026-01) and
+# trial runs (2026-11): white tree columns ("开花柱") branching into the
+# ceiling, a band of orange-red wood-grain slats ("602 根木纹方通" shaping a
+# dragon boat), a 360-degree LED ring screen over every check-in island and
+# rows of white self-service kiosks.
+FLOWER_TRUNK_RADIUS_M = 0.55
+FLOWER_BRANCH_RADIUS_M = 0.32
+FLOWER_SPLIT = 0.62  # of the ceiling height, where the branches start
+FLOWER_TILT_DEG = 32.0
+COLUMN_WHITE = "0.93 0.93 0.92 1"
+SLAT_PITCH_M = 0.4
+SLAT_BAND = (1.0, 10.5)  # y range over the landside aisle
+SLAT_DEPTH_M = 0.3
+RING_Z = (3.9, 4.9)  # bottom and top of the island's LED ring
+RING_MARGIN_M = 0.4  # outside the counters' bulkheads
+RING_END_SEGMENTS = 9
+KIOSK_GAP_M = 0.75  # island front to the kiosk row, clear of events at y_main + 2.3
+KIOSK_PITCH_M = 1.1
+KIOSKS_PER_ISLAND = 5
+# Content of the LED screens, as emissive colour: flight-information blue and
+# the scenic pictures' sea blues and whites.
+KIOSK_SCREEN = "0.75 0.85 0.95 1"  # a lit, mostly white self-service screen
+RING_COLOURS = (
+    "0.20 0.45 0.85 1",
+    "0.55 0.75 0.95 1",
+    "0.90 0.93 0.97 1",
+    "0.30 0.60 0.80 1",
+)
+
+
+def flower_column(hall: Hall, name: str, x: float, y: float) -> None:
+    """A white trunk opening into four branches that meet the ceiling."""
+    split = hall.height * FLOWER_SPLIT
+    hall.cylinder(name, x, y, FLOWER_TRUNK_RADIUS_M, split, "plaster", COLUMN_WHITE)
+    reach = (hall.height - split) * math.tan(math.radians(FLOWER_TILT_DEG))
+    for b in range(4):
+        heading = math.radians(45 + 90 * b)
+        top = (x + reach * math.cos(heading), y + reach * math.sin(heading))
+        hall.strut(
+            f"{name}_branch_{b}",
+            (x, y, split - 0.3),
+            (*top, hall.height),
+            FLOWER_BRANCH_RADIUS_M,
+            "plaster",
+            COLUMN_WHITE,
+        )
+
+
+def ceiling_slats(hall: Hall) -> None:
+    """Wood-grain slats across the landside aisle, their underside a long wave."""
+    x = -hall.length / 2 + SLAT_PITCH_M / 2
+    n = 0
+    y0, y1 = SLAT_BAND
+    while x < hall.length / 2:
+        phase = 2 * math.pi * x / hall.length
+        bottom = hall.height * (0.66 + 0.08 * math.cos(phase))
+        hall.box(
+            f"ceiling_slat_{n}",
+            (x, (y0 + y1) / 2, (bottom + hall.height) / 2),
+            (0.04, (y1 - y0) / 2, (hall.height - bottom) / 2),
+            "wood_slat",
+        )
+        x += SLAT_PITCH_M
+        n += 1
+
+
+def led_ring(hall: Hall, k: int, cx: float, cy: float, span: float) -> None:
+    """A stadium-shaped LED band around the island, above the counters."""
+    half_w = COUNTER_FACE_M + RING_MARGIN_M
+    zc, hz = sum(RING_Z) / 2, (RING_Z[1] - RING_Z[0]) / 2
+    straight = span / 2 - half_w
+    n = 0
+    for side in (-1, 1):
+        hall.box(
+            f"island_{k}_ring_{n}",
+            (cx + side * half_w, cy, zc),
+            (0.05, straight, hz),
+            "led_screen",
+            RING_COLOURS[n % len(RING_COLOURS)],
+        )
+        n += 1
+    chord = 2 * half_w * math.sin(math.pi / (2 * RING_END_SEGMENTS))
+    for end in (-1, 1):
+        for i in range(RING_END_SEGMENTS):
+            angle = math.pi * (i + 0.5) / RING_END_SEGMENTS
+            ex = cx - half_w * math.cos(angle)
+            ey = cy + end * (straight + half_w * math.sin(angle))
+            # Along the arc's tangent (sin a, end cos a), as the box's long axis.
+            yaw = math.degrees(math.atan2(end * math.cos(angle), math.sin(angle)))
+            hall.box(
+                f"island_{k}_ring_{n}",
+                (ex, ey, zc),
+                (chord / 2, 0.05, hz),
+                "led_screen",
+                RING_COLOURS[n % len(RING_COLOURS)],
+                yaw_deg=round(yaw, 3),
+            )
+            n += 1
+
+
+def kiosk_row(hall: Hall, k: int, cx: float, y: float) -> None:
+    """White self-service check-in kiosks facing the landside aisle."""
+    for n in range(KIOSKS_PER_ISLAND):
+        x = cx + (n - (KIOSKS_PER_ISLAND - 1) / 2) * KIOSK_PITCH_M
+        hall.box(f"island_{k}_kiosk_{n}", (x, y, 0.75), (0.3, 0.25, 0.75), "laminate")
+        hall.box(
+            f"island_{k}_kiosk_screen_{n}",
+            (x, y - 0.26, 1.25),
+            (0.22, 0.01, 0.16),
+            "led_screen",
+            KIOSK_SCREEN,
+        )
+
+
 def build_hall(hall: Hall, rng: random.Random) -> dict:
-    palette = rng.choice(PALETTES)
+    # Half the halls take Xiang'an's colours, the customer's terminal.
+    palette = PALETTES[0] if rng.random() < 0.5 else rng.choice(PALETTES[1:])
     L, D, H = hall.length, hall.depth, hall.height
     x0 = -L / 2
 
@@ -220,6 +379,8 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
     # Skylight strips under the ceiling, one per column bay along the hall.
     for n, y in enumerate(_frange(hall.column_spacing / 2, D, hall.column_spacing)):
         hall.box(f"skylight_{n}", (0, y, H - 0.05), (L / 2 - 4, 1.2, 0.02), "skylight")
+
+    ceiling_slats(hall)
 
     # Check-in islands: perpendicular to the landside facade, one structural
     # bay apart along X. Columns stand on the island centre lines, so the
@@ -257,6 +418,8 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
             "sign",
             palette["sign"],
         )
+        led_ring(hall, k, cx, cy, span)
+        kiosk_row(hall, k, cx, island_y0 - KIOSK_GAP_M)
         for side in (-1, 1):
             face = cx + side * COUNTER_FACE_M
             # A bulkhead over each counter row carries the counter displays,
@@ -369,7 +532,7 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
         for j, y in enumerate(_frange(hall.column_spacing, D, hall.column_spacing)):
             if abs(x - sec_x) < 9 and y < 14 + lanes * 5:
                 continue
-            hall.cylinder(f"column_{i}_{j}", x, y, 0.6, H, "plaster")
+            flower_column(hall, f"column_{i}_{j}", x, y)
 
     # Seating zones along the landside aisle and an information desk.
     for z in range(rng.randint(2, 4)):

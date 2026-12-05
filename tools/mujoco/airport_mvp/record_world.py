@@ -91,32 +91,28 @@ class Looks:
         )
 
 
+def _euler(obj: dict) -> tuple[float, float, float]:
+    """An object's rotation about X, then Y, then Z (layout v3)."""
+    return tuple(obj.get("euler_deg", (0.0, 0.0, obj.get("yaw_deg", 0.0))))
+
+
 def _layout(writer: world.WorldWriter, layout: dict, looks: Looks) -> None:
     for obj in layout["objects"]:
+        name, centre, rotation = obj["name"], obj["pos"], _euler(obj)
         if obj["shape"] == "box" and looks.textured(obj["material"]):
             gprim = writer.textured_box(
-                "/World/Layout",
-                obj["name"],
-                obj["pos"],
-                obj["size"],
-                obj.get("yaw_deg", 0.0),
+                "/World/Layout", name, centre, obj["size"], rotation
             )
         elif obj["shape"] == "box":
-            gprim = writer.box(
-                "/World/Layout",
-                obj["name"],
-                obj["pos"],
-                obj["size"],
-                obj.get("yaw_deg", 0.0),
-            )
+            gprim = writer.box("/World/Layout", name, centre, obj["size"], rotation)
         elif obj["shape"] == "cylinder":
             radius, half = obj["size"]
             gprim = writer.cylinder(
-                "/World/Layout", obj["name"], obj["pos"], radius, half
+                "/World/Layout", name, centre, radius, half, rotation
             )
         else:
             raise ValueError(
-                f"{obj['name']}: unknown shape {obj['shape']!r}; use box or cylinder"
+                f"{name}: unknown shape {obj['shape']!r}; use box or cylinder"
             )
         writer.bind(gprim.GetPrim(), looks(obj["material"], obj.get("rgba")))
         writer.label(gprim.GetPrim(), obj["class"])
