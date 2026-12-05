@@ -81,6 +81,7 @@ data
 **/logs
 **/output
 **/outputs
+tools/isaac_sim/fukuoka_1f/trials
 **/tmp
 artifacts
 media
