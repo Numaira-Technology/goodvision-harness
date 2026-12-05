@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-VERSION = 1  # bump when the drawing changes; files are named with it
+VERSION = 2  # bump when the drawing changes; files are named with it
 PX_PER_M = 128
 FONT_URL = (
     "https://github.com/notofonts/noto-cjk/raw/Sans2.004/"
@@ -37,7 +37,7 @@ PANEL_BLACK = (0.02, 0.02, 0.02)  # an LED panel's own colour, linear RGB
 WHITE = (255, 255, 255)
 XIAMEN_BLUE = (0, 76, 160)
 PANEL_M = 8.0  # a ring shows a sequence of captions, each about this wide
-INTERNATIONAL = {"A", "B", "C"}  # islands A-C west of the boat, D-F east
+INTERNATIONAL = {"F"}  # photo 284: "国际/港/澳/台 F13-23"
 
 
 def font(out: Path) -> Path:

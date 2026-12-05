@@ -38,6 +38,60 @@ as the scale).
 | Security to furthest gate | 640 m | 6af7c3f6 |
 | Opening | night of 2026-12-23, Gaoqi closes 2026-12-24 | 6a125d62 |
 
+## Site plan from satellite imagery
+
+Measured 2026-12-05 on Esri World Imagery tiles at zoom 18 (0.543 m a
+pixel at this latitude), stitched and rotated onto the boat's axis. The
+imagery predates opening (site works still visible) and stays out of the
+repository, like the photos. OpenStreetMap (Overpass API, ODbL) maps the two
+runways but not the terminal; their ends, projected onto the tiles, fall on
+the runway strips, which checks the tiles' georeferencing.
+
+Frame: origin at the middle of the boat skylight, x along the boat's axis,
+y towards landside (the GTC). Readings are to about ±3 m: roof edges and
+parapets are not sharp at this resolution.
+
+| Element | Value | Basis |
+| --- | --- | --- |
+| Runways (OSM) | 07/25: 3803 m, bearing 237.7°; 06/24: 3523 m, bearing 57.6° | OSM ways, measured between their end nodes |
+| Terminal plan | X: a main building with four piers leaving its corners diagonally | measured |
+| Boat axis | bearing about 148°/328°, perpendicular to the runways; landside faces about 238° | measured |
+| Boat skylight | about 250 m long (x −125 to +127), about 33 m wide at mid-length, a lens tapering to points | measured |
+| Oar skylights | 13 a side (stated) at about 18 m pitch (x −108 to +108), 40-88 m either side of the axis | measured |
+| Main building roof | about 300 m along x; about 270 m deep (y −140 to +128) | measured |
+| Landside facade | at y about +128, about 300 m long, facing the GTC across the curb road | measured |
+| Piers | four, about 40 m wide, leaving at about 45° from the main building's corners | measured |
+
+Structure from motion does not recover the hall from the public videos
+(tried 2026-12-05, COLMAP 4.2 via pycolmap, SIFT, sequential matching): the
+official tour (7699502194597563049, 52-80 s, 140 frames) cuts every 3 s and
+falls apart into five unconnected pieces, the largest only the dock wall;
+the walkthrough (7650441149425196517, 226-330 s, 313 frames) gives ten
+pieces of up to 64 frames, mostly close-ups of the ceiling, the wall and the
+presenter, with no common frame to tie the islands to the boat. Placing the
+islands needs single-photo calibration or the drawings instead.
+
+How the plan and the photos fit together, as `xiangan_t1.py` now builds it:
+
+- The boat runs **parallel** to the landside facade along the middle of the
+  building, about 128 m in from it.
+- The islands run in from the facade towards the boat, their pods at the
+  landside end (photos 51, 284: the pod faces the camera, the boat and its
+  tree columns beyond the islands' far ends). Photo 284 shows F, E and D in
+  a row.
+- Islands on every other oar, the oars between over the aisles (inferred):
+  6 islands and 7 aisles make the 13 oars at 18 m, so islands 36 m apart,
+  symmetric about the boat's middle, in the oars' blades 40-88 m from the
+  facade.
+- Domestic security is beyond the boat (photo 51 shows the dock wall past
+  it; photo 173 the security line under the mezzanine). Its distance from
+  the boat is assumed.
+- Island F's international counters are 13-23 (photo 284's sign), one side
+  of the island: the 12 and 11 split.
+- We model the middle 180 m of the facade (islands B-E) and from the facade
+  to security, 162 m. Whether the glazed facade stands under the roof edge
+  or behind a canopy is not known; the model puts it at the roof edge.
+
 ## What the hall looks like
 
 **Check-in island** (36, 37, 47, 90, 169, 206, 209, 284, 330). A long island of
@@ -86,7 +140,7 @@ Douyin 7650441149425196517 at 300-390 s); a red-brick 大厝 facade with arches
 | Element | Value | Basis |
 | --- | --- | --- |
 | Islands | 6 | stated |
-| Counters per island | 23 (12 and 11 on the two sides, or 23 on one) | stated total; split assumed |
+| Counters per island | 23: 12 and 11 on the two sides | stated total; split from photo 284 (F13-23 international) |
 | Counter pitch | 2.0-2.4 m | measured for Chinese halls in terminal-survey-20261204.md; 37 consistent |
 | Ring bottom / height | about 4 m / about 1 m | measured: about 2.3 and 0.6 adult heights in 284 |
 | Ring plan | stadium around the island, about 1 m outside the counters | measured in 209, 330 |
@@ -94,8 +148,9 @@ Douyin 7650441149425196517 at 300-390 s); a red-brick 大厝 facade with arches
 | Kiosk | about 1.6 m tall, 0.5 m wide, 1 m apart | assumed (typical); spacing measured in 39 |
 | Boat louvres | 602 | stated |
 | Boat strip skylights | 13 a side | stated |
-| Ceiling height | 14-20 m, highest at the boat | assumed; photos show no scale up there |
-| Hall length, island spacing | unknown | no post gives them; keep the generator's values |
+| Ceiling height | about 18 m | measured roughly in 42: about 14 ring heights from the ring's top to the ceiling up a column |
+| Building plan | about 300 × 270 m; boat about 250 × 33 m | measured on satellite imagery (above) |
+| Island positions, security line | unknown | not visible from above; next from the Douyin walkthrough |
 
 ## Sources
 
@@ -121,3 +176,15 @@ Douyin videos are at `https://www.douyin.com/video/<id>`:
   security 420-515 s).
 - 7699502194597563049: official tour with captions naming each space (值机岛
   环形屏, 龙舟天窗, 国内/国际出发安检).
+
+Maps:
+
+- Esri World Imagery, `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer`,
+  zoom 15 for the site and 18 for the terminal (24.5365-24.5525 N,
+  118.3495-118.3675 E). Read for measurement only, not copied in.
+- OpenStreetMap via the Overpass API (`aeroway` within 24.50-24.58 N,
+  118.31-118.40 E), © OpenStreetMap contributors, ODbL.
+
+Not Xiang'an: photos 183-191, 199 and 200 are a speculative northern
+expansion of Gaoqi (T5) posted with Xiang'an tags; they are not evidence
+for anything here.

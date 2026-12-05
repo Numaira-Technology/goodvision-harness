@@ -49,7 +49,6 @@ MATERIALS: dict[str, Material] = {
     "machine": Material("0.75 0.76 0.78 1", 0.4),
     "planter": Material("0.45 0.35 0.25 1", 0.6),
     "leaf": Material("0.20 0.50 0.25 1", 0.7),
-    "bark": Material("0.35 0.27 0.20 1", 0.9),
     "cloth": Material("0.5 0.5 0.5 1", 0.85),
     "skin": Material("0.8 0.65 0.55 1", 0.6),
     # Wood-grain aluminium louvres of Xiang'an's dragon boat: their median

@@ -71,14 +71,14 @@ SIDE = {-1: "w", 1: "e"}  # counter rows facing west and east, in object names
 # data in layout.json and the world recording, never inferred by readers.
 OBJECT_CLASSES = (
     (r"floor", "floor"),
-    (r"ceiling", "ceiling"),
+    (r"ceiling(_\d+)?", "ceiling"),
     (r"facade_\w+", "glass_facade"),
     (r"wall_\w+", "wall"),
     (r"entrance_\d+", "door"),
     (r"skylight_\d+", "skylight"),
     (r"column_\d+_\d+(_branch_\d)?", "column"),
-    (r"(ceiling_slat_\d+|boat_louvre_[we]_\d+)", "ceiling_slat"),
-    (r"boat_(spine|frame_[we]_\d+)", "beam"),
+    (r"(ceiling_slat_\d+|boat_louvre_[la]_\d+_\d+)", "ceiling_slat"),
+    (r"boat_(spine|frame_[la]_\d+|mullion_\d+)", "beam"),
     (r"island_\d+_ring_((fascia|back)_)?\d+", "led_screen"),
     (r"security_banner", "led_screen"),
     (r"island_\d+_pod", "information_desk"),
@@ -106,7 +106,7 @@ OBJECT_CLASSES = (
     (r"(info_sign|wayfinding_\d+|wayfinding_icon_\d+)", "sign"),
     (r"bin_\d+", "bin"),
     (r"planter_\d+", "planter"),
-    (r"plant_\d+(_trunk|_frond_\d+)?", "plant"),
+    (r"plant_\d+", "plant"),
 )
 
 
@@ -639,11 +639,12 @@ def corridors(hall: Hall, layout: dict) -> dict:
 
     The landside aisle runs along y_main, the far aisle along y_far, and the
     island aisles along x = each midpoint between adjacent islands. The scene
-    gives y_main and x_east (where the hall ends for patrols) in its layout.
+    gives y_main and x_east (where the hall ends for patrols) in its layout,
+    and may give y_far; by default it runs just past the islands' far ends.
     """
     return {
         "y_main": layout["y_main"],
-        "y_far": layout["island_y0"] + hall.island_length + 2.5,
+        "y_far": layout.get("y_far", layout["island_y0"] + hall.island_length + 2.5),
         "aisle_xs": [(a + b) / 2 for a, b in itertools.pairwise(layout["island_xs"])],
         "x_west": -hall.length / 2 + 6,
         "x_east": layout["x_east"],
@@ -695,25 +696,29 @@ def floor_illuminance(lights: dict, x: float, y: float) -> float:
     return total
 
 
-def light_hall(hall: Hall, rng: random.Random) -> dict:
-    """Daylight and a grid of ceiling luminaires, as physical quantities."""
+def light_hall(hall: Hall, rng: random.Random, scene: Scene) -> dict:
+    """Daylight and a grid of ceiling luminaires, as physical quantities.
+
+    The grid skips where the scene's roof is open, and hangs each luminaire
+    under the ceiling above it.
+    """
     cct = round(rng.uniform(*LED_CCT_K), -1)
     flux = round(luminaire_flux_lm(DEPARTURE_HALL_LUX, LUMINAIRE_SPACING_M))
     half = LUMINAIRE_SPACING_M / 2
+    grid = itertools.product(
+        _frange(-hall.length / 2 + half, hall.length / 2, LUMINAIRE_SPACING_M),
+        _frange(half, hall.depth, LUMINAIRE_SPACING_M),
+    )
+    mounts = [(x, y, scene.ceiling_z(hall, x, y)) for x, y in grid]
     luminaires = [
         {
             "name": f"downlight_{n}",
-            "pos": [round(x, 3), round(y, 3), hall.height - LUMINAIRE_DROP_M],
+            "pos": [round(x, 3), round(y, 3), round(z - LUMINAIRE_DROP_M, 3)],
             "flux_lm": flux,
             "beam_half_angle_deg": LUMINAIRE_BEAM_HALF_ANGLE_DEG,
             "cct_k": cct,
         }
-        for n, (x, y) in enumerate(
-            itertools.product(
-                _frange(-hall.length / 2 + half, hall.length / 2, LUMINAIRE_SPACING_M),
-                _frange(half, hall.depth, LUMINAIRE_SPACING_M),
-            )
-        )
+        for n, (x, y, z) in enumerate(m for m in mounts if m[2] is not None)
     ]
     return {
         "daylight": {
@@ -990,8 +995,10 @@ class Scene(Protocol):
     hall() sizes it; build() adds its objects to the hall and returns its
     navigation annotations, which are all the scenario reads: island_xs and
     island_y0 (where islands, counters and queues are), y_main (the landside
-    aisle's centre line), x_east (where patrols and walkers turn back) and
-    route_end_x (where the patrol ends).
+    aisle's centre line), optionally y_far (the far aisle's), x_east (where
+    patrols and walkers turn back) and route_end_x (where the patrol ends).
+    ceiling_z() says where a ceiling luminaire at (x, y) mounts, or None
+    where the roof is open to the sky.
     """
 
     name: str
@@ -999,6 +1006,8 @@ class Scene(Protocol):
     def hall(self, rng: random.Random) -> Hall: ...
 
     def build(self, hall: Hall, rng: random.Random) -> dict: ...
+
+    def ceiling_z(self, hall: Hall, x: float, y: float) -> float | None: ...
 
 
 @dataclass
@@ -1026,6 +1035,9 @@ class GeneratedScene:
 
     def build(self, hall: Hall, rng: random.Random) -> dict:
         return build_hall(hall, rng)
+
+    def ceiling_z(self, hall: Hall, x: float, y: float) -> float | None:
+        return hall.height
 
 
 def generate(
@@ -1065,7 +1077,7 @@ def generate(
         "hall": {"length": hall.length, "depth": hall.depth, "height": hall.height},
         "objects": hall.objects,
         # Its own stream, so lighting leaves the hall, people and route alone.
-        "lights": light_hall(hall, random.Random(f"{seed}-lights")),
+        "lights": light_hall(hall, random.Random(f"{seed}-lights"), scene),
     }
     (out / "layout.json").write_text(json.dumps(layout_doc, indent=1) + "\n")
     (out / "people.json").write_text(json.dumps({"actors": actors}, indent=2) + "\n")

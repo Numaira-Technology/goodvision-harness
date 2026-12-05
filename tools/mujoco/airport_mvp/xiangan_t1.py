@@ -1,19 +1,25 @@
-"""Xiamen Xiang'an T1's departure hall, built from public photos.
+"""Xiamen Xiang'an T1's departure hall, built from public photos and maps.
 
-The scene the customer will recognise: six check-in islands of 23 counters,
-each under a 360-degree LED ring, either side of the dragon-boat skylight that
-runs down the hall's middle to the domestic security entrance. Everything here
-comes from xiangan-t1-survey-20261205.md, where each figure is marked stated,
-measured from photos or assumed; replace them with the drawings when we get
-them. The geometry is fixed; the seed only places people and events and picks
-the lights' colour temperature.
+The scene the customer will recognise: check-in islands of 23 counters, each
+under a 360-degree LED ring, running in from the landside facade towards the
+dragon-boat skylight, which crosses the building parallel to the facade, with
+domestic security beyond it. The satellite survey fixes the plan: the boat's
+axis 128 m in from the facade, 13 strip skylights (the oars) a side at 18 m
+pitch, the islands between them. We model the middle 180 m of the 300 m
+facade: islands B-E of A-F and the boat's middle, cut by end walls.
+
+Everything here comes from xiangan-t1-survey-20261205.md, where each figure
+is marked stated, measured (from photos or satellite imagery) or assumed;
+replace them with the drawings when we get them. The geometry is fixed; the
+seed only places people and events and picks the lights' colour temperature.
 
     python tools/mujoco/airport_mvp/xiangan_t1.py --seed 7 \
         --out outputs/mujoco/xiangan-7
 
 Writes the same files as generate_terminal.py, which plays the scenario.
-Axes as there: +X along the hall, +Y from the landside facade (y = 0) toward
-airside, +Z up, metres. The boat's axis is x = 0.
+Axes as there: +X along the facade, +Y from the landside facade (y = 0)
+toward airside, +Z up, metres. x = 0 is the middle of the boat and of the
+building.
 """
 
 from __future__ import annotations
@@ -29,18 +35,25 @@ from pathlib import Path
 import generate_terminal as terminal
 from generate_terminal import COUNTER_FACE_M, SIDE, Hall
 
-ISLANDS = 6  # stated
+# Plan, measured on satellite imagery (survey, "Site plan").
+HALL = {"length": 180.0, "depth": 162.0, "height": 18.0}  # height: photo 42
+OAR_PITCH_M = 18.0  # measured: 13 strip skylights a side, x -108 to +108
+OAR_BLADE_Y = (40.0, 88.0)  # measured: the wide part, from the facade
+OAR_BLADE_WIDTH_M = 3.0  # measured, roughly
+OAR_SHAFT_WIDTH_M = 1.0  # the narrow part on to the boat; assumed
+# Islands every other oar, the oars between over the aisles: 6 islands and
+# 7 aisles make the 13 oars (inferred; photos 42, 51 and 284 show islands
+# running in from the facade under the strips).
+ISLAND_PITCH_M = 2 * OAR_PITCH_M
+ISLAND_LETTERS = "BCDE"  # of A-F, west to east; the order is assumed
+ISLANDS = len(ISLAND_LETTERS)  # modelled; 6 stated
 COUNTERS = 23  # per island, stated (138 in all); 12 on the west row, 11 east
 COUNTER_PITCH_M = 2.2  # survey of Chinese halls; consistent with photo 37
 QUEUE_DEPTH_M = 5.5
 AISLE_WIDTH_M = 8.5
 ISLAND_LENGTH_M = 29.0  # holds 12 counters at COUNTER_PITCH_M
-ISLAND_Y0 = 18.0  # leaves room for the end pod and kiosks off the main aisle
-Y_MAIN = 8.0
-# The boat's concourse between islands C and D: wider than an island aisle,
-# room for its tree columns and planters.
-CENTRE_GAP_M = 36.0
-HALL = {"length": 180.0, "depth": 66.0, "height": 16.0}  # assumed
+ISLAND_Y0 = 50.0  # the pods just inside the oars' blades
+Y_MAIN = ISLAND_Y0 - 10.0  # the landside aisle, in front of the pods
 
 WHITE = "0.93 0.93 0.92 1"
 SIGN_BLACK = "0.10 0.11 0.12 1"
@@ -58,7 +71,6 @@ RING_Z = (4.0, 5.0)  # measured: about 2.3 and 0.6 adult heights in photo 284
 RING_FASCIA_M = 0.4  # white band above the screen
 RING_BACK_M = 0.08  # the ring's dark structure behind the screen
 RING_SCREEN_M = 0.02
-ISLAND_LETTERS = "ABCDEF"  # west to east; assumed, the photos show A-C west
 RING_MARGIN_M = 0.6  # outside the counters' bulkheads
 RING_END_SEGMENTS = 9
 POD_RADIUS_M = 2.6  # measured: about 6 m across in photos 36 and 47
@@ -66,27 +78,39 @@ POD_WALL_RADIUS_M = 1.6
 KIOSKS_PER_SIDE = 4  # either side of the pod
 KIOSK_PITCH_M = 1.0  # measured in photo 39
 
-BOAT_Y = (3.0, 63.0)  # landside facade to security
-BOAT_HALF_WIDTH_M = 12.0
-BOAT_LOUVRES = 602  # stated: 301 a side
-BOAT_DEEPEST_M = 8.0  # below the ceiling at mid-length; assumed
-BOAT_SHALLOWEST_M = 2.0  # at the ends
-OARS_PER_SIDE = 13  # stated: strip skylights each side
-# Louvre half thickness along the axis and half depth: 4 x 8 cm at 0.2 m
-# pitch leaves gaps for the skylight to show through, as in photo 283.
-LOUVRE_HALF = (0.02, 0.04)
+# The boat, 同舟竞渡: a lens in plan, measured on satellite imagery.
+BOAT_AXIS_Y = 128.0  # measured: from the landside facade
+BOAT_HALF_LENGTH_M = 125.0  # measured: about 250 m tip to tip
+BOAT_HALF_WIDTH_M = 16.5  # measured: about 33 m at mid-length
+LOUVRES_PER_SIDE = 301  # stated: 602 louvres; 0.83 m apart over 250 m
+# The louvres' lower ends dip toward the boat's tips.
+BOAT_DROP_MID_M = 5.0  # below the ceiling at mid-length; assumed
+BOAT_DROP_END_M = 9.0  # at the tips; assumed from photo 277
+LOUVRE_BENDS = (
+    0.0,
+    0.4,
+    0.65,
+    0.82,
+    0.93,
+    1.0,
+)  # where a louvre bends, across its flank
+# Louvres run across the flanks only, from the gunwale in to 0.3 of the
+# half width; the middle is open glazing over a white spine and V ribs
+# (photo 283). 10 x 16 cm louvres.
+LOUVRE_INNER = 0.3
+LOUVRE_HALF = (0.05, 0.08)
 SPINE_HALF_M = 0.6  # the white spine under the keel skylight
 SPINE_DROP_M = 0.6
-OAR_LENGTH_M = 16.0
-STRIP_OFFSET_M = 5.0  # louvred strip skylights either side of an island aisle
-STRIP_WIDTH_M = 2.4
-TREE_COLUMN_X = 7.0
-TREE_COLUMN_YS = (14.0, 26.0, 38.0)
+RIB_REACH_M = 4.0  # a V rib runs this far along from the spine to a flank
+CEILING_BANDS = 60  # the roof opening follows the boat's plan in 3 m steps
+MULLION_PITCH_M = 1.5  # the glazing's white grid
+FLANK = {-1: "l", 1: "a"}  # the boat's landside and airside flanks, in names
+# Tree columns at the gunwales on the islands' lines (photos 51, 284).
+TREE_COLUMN_DY = 12.0
 TREE_SPLIT = 0.45  # of the ceiling height: the branches open low (photo 279)
-PALM_HEIGHT_M = 4.5
-PALM_FRONDS = 8
+COLUMN_YS = (9.0, 27.0, 45.0, 63.0, 81.0, 99.0)  # plain columns, 18 m grid
 
-SECURITY_Y = 58.0
+SECURITY_Y = 152.0  # beyond the boat (photos 51, 173); assumed distance
 E_GATES = 8
 E_GATE_PITCH_M = 3.0
 
@@ -107,21 +131,29 @@ class XiangAnScene:
             aisle_width=AISLE_WIDTH_M,
         )
 
+    def ceiling_z(self, hall: Hall, x: float, y: float) -> float | None:
+        """The roof; over the boat, the louvres' underside, which carries
+        lights (Douyin 7650441149425196517 at 270 s)."""
+        if abs(y - BOAT_AXIS_Y) < _boat_half(x):
+            return _hull_z(hall, abs(y - BOAT_AXIS_Y), x) - 0.2
+        return hall.height
+
     def build(self, hall: Hall, rng: random.Random) -> dict:
-        island_xs = island_positions(hall)
+        island_xs = island_positions()
         shell(hall)
         boat(hall)
+        oars(hall)
         for k, cx in enumerate(island_xs):
             island(hall, k, cx)
-        ceiling_strips(hall, island_xs)
         columns(hall, island_xs)
         security(hall)
-        signs_and_planters(hall, island_xs)
+        signs_and_bins(hall, island_xs)
         east = hall.length / 2 - 6
         return {
             "island_xs": island_xs,
             "island_y0": ISLAND_Y0,
             "y_main": Y_MAIN,
+            "y_far": BOAT_AXIS_Y,  # the far patrol runs under the boat
             "x_east": east,
             "route_end_x": east - 2,
         }
@@ -130,17 +162,15 @@ class XiangAnScene:
 SCENE = XiangAnScene()
 
 
-def island_positions(hall: Hall) -> list[float]:
-    """Islands A-C west of the boat, D-F east, one island pitch apart."""
-    half = ISLANDS // 2
-    west = [-CENTRE_GAP_M / 2 - n * hall.island_pitch for n in range(half)]
-    return sorted(west) + [-x for x in reversed(sorted(west))]
+def island_positions() -> list[float]:
+    """Island centres on every other oar, symmetric about the boat's middle."""
+    return [ISLAND_PITCH_M * (k - (ISLANDS - 1) / 2) for k in range(ISLANDS)]
 
 
 def shell(hall: Hall) -> None:
     L, D, H = hall.length, hall.depth, hall.height
     hall.box("floor", (0, D / 2, -0.05), (L / 2, D / 2, 0.05), "stone_floor")
-    hall.box("ceiling", (0, D / 2, H + 0.1), (L / 2, D / 2, 0.1), "ceiling")
+    ceiling(hall)
     for name, y in (("facade_landside", -0.1), ("facade_airside", D + 0.1)):
         hall.box(
             name, (0, y, H / 2), (L / 2, 0.1, H / 2), "glass", "0.55 0.70 0.80 0.35"
@@ -151,101 +181,151 @@ def shell(hall: Hall) -> None:
         hall.box(f"entrance_{index}", (x, 0.15, 1.6), (2.0, 0.05, 1.6), "door")
 
 
-def _boat_edge(t: float) -> tuple[float, float, float]:
-    """Half width, y and bottom depth below the ceiling, at t in [0, 1]."""
-    s = math.sin(math.pi * t)
-    half = 1.5 + (BOAT_HALF_WIDTH_M - 1.5) * s**0.5
-    y = BOAT_Y[0] + t * (BOAT_Y[1] - BOAT_Y[0])
-    depth = BOAT_SHALLOWEST_M + (BOAT_DEEPEST_M - BOAT_SHALLOWEST_M) * s**0.8
-    return half, y, depth
+def ceiling(hall: Hall) -> None:
+    """The roof, open over the boat: sun and sky come in through the louvres.
+
+    Bands along the hall, each open as wide as the boat is there, so no sky
+    shows beside its narrowing ends.
+    """
+    L, D, H = hall.length, hall.depth, hall.height
+    n = 0
+    for k in range(CEILING_BANDS):
+        xa = -L / 2 + L * k / CEILING_BANDS
+        xb = -L / 2 + L * (k + 1) / CEILING_BANDS
+        half = max(_boat_half(xa), _boat_half(xb))
+        for y0, y1 in ((0.0, BOAT_AXIS_Y - half), (BOAT_AXIS_Y + half, D)):
+            hall.box(
+                f"ceiling_{n}",
+                ((xa + xb) / 2, (y0 + y1) / 2, H + 0.1),
+                ((xb - xa) / 2, (y1 - y0) / 2, 0.1),
+                "ceiling",
+            )
+            n += 1
 
 
-def _hull_z(hall: Hall, x: float, t: float) -> float:
-    """Height of the hull's underside at |x| from the axis, at t along it."""
-    half, _, depth = _boat_edge(t)
-    f = min(1.0, max(0.0, (abs(x) - SPINE_HALF_M) / (half - SPINE_HALF_M)))
-    return hall.height - SPINE_DROP_M - f * (depth - SPINE_DROP_M)
+def _lens(x: float) -> float:
+    """1 at the boat's mid-length, 0 at its tips: an ellipse in plan."""
+    return math.sqrt(max(0.0, 1 - (x / BOAT_HALF_LENGTH_M) ** 2))
+
+
+def _boat_half(x: float) -> float:
+    return BOAT_HALF_WIDTH_M * _lens(x)
+
+
+def _hull_z(hall: Hall, d: float, x: float) -> float:
+    """Height of the louvres' underside at d from the axis, x along it.
+
+    Across a flank the hull is a quarter circle: level at the glazing,
+    plunging at the gunwale (photo 60), so the louvres make a U; toward the
+    tips the gunwale dives deeper (photo 277).
+    """
+    half = _boat_half(x)
+    drop = BOAT_DROP_MID_M + (BOAT_DROP_END_M - BOAT_DROP_MID_M) * (1 - _lens(x)) ** 1.5
+    inner = LOUVRE_INNER * half
+    f = min(1.0, max(0.0, (d - inner) / max(half - inner, 1e-6)))
+    return (
+        hall.height - SPINE_DROP_M - (1 - math.sqrt(1 - f * f)) * (drop - SPINE_DROP_M)
+    )
 
 
 def boat(hall: Hall) -> None:
-    """同舟竞渡: an upturned hull of wood-grain louvres (photos 273, 283, 475).
+    """同舟竞渡: an upturned hull of wood-grain louvres (photos 60, 172, 277).
 
-    A white spine runs down the axis under the keel skylight. Each louvre
-    runs across the boat, from the spine down to the gunwale: the gunwales
-    bow out to mid-length and sweep up toward the ends, so the louvres'
-    lower ends trace the hull. White frames cross it at the oars, and 13
-    strip skylights, the oars, reach out from each side.
+    Along the middle, open glazing on a white grid, with a white spine and
+    V ribs under it. On each flank louvres run across the boat from the
+    glazing's edge down to the gunwale, which bows out to mid-length and
+    dives toward the tips. The hall's end walls cut the boat: it is 250 m
+    long, the hall 180 m.
     """
-    H = hall.height
-    length = BOAT_Y[1] - BOAT_Y[0]
+    L, H, A = hall.length, hall.height, BOAT_AXIS_Y
     hall.box(
         "boat_spine",
-        (0, sum(BOAT_Y) / 2, H - SPINE_DROP_M / 2),
-        (SPINE_HALF_M, length / 2, SPINE_DROP_M / 2),
+        (0, A, H - SPINE_DROP_M / 2),
+        (L / 2, SPINE_HALF_M, SPINE_DROP_M / 2),
         "plaster",
         WHITE,
     )
-    per_side = BOAT_LOUVRES // 2
-    frames = {
-        round((k + 1) * per_side / (OARS_PER_SIDE + 1)) for k in range(OARS_PER_SIDE)
-    }
-    for side in (-1, 1):
-        for n in range(per_side):
-            t = (n + 0.5) / per_side
-            half, y, depth = _boat_edge(t)
-            run, drop = half - SPINE_HALF_M, depth - SPINE_DROP_M
-            tilt = math.degrees(math.atan2(drop, run))
-            centre = (side * (SPINE_HALF_M + run / 2), y, H - SPINE_DROP_M - drop / 2)
-            span = math.hypot(run, drop) / 2
-            rotation = (0.0, round(tilt, 3), 0.0 if side > 0 else 180.0)
-            hall.box(
-                f"boat_louvre_{SIDE[side]}_{n}",
-                centre,
-                (span, LOUVRE_HALF[0], LOUVRE_HALF[1]),
-                "wood_slat",
-                euler_deg=rotation,
-            )
-            if n in frames:
-                hall.box(
-                    f"boat_frame_{SIDE[side]}_{n}",
-                    (centre[0], y, centre[2] + 0.2),
-                    (span, 0.08, 0.15),
-                    "plaster",
-                    WHITE,
-                    euler_deg=rotation,
-                )
-    n = 0
-    hall.box(
-        f"skylight_{n}",
-        (0, sum(BOAT_Y) / 2, H - 0.05),
-        (BOAT_HALF_WIDTH_M, (BOAT_Y[1] - BOAT_Y[0]) / 2 - 4, 0.02),
-        "skylight",
-    )
-    for side in (-1, 1):
-        for k in range(OARS_PER_SIDE):
-            t = (k + 1) / (OARS_PER_SIDE + 1)
-            half, y, _ = _boat_edge(t)
-            n += 1
-            hall.box(
-                f"skylight_{n}",
-                (side * (half + OAR_LENGTH_M / 2), y, H - 0.05),
-                (OAR_LENGTH_M / 2, 0.6, 0.02),
-                "skylight",
-            )
-
-
-def ceiling_strips(hall: Hall, island_xs: list[float]) -> None:
-    """Louvred strip skylights in pairs over each island aisle (photos 36, 285)."""
-    n = 1 + 2 * OARS_PER_SIDE  # after the boat's keel and oars
-    for a, b in itertools.pairwise(island_xs):
-        mid = (a + b) / 2
-        if abs(mid) < BOAT_HALF_WIDTH_M:
+    pitch = 2 * BOAT_HALF_LENGTH_M / LOUVRES_PER_SIDE
+    for n in range(LOUVRES_PER_SIDE):
+        x = -BOAT_HALF_LENGTH_M + (n + 0.5) * pitch
+        if abs(x) > L / 2 - 0.3:
             continue
-        for dx in (-STRIP_OFFSET_M, STRIP_OFFSET_M):
+        half = _boat_half(x)
+        inner = LOUVRE_INNER * half
+        ds = [inner + f * (half - inner) for f in LOUVRE_BENDS]
+        for side in (-1, 1):
+            for k, (da, db) in enumerate(itertools.pairwise(ds)):
+                za, zb = _hull_z(hall, da, x), _hull_z(hall, db, x)
+                tilt = math.degrees(math.atan2(side * (zb - za), db - da))
+                hall.box(
+                    f"boat_louvre_{FLANK[side]}_{n}_{k}",
+                    (x, A + side * (da + db) / 2, (za + zb) / 2),
+                    (
+                        LOUVRE_HALF[0],
+                        math.hypot(db - da, za - zb) / 2 + 0.03,
+                        LOUVRE_HALF[1],
+                    ),
+                    "wood_slat",
+                    euler_deg=(round(tilt, 3), 0.0, 0.0),
+                )
+    # V ribs at each oar: from the spine along and out to each flank's edge.
+    for k, x in enumerate(_oar_xs(hall)):
+        x_end = x + RIB_REACH_M
+        for side in (-1, 1):
+            hall.strut(
+                f"boat_frame_{FLANK[side]}_{k}",
+                (x, A, H - SPINE_DROP_M),
+                (x_end, A + side * LOUVRE_INNER * _boat_half(x_end), H - SPINE_DROP_M),
+                0.12,
+                "plaster",
+                WHITE,
+            )
+    # The glazing's grid, white against the sky.
+    n = 0
+    W = BOAT_HALF_WIDTH_M
+    for d in terminal._frange(-W, W + 1e-6, MULLION_PITCH_M):
+        # where the lens is d wide: the mullion's half length
+        reach = BOAT_HALF_LENGTH_M * math.sqrt(max(0.0, 1 - (d / W) ** 2))
+        reach = min(reach - 2, L / 2)
+        if reach <= 0:
+            continue
+        hall.box(
+            f"boat_mullion_{n}",
+            (0, A + d, H - 0.12),
+            (reach, 0.03, 0.06),
+            "plaster",
+            WHITE,
+        )
+        n += 1
+
+
+def _oar_xs(hall: Hall) -> list[float]:
+    """The oars inside the hall: 13 a side at OAR_PITCH_M, centred."""
+    xs = [OAR_PITCH_M * (k - 6) for k in range(13)]
+    return [x for x in xs if abs(x) < hall.length / 2 - 2]
+
+
+def oars(hall: Hall) -> None:
+    """The 13 strip skylights a side, the boat's oars (photos 36, 51, 285).
+
+    Landside each is a wide louvred blade over the islands' zone and a
+    narrow shaft on to the gunwale; airside only the shaft reaches security.
+    """
+    H, A = hall.height, BOAT_AXIS_Y
+    n = 0
+    for x in _oar_xs(hall):
+        edge = _boat_half(x)
+        blade_y0, blade_y1 = OAR_BLADE_Y
+        parts = (
+            (blade_y0, blade_y1, OAR_BLADE_WIDTH_M),
+            (blade_y1, A - edge, OAR_SHAFT_WIDTH_M),
+            (A + edge, SECURITY_Y - 2, OAR_SHAFT_WIDTH_M),
+        )
+        for y0, y1, width in parts:
             hall.box(
                 f"skylight_{n}",
-                (mid + dx, ISLAND_Y0 + ISLAND_LENGTH_M / 2, hall.height - 0.05),
-                (STRIP_WIDTH_M / 2, ISLAND_LENGTH_M / 2 + 4, 0.02),
+                (x, (y0 + y1) / 2, H - 0.05),
+                (width / 2, (y1 - y0) / 2, 0.02),
                 "skylight",
             )
             n += 1
@@ -448,23 +528,24 @@ def ring(hall: Hall, k: int, cx: float) -> None:
 
 
 def columns(hall: Hall, island_xs: list[float]) -> None:
-    """White cylinders on the island lines; tree columns under the boat."""
+    """White cylinders on the island lines; tree columns at the gunwales."""
     for i, x in enumerate(island_xs):
-        for j, y in enumerate(terminal._frange(18.0, hall.depth, 18.0)):
+        for j, y in enumerate(COLUMN_YS):
             hall.cylinder(f"column_{i}_{j}", x, y, 0.5, hall.height, "plaster", WHITE)
-    for j, y in enumerate(TREE_COLUMN_YS):
-        for i, x in (
-            (len(island_xs), -TREE_COLUMN_X),
-            (len(island_xs) + 1, TREE_COLUMN_X),
-        ):
-            t = (y - BOAT_Y[0]) / (BOAT_Y[1] - BOAT_Y[0])
+        for j, side in enumerate((-1, 1)):
+            y = BOAT_AXIS_Y + side * TREE_COLUMN_DY
             terminal.flower_column(
-                hall, f"column_{i}_{j}", x, y, TREE_SPLIT, _hull_z(hall, x, t)
+                hall,
+                f"column_{i}_{len(COLUMN_YS) + j}",
+                x,
+                y,
+                TREE_SPLIT,
+                _hull_z(hall, TREE_COLUMN_DY, x),
             )
 
 
 def security(hall: Hall) -> None:
-    """Domestic security at the boat's far end: e-gates under a welcome banner."""
+    """Domestic security beyond the boat: e-gates under a welcome banner."""
     x0 = -(E_GATES - 1) * E_GATE_PITCH_M / 2
     for n in range(E_GATES):
         x = x0 + n * E_GATE_PITCH_M
@@ -510,8 +591,8 @@ def security(hall: Hall) -> None:
         )
 
 
-def signs_and_planters(hall: Hall, island_xs: list[float]) -> None:
-    """Black overhead signs with green pictograms; palms in white beds."""
+def signs_and_bins(hall: Hall, island_xs: list[float]) -> None:
+    """Black overhead signs with green pictograms; bins along the facade."""
     n = 0
     for x in terminal._frange(-hall.length / 2 + 15, hall.length / 2 - 10, 22):
         hall.box(
@@ -525,9 +606,6 @@ def signs_and_planters(hall: Hall, island_xs: list[float]) -> None:
             SIGN_GREEN,
         )
         n += 1
-    for n, (x, y) in enumerate(((-6.0, 20.0), (6.0, 20.0), (-6.0, 32.0), (6.0, 32.0))):
-        hall.cylinder(f"planter_{n}", x, y, 1.4, 0.6, "laminate", WHITE)
-        palm(hall, n, x, y)
     for n in range(10):
         hall.cylinder(
             f"bin_{n}",
@@ -537,28 +615,6 @@ def signs_and_planters(hall: Hall, island_xs: list[float]) -> None:
             0.9,
             "steel",
             "0.35 0.35 0.37 1",
-        )
-
-
-def palm(hall: Hall, n: int, x: float, y: float) -> None:
-    """Shrubs in a white bed under a palm: a trunk and a crown of fronds."""
-    hall.cylinder(f"plant_{n}", x, y, 1.2, 0.5, "leaf", z0=0.6)
-    hall.cylinder(f"plant_{n}_trunk", x, y, 0.15, PALM_HEIGHT_M, "bark", z0=0.6)
-    top = 0.6 + PALM_HEIGHT_M
-    droop, reach = 25.0, 1.3  # degrees below horizontal, half a frond's length
-    for i in range(PALM_FRONDS):
-        heading = 360.0 * i / PALM_FRONDS
-        h, d = math.radians(heading), math.radians(droop)
-        hall.box(
-            f"plant_{n}_frond_{i}",
-            (
-                x + reach * math.cos(d) * math.cos(h),
-                y + reach * math.cos(d) * math.sin(h),
-                top - reach * math.sin(d),
-            ),
-            (reach, 0.22, 0.02),
-            "leaf",
-            euler_deg=(0.0, droop, heading),
         )
 
 

@@ -165,6 +165,23 @@ def _camera(stage: Usd.Stage, objects: dict, width: int, height: int) -> None:
     scene.render.resolution_x, scene.render.resolution_y = width, height
 
 
+def _fixed_view(view: list[float]) -> None:
+    """Look from (x, y, z) at heading and pitch in degrees, instead of the robot.
+
+    Heading is from +x toward +y, pitch up from level; the lens is the
+    robot camera's. For stills taken where a photograph was, to compare.
+    """
+    x, y, z, heading, pitch = view
+    scene = bpy.context.scene
+    robot = scene.camera
+    camera = bpy.data.objects.new("fixed_view", robot.data.copy())
+    scene.collection.objects.link(camera)
+    camera.location = (x, y, z)
+    # A Blender camera looks down its -Z with +Y up: tip it level, then turn.
+    camera.rotation_euler = (math.radians(90 + pitch), 0.0, math.radians(heading - 90))
+    scene.camera = camera
+
+
 def _metered_exposure(path: Path) -> float:
     """Exposure in EV that brings a quick render's log-average to middle grey."""
     scene = bpy.context.scene
@@ -253,8 +270,12 @@ def render(
     samples: int,
     exposure_ev: float | None,
     save_blend: bool,
+    view: list[float] | None = None,
 ) -> dict:
-    """Render stills at the given times; exposure_ev None meters each frame."""
+    """Render stills at the given times; exposure_ev None meters each frame.
+
+    view, (x, y, z, heading, pitch), renders from there instead of the robot.
+    """
     began = time.perf_counter()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.wm.usd_import(
@@ -278,6 +299,8 @@ def render(
     }
     _lights(stage, objects)
     _camera(stage, objects, width, height)
+    if view is not None:
+        _fixed_view(view)
     _cycles(samples, exposure_ev)
     report["import_s"] = round(time.perf_counter() - began, 1)
     out.mkdir(parents=True, exist_ok=True)
@@ -310,6 +333,7 @@ def render(
         "samples": samples,
         "resolution": [width, height],
         "exposure": "metered" if exposure_ev is None else "fixed",
+        "view": view or "robot",
         "device": scene.cycles.device,
         "blender": bpy.app.version_string,
         "usd": ".".join(map(str, Usd.GetVersion())),
@@ -330,6 +354,13 @@ def main() -> None:
     parser.add_argument(
         "--exposure", type=float, help="fixed exposure in EV; default: metered"
     )
+    parser.add_argument(
+        "--view",
+        type=float,
+        nargs=5,
+        metavar=("X", "Y", "Z", "HEADING", "PITCH"),
+        help="render from here (m, degrees) instead of the robot's camera",
+    )
     parser.add_argument("--save-blend", action="store_true", help="keep world.blend")
     args = parser.parse_args(argv)
     report = render(
@@ -341,6 +372,7 @@ def main() -> None:
         args.samples,
         args.exposure,
         args.save_blend,
+        args.view,
     )
     print(json.dumps(report, indent=2))
 
