@@ -19,12 +19,14 @@ import pytest
 
 pytest.importorskip("mujoco")
 pytest.importorskip("onnxruntime")
+pytest.importorskip("pxr")
 
 TOOL = Path(__file__).resolve().parents[1] / "tools/mujoco/airport_mvp"
 sys.path.insert(0, str(TOOL))
 fetch_go1 = importlib.import_module("fetch_go1")
 generator = importlib.import_module("generate_terminal")
-render = importlib.import_module("render_route")
+camera_track = importlib.import_module("camera_track")
+record_world = importlib.import_module("record_world")
 walk_robot = importlib.import_module("walk_robot")
 
 ASSETS = Path(__file__).resolve().parents[1] / "outputs/mujoco/assets/go1"
@@ -64,7 +66,7 @@ def test_go1_keeps_to_the_route_and_its_clock(
         rows = list(csv.DictReader(handle))
     for row in rows:
         t = float(row["t_s"])
-        x, y, yaw = render.interpolate(route["waypoints"], t)
+        x, y, yaw = camera_track.interpolate(route["waypoints"], t)
         mast = walk_robot.MAST_FORWARD_M
         ahead_x = x + mast * math.cos(math.radians(yaw))
         ahead_y = y + mast * math.sin(math.radians(yaw))
@@ -76,14 +78,17 @@ def test_go1_keeps_to_the_route_and_its_clock(
         )
 
 
-def test_trace_drives_the_rendered_camera(tmp_path: Path, assets: Path) -> None:
+def test_trace_drives_the_recorded_camera(tmp_path: Path, assets: Path) -> None:
+    world = importlib.import_module("world")
     out = tmp_path / "terminal-1"
     generator.generate(out, seed=1)
     route = json.loads((out / "route.json").read_text())
     walk_robot.walk(route, assets, out / "go1", max_seconds=4.0)
-    poses = render.trace_poses(out / "go1" / "robot-trace.csv")
-    assert len(poses) == 4 * 25 + 1
-    assert poses[1][0] - poses[0][0] == pytest.approx(1 / 25)
-    for _, position, quat in poses:
-        assert position.shape == (3,) and quat.shape == (4,)
-        assert abs(float((quat**2).sum()) - 1) < 1e-3
+    trace = out / "go1" / "robot-trace.csv"
+    poses = camera_track.trace_poses(trace)
+    assert len(poses) == 4 * world.TIME_CODES_PER_SECOND + 1, (
+        "walk_robot must write one row per world time code"
+    )
+    stage = world.open_world(record_world.record(out, trace=trace))
+    assert world.metadata(stage)["goodvision:camera"] == "robot-trace"
+    assert world.camera_times(stage) == pytest.approx([t for t, _, _ in poses])

@@ -13,28 +13,42 @@ fight and a person holding a knife), so a walk can feed the event detectors.
 
 ## Pipeline
 
-The target architecture is decided in
+The architecture is decided in
 [docs/architecture/sim-world-format-20261205.md](../../../docs/architecture/sim-world-format-20261205.md):
-a scene spec of our own, MuJoCo authoritative while simulating, and an
-OpenUSD recording of the world W(t) that every renderer and label writer
-reads. The stages below are today's implementation, before that migration.
-
-Stages hand over files, so each can be replaced without touching the others:
+a scene description of our own, MuJoCo authoritative while simulating, and an
+OpenUSD recording of the world W(t), `world.usdc`, that every renderer and
+label writer reads. Writers produce W; readers only read it:
 
 | Stage | Module | Writes | Replaceable by |
 | --- | --- | --- | --- |
-| Layout | `generate_terminal.py` | `layout.json`: the hall as named boxes and cylinders, each with a material | a BIM or CAD import writing the same file |
-| People and events | `generate_terminal.py`, `people.py` | `people.json`, `events.json`: scripts on the route's clock | motion capture clips behind the same scripts |
-| Scene | `scene_mjcf.py`, `materials.py` | `scene.xml`: the MuJoCo scene, the only MJCF writer | another engine's scene writer reading `layout.json` |
-| Robot | `walk_robot.py` | `robot-trace.csv`: camera pose per frame | another robot and policy |
-| Render | `render_route.py` | `walk.mp4`, `result.json` | `--renderer filament` or `classic`; a new backend is one class with `render(data)` |
+| Layout | `generate_terminal.py` | `layout.json`: the hall as named boxes and cylinders, each with a semantic class and a material | a BIM or CAD import writing the same file |
+| People and events | `generate_terminal.py`, `people.py` | `people.json`, `events.json`: scripts on the route's clock | motion capture clips on the same skeleton |
+| Robot | `walk_robot.py` | `robot-trace.csv`: camera pose every 20 ms | another robot and policy |
+| World | `record_world.py`, `world.py`, `usd_schema/` | `world.usdc`: geometry, materials, lights, people, camera and events over time | another simulator writing the same recording |
+| MuJoCo | `world_mjcf.py` | the MuJoCo scene compiled from W, posed frame by frame | (an observer; others read W directly) |
+| Render | `render_route.py` | `walk.mp4`, `result.json` | `--renderer filament` or `classic`; Blender Cycles reads W next |
 | Labels | `labels.py` | `labels.json`, `event-visibility.csv` | independent of the renderer: rays on the same geometry |
 
-`layout.json` carries `schema` and `version`; `scene_mjcf.write_scene` refuses
-any other version. Materials are physical (`roughness`, `metallic`, planar
-`reflectance`), so the classic renderer and Filament shade the same scene.
-Every object must name a material from `materials.MATERIALS`; an unknown one
-stops the generator.
+`world.py` is the only module that writes W, and the typed interface to it:
+Z up, metres, 50 time codes a second (the Go1 policy's control rate). Our own
+attributes (instance ids, events, lens model, photometric light units,
+MuJoCo's planar reflectance, asset provenance) are declared as `goodvision:`
+schemas in `usd_schema/`, and `world.validate` refuses a recording without
+its metadata, semantic labels, unique instance ids, events or camera lens;
+`record_world.py` runs it before saving. Every object's semantic class comes
+from `generate_terminal.OBJECT_CLASSES`, and every object must name a
+material from `materials.MATERIALS`; an unknown name or material stops the
+generator. People are UsdSkel skeletons with proxy shapes (`purpose = proxy`):
+walkers and standers reference one shared walk or stand clip with their own
+time offset and rate; people in events have their own samples.
+
+`world_mjcf.py` compiles W into MJCF: UsdPreviewSurface materials become
+MuJoCo PBR materials, UsdLux lights MuJoCo lights, each skeleton a body tree
+with a ball joint per skeleton joint. Its `Player` poses the people and the
+camera at any time from W. Choices that are not facts about the world
+(Filament options, the classic renderer's headlight, clip planes) live there.
+The compiled scene is written beside each run as `scene.xml`, for MuJoCo's
+viewer.
 
 Lens distortion and sensor effects (noise, motion blur, exposure, compression)
 belong to a sensor stage between rendering and labels, applied to the frames
@@ -63,16 +77,17 @@ same scene and route.
 
 Materials follow the photographed halls: a polished light granite floor in
 1.2 m tiles (a CC0 texture from ambientCG, which `fetch_textures.py` downloads
-at a pinned SHA-256 and tiles; `--no-textures` uses a checker instead),
+at a pinned SHA-256 and tiles; `record_world.py --no-textures` uses plain grey),
 skylight strips in every column bay, brushed steel stanchions, bins and
 seating. Filament lights the hall with the skylit environment, ceiling
 downlights every 12 m and the sun through the facades.
 
 ## People
 
-`people.py` builds each person from capsules with hinged hips, knees,
-shoulders and elbows, and poses them kinematically every frame: MuJoCo only
-computes where the limbs go, with no physics. Walkers loop beside each robot
+`people.py` describes each person as an eleven-joint skeleton (pelvis, chest,
+thighs, shins, upper arms, forearms) with capsule, sphere and box proxies,
+and their motion as pure functions of time; `record_world.py` records that
+motion into W and MuJoCo poses it kinematically, with no physics. Walkers loop beside each robot
 corridor (the landside side of the main aisle, the airside side of the far
 aisle, the west side of each island aisle), at least 1.5 m from the robot's
 centre line; everyone on one loop shares a speed and spacing, so nobody meets.
@@ -118,32 +133,35 @@ strays more than 0.3 m from the route.
 The camera sits on a mast 0.1 m ahead of the trunk centre, at the route's
 camera height and pitch (0.66 m, 15 degrees down, as a payload camera would
 be; the Go1's own head cameras are about 0.3 m up). `robot-trace.csv` holds the
-camera pose for every video frame, with trunk height, roll, pitch, yaw and
-distance from the route; `render_route.py --trace` renders along it. The robot
-body itself is not drawn in the hall.
+camera pose for every control step, with trunk height, roll, pitch, yaw and
+distance from the route; `record_world.py --trace` records the camera along
+it. The robot body itself is not drawn in the hall.
 
 ## Run
 
-Install the `sim` extra (MuJoCo and PyAV, pinned in `pyproject.toml`) into a
-Python 3.12 environment, then run from the repository root. Filament's Python
+Install the `sim` extra (MuJoCo, PyAV, ONNX Runtime and usd-core, pinned in
+`pyproject.toml`) into a Python 3.12 environment, then run from the repository root. Filament's Python
 helpers need Python 3.12; on 3.11 render with `--renderer classic`.
 
 ```sh
 python -m pip install '.[sim]'
-# Downloads the floor texture on first use.
 python tools/mujoco/airport_mvp/generate_terminal.py --seed 7 --out outputs/mujoco/terminal-7
-# Gridded top view in metres; --cut-z hides the ceiling.
-python tools/mujoco/airport_mvp/render_route.py outputs/mujoco/terminal-7/scene.xml \
-  --plan --cut-z 6 --out outputs/mujoco/terminal-7/plan
-# Walk the Go1 (downloads its model and policy on first use), then render.
+# Walk the Go1 (downloads its model and policy on first use).
 python tools/mujoco/airport_mvp/walk_robot.py outputs/mujoco/terminal-7/route.json \
   --out outputs/mujoco/terminal-7/go1
-python tools/mujoco/airport_mvp/render_route.py outputs/mujoco/terminal-7/scene.xml \
-  outputs/mujoco/terminal-7/route.json --trace outputs/mujoco/terminal-7/go1/robot-trace.csv \
+# Record the world (downloads the floor texture on first use), then render it.
+python tools/mujoco/airport_mvp/record_world.py outputs/mujoco/terminal-7 \
+  --trace outputs/mujoco/terminal-7/go1/robot-trace.csv
+python tools/mujoco/airport_mvp/render_route.py outputs/mujoco/terminal-7/world.usdc \
   --out outputs/mujoco/terminal-7/run
+# Gridded top view in metres; --cut-z hides the ceiling.
+python tools/mujoco/airport_mvp/render_route.py outputs/mujoco/terminal-7/world.usdc \
+  --plan --cut-z 6 --out outputs/mujoco/terminal-7/plan
 ```
 
-Leave out `--trace` for a camera that glides along the route without a gait.
+Leave out `--trace` for a camera that glides along the route without a gait,
+and use `--no-textures` to record a plain floor without the download.
+`usdview` or any OpenUSD tool opens `world.usdc` directly.
 
 `people.json` holds each person's script and `events.json` each event's type,
 people, start and end (`start_s`, `end_s`), position and the time the robot
@@ -195,31 +213,44 @@ objects and 68 people (4 in events). Its 181 s Go1 walk renders with Filament
 in 39 s (8.5 ms per frame), 59 s including labels and encoding; the robot sees
 the fall for 5.2 s, the fight for 5.7 s and the knife for 14.8 s.
 
+Read through the world recording, the same walk records in 1.3 s (`world.usdc`
+3 MB, 50 time codes a second) and renders with Filament in 9.1 ms per frame,
+61 s including labels and encoding; posing 68 people from the recording takes
+1 ms per frame. The labels are identical to the direct pipeline's.
+
 ## Tests
 
-`tests/test_mujoco_terminal.py` runs without MuJoCo. For twelve seeds it
+`tests/test_mujoco_terminal.py` runs without MuJoCo or usd-core. For twelve seeds it
 checks that the route keeps 0.5 m from anything a 1.2 m robot could hit, that
 people keep their 0.3 m body radius clear of obstacles, stay 1.2 m from the
 robot and 0.6 m from each other, that every event is under way and 1.5-3 m
 off the patrol line when the robot passes, that a fallen body lies clear of
 obstacles and at least 1 m from the robot, that counters stand 1.8-2.5 m apart
 with queues 4.5-7.6 m deep and at least 3.7 m between facing queues (the
-photographed range and ACRP 25), and that a seed always gives the same scene,
+photographed range and ACRP 25), and that a seed always gives the same layout,
 route, people and events.
 
+`tests/test_mujoco_world.py` is the round trip: it records a generated hall,
+compiles it to MuJoCo and checks that the recording validates, that every
+object keeps its class, place and size, that events match `events.json`, that
+the camera follows the route, and that every person's position, heading and
+joint angles in MuJoCo match `people.py`'s motion model at video frame times,
+before, during and after the events. It also checks that `world.validate`
+refuses a recording without semantic labels.
+
 `tests/test_mujoco_labels.py` needs the `sim` extra and runs in the
-`mujoco-sim` CI job. It checks the labels against hand-built scenes (a
+`mujoco-sim` CI job. It checks the labels against small recorded worlds (a
 person ahead with a pinhole-sized box, behind a wall, behind the camera,
-lying across the view, holding a knife), that people are posed through
-their own model's joints, and that the robot sees every staged event for at
-least a second in six generated halls.
+lying across the view, holding a knife), that the robot sees every staged
+event for at least a second in six generated halls, and that the camera's
+clip planes reach from its feet to the far wall.
 
 `tests/test_mujoco_gait.py` also needs the Go1 files: it skips without them,
 except in CI, which fetches them first and sets `MUJOCO_GO1_REQUIRED=1`. It
 walks 45 s of two routes and checks that the robot stays on the route and
 within 0.4 m of where the route is at each moment, that the camera rides at
-the route's height and moves with the gait, and that the renderer reads the
-trace frame by frame.
+the route's height and moves with the gait, and that the trace, one row per
+time code, becomes the recorded camera.
 
 `tests/test_mujoco_render.py` checks that the floor texture atlas is
 reproducible polished tiles with darker joints, and that both renderers draw

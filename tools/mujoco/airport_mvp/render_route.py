@@ -1,18 +1,16 @@
-"""Render a robot-dog camera walking a route through a MuJoCo scene.
+"""Render the robot camera's view of a recorded world with MuJoCo.
 
-The camera body is a mocap body: it is placed at each frame's interpolated
-pose, so no robot physics runs. Waypoints are x, y in metres and yaw in
-degrees (counter-clockwise from +X), keyed by t_s.
+    python tools/mujoco/airport_mvp/render_route.py \
+        outputs/mujoco/terminal-7/world.usdc --out outputs/mujoco/terminal-7/run
+    python tools/mujoco/airport_mvp/render_route.py \
+        outputs/mujoco/terminal-7/world.usdc --plan --cut-z 6 \
+        --out outputs/mujoco/terminal-7/plan
 
-    python tools/mujoco/airport_mvp/render_route.py outputs/mujoco/terminal-7/scene.xml \
-        outputs/mujoco/terminal-7/route.json --out outputs/mujoco/terminal-7/run
-    python tools/mujoco/airport_mvp/render_route.py outputs/mujoco/terminal-7/scene.xml \
-        --plan --cut-z 6 --out outputs/mujoco/terminal-7/plan
-
-With events.json beside the scene, a walk also writes labels.json and
-event-visibility.csv (see labels.py); --labels-only skips the video. With
---trace robot-trace.csv from walk_robot.py, the camera follows the simulated
-robot's gait instead of gliding along the route.
+The world (world.usdc from record_world.py) holds the hall, the people, the
+robot camera's poses and the staged events; world_mjcf.py compiles it into a
+MuJoCo scene and poses it at every frame. Frames are taken at --fps from the
+recording. A walk writes walk.mp4, camera-trace.csv, labels.json and
+event-visibility.csv (see labels.py); --labels-only skips the video.
 
 --renderer picks how frames are drawn from the same scene: filament (default;
 MuJoCo's physically based renderer, needs Python 3.12 or newer) or classic
@@ -23,7 +21,6 @@ the renderer.
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import platform
 import subprocess
@@ -35,30 +32,9 @@ import av
 import labels
 import mujoco
 import numpy as np
-import people
+import world
+import world_mjcf
 from PIL import Image
-
-
-def camera_quat(yaw_deg: float, pitch_deg: float) -> np.ndarray:
-    """Body orientation: yaw about +Z, then pitch down about the body's +Y."""
-    yaw = np.radians(yaw_deg) / 2
-    pitch = np.radians(pitch_deg) / 2
-    q_yaw = np.array([np.cos(yaw), 0, 0, np.sin(yaw)])
-    q_pitch = np.array([np.cos(pitch), 0, np.sin(pitch), 0])
-    out = np.zeros(4)
-    mujoco.mju_mulQuat(out, q_yaw, q_pitch)
-    return out
-
-
-def interpolate(waypoints: list[dict], t: float) -> tuple[float, float, float]:
-    times = [w["t_s"] for w in waypoints]
-    x = np.interp(t, times, [w["x"] for w in waypoints])
-    y = np.interp(t, times, [w["y"] for w in waypoints])
-    yaws = np.unwrap(np.radians([w["yaw_deg"] for w in waypoints]))
-    return float(x), float(y), float(np.degrees(np.interp(t, times, yaws)))
-
-
-Pose = tuple[float, np.ndarray, np.ndarray]  # t_s, position, quaternion (w, x, y, z)
 
 
 class ClassicRenderer:
@@ -68,7 +44,7 @@ class ClassicRenderer:
         self.renderer = mujoco.Renderer(model, height, width)
 
     def render(self, data: mujoco.MjData) -> np.ndarray:
-        self.renderer.update_scene(data, camera="front")
+        self.renderer.update_scene(data, camera=world_mjcf.CAMERA_NAME)
         return self.renderer.render()
 
 
@@ -96,7 +72,7 @@ class FilamentRenderer:
         self.renderer.target("frame", self.pixels)
         self.camera = mujoco.MjvCamera()
         self.camera.type = mujoco.mjtCamera.mjCAMERA_FIXED
-        self.camera.fixedcamid = model.camera("front").id
+        self.camera.fixedcamid = model.camera(world_mjcf.CAMERA_NAME).id
         self._view = filament.View
 
     def render(self, data: mujoco.MjData) -> np.ndarray:
@@ -124,40 +100,13 @@ def _git_commit() -> str | None:
         return None
 
 
-def route_poses(route: dict, fps: int) -> list[Pose]:
-    """A camera gliding along the route at a fixed height: no gait."""
-    waypoints = route["waypoints"]
-    height_m = route.get("camera_height_m", 0.66)
-    pitch = route.get("camera_pitch_deg", 0.0)
-    start, end = waypoints[0]["t_s"], waypoints[-1]["t_s"]
-    poses = []
-    for index in range(round((end - start) * fps) + 1):
-        t = start + index / fps
-        x, y, yaw = interpolate(waypoints, t)
-        poses.append((t, np.array([x, y, height_m]), camera_quat(yaw, pitch)))
-    return poses
-
-
-def trace_poses(path: Path) -> list[Pose]:
-    """Camera poses recorded by walk_robot.py, one row per frame."""
-    with path.open() as handle:
-        return [
-            (
-                float(row["t_s"]),
-                np.array([float(row[k]) for k in ("x", "y", "z")]),
-                np.array([float(row[k]) for k in ("qw", "qx", "qy", "qz")]),
-            )
-            for row in csv.DictReader(handle)
-        ]
-
-
 def render_plan(
     model: mujoco.MjModel,
+    player: world_mjcf.Player,
     bounds: tuple[list, list],
     out: Path,
     size: int,
     cut_z: float | None,
-    actors: list[dict],
 ) -> None:
     """Orthographic top view with a labelled metre grid, for picking waypoints.
 
@@ -192,7 +141,7 @@ def render_plan(
     model.vis.global_.fovy = fovy_deg
     model.vis.map.zfar = (distance + float(upper[2] - lower[2])) / model.stat.extent * 2
     data = mujoco.MjData(model)
-    people.Crowd(model, actors).pose(data, 0.0)
+    player.pose(data, 0.0)
     mujoco.mj_forward(model, data)
     renderer = mujoco.Renderer(model, size, size)
     camera = mujoco.MjvCamera()
@@ -242,11 +191,16 @@ def render_plan(
     print(json.dumps({"grid_step_m": step, "span_m": round(span, 1)}))
 
 
+def frame_times(stage, fps: int) -> list[float]:
+    """Video frame times within the recorded camera poses."""
+    recorded = world.camera_times(stage)
+    start, end = recorded[0], recorded[-1]
+    return [start + k / fps for k in range(int(round((end - start) * fps, 6)) + 1)]
+
+
 def render_route(
+    stage,
     model: mujoco.MjModel,
-    poses: list[Pose],
-    actors: list[dict],
-    events: list[dict],
     out: Path,
     width: int,
     height: int,
@@ -255,11 +209,12 @@ def render_route(
     renderer_name: str = "filament",
 ) -> dict:
     data = mujoco.MjData(model)
+    player = world_mjcf.Player(model, stage)
+    events = world.events(stage)
     renderer = RENDERERS[renderer_name](model, width, height) if video else None
     labeler = labels.EventLabeler(model, events, width, height)
-    crowd = people.Crowd(model, actors)
-    count = len(poses)
-    start, end = poses[0][0], poses[-1][0]
+    times = frame_times(stage, fps)
+    camera = model.body(world_mjcf.CAMERA_BODY).mocapid[0]
     out.mkdir(parents=True, exist_ok=True)
 
     trace = ["t_s,x,y,z,qw,qx,qy,qz"]
@@ -270,37 +225,42 @@ def render_route(
     if container is not None:
         stream = container.add_stream("libx264", rate=fps)
         stream.width, stream.height, stream.pix_fmt = width, height, "yuv420p"
-    for t, position, quat in poses:
+    for t in times:
         frame_began = time.perf_counter()
-        data.mocap_pos[0] = position
-        data.mocap_quat[0] = quat
-        crowd.pose(data, t)
+        player.pose(data, t)
         mujoco.mj_forward(model, data)
         labeler.frame(data, t)
         if container is not None:
             frame = av.VideoFrame.from_ndarray(renderer.render(data), format="rgb24")
             render_s += time.perf_counter() - frame_began
             container.mux(stream.encode(frame))
-        trace.append(",".join(f"{v:.5f}" for v in (t, *position, *quat)))
+        pose = (*data.mocap_pos[camera], *data.mocap_quat[camera])
+        trace.append(",".join(f"{v:.5f}" for v in (t, *pose)))
     if container is not None:
         container.mux(stream.encode())
         container.close()
     total_s = time.perf_counter() - began
     (out / "camera-trace.csv").write_text("\n".join(trace) + "\n")
     staged = labeler.write(out, fps)["events"] if events else []
+    meta = world.metadata(stage)
     result = {
-        "frames": count,
-        "people": len(actors),
-        "duration_s": round(end - start, 3),
+        "frames": len(times),
+        "people": len(stage.GetPrimAtPath("/World/People").GetChildren()),
+        "duration_s": round(times[-1] - times[0], 3),
         "fps": fps,
         "resolution": [width, height],
         "render_s": round(render_s, 2),
-        "render_ms_per_frame": round(render_s * 1000 / count, 1),
+        "render_ms_per_frame": round(render_s * 1000 / len(times), 1),
         "total_s_with_encoding": round(total_s, 2),
         "events_visible_s": {
             f"{n}:{e['type']}": e["visible_s"] for n, e in enumerate(staged)
         },
         "renderer": renderer_name if video else None,
+        "world": {
+            "seed": meta.get("goodvision:seed"),
+            "camera": meta.get("goodvision:camera"),
+            "git_commit": meta.get("goodvision:gitCommit"),
+        },
         "mujoco": mujoco.__version__,
         "python": platform.python_version(),
         "git_commit": _git_commit(),
@@ -312,10 +272,7 @@ def render_route(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("scene", type=Path, help="scene.xml from generate_terminal.py")
-    parser.add_argument(
-        "route", type=Path, nargs="?", help="route JSON with t_s/x/y/yaw_deg waypoints"
-    )
+    parser.add_argument("world", type=Path, help="world.usdc from record_world.py")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
         "--plan",
@@ -330,11 +287,6 @@ def main() -> None:
     parser.add_argument("--width", type=int, default=960)
     parser.add_argument("--height", type=int, default=540)
     parser.add_argument("--fps", type=int, default=25)
-    parser.add_argument(
-        "--trace",
-        type=Path,
-        help="robot-trace.csv from walk_robot.py: camera poses with the gait",
-    )
     parser.add_argument("--renderer", choices=sorted(RENDERERS), default="filament")
     parser.add_argument(
         "--labels-only",
@@ -343,37 +295,22 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    model = mujoco.MjModel.from_xml_path(str(args.scene))
-    people_file = args.scene.parent / "people.json"
-    actors = (
-        json.loads(people_file.read_text())["actors"] if people_file.exists() else []
-    )
+    # The compiled scene is kept beside the output for inspection in MuJoCo's viewer.
+    stage, model = world_mjcf.load(args.world, args.out / "scene.xml")
     if args.plan:
-        report = json.loads((args.scene.parent / "scene.json").read_text())
+        lower, upper = world_mjcf.layout_bounds(stage)
         render_plan(
             model,
-            (report["bounds_min_m"], report["bounds_max_m"]),
+            world_mjcf.Player(model, stage),
+            (list(lower), list(upper)),
             args.out,
             1080,
             args.cut_z,
-            actors,
         )
         return
-    if args.route is None:
-        parser.error("route is required unless --plan is given")
-    route = json.loads(args.route.read_text())
-    poses = trace_poses(args.trace) if args.trace else route_poses(route, args.fps)
-    if args.trace and abs((poses[1][0] - poses[0][0]) * args.fps - 1) > 1e-6:
-        parser.error(f"{args.trace} was not recorded at --fps {args.fps}")
-    events_file = args.scene.parent / "events.json"
-    events = (
-        json.loads(events_file.read_text())["events"] if events_file.exists() else []
-    )
     result = render_route(
+        stage,
         model,
-        poses,
-        actors,
-        events,
         args.out,
         args.width,
         args.height,

@@ -1,0 +1,178 @@
+"""The world recording must hold what the generator staged, and MuJoCo must see it.
+
+Round trip: generate a terminal, record it as world.usdc, compile that into
+MuJoCo with world_mjcf.py and pose it; every object, person and event must
+match the generator's own description. Needs the `sim` extra (MuJoCo and
+usd-core) but no OpenGL.
+"""
+
+from __future__ import annotations
+
+import importlib
+import json
+import math
+import sys
+from pathlib import Path
+
+import pytest
+
+mujoco = pytest.importorskip("mujoco")
+pytest.importorskip("pxr")
+np = pytest.importorskip("numpy")
+
+TOOL = Path(__file__).resolve().parents[1] / "tools/mujoco/airport_mvp"
+sys.path.insert(0, str(TOOL))
+world = importlib.import_module("world")
+world_mjcf = importlib.import_module("world_mjcf")
+record_world = importlib.import_module("record_world")
+generator = importlib.import_module("generate_terminal")
+people = importlib.import_module("people")
+camera_track = importlib.import_module("camera_track")
+
+POSITION_TOLERANCE_M = 0.005
+# Walk and stand clips are sampled at the time code rate and interpolated.
+JOINT_TOLERANCE_DEG = 1.5
+FPS = 25
+
+
+@pytest.fixture(scope="module")
+def terminal(tmp_path_factory) -> Path:
+    out = tmp_path_factory.mktemp("world") / "terminal-3"
+    generator.generate(out, seed=3)
+    record_world.record(out)
+    return out
+
+
+@pytest.fixture(scope="module")
+def compiled(terminal: Path):
+    return world_mjcf.load(terminal / "world.usdc")
+
+
+def test_world_is_valid_and_carries_its_provenance(terminal: Path) -> None:
+    stage = world.open_world(terminal / "world.usdc")
+    assert world.validate(stage) == []
+    meta = world.metadata(stage)
+    assert meta["goodvision:seed"] == 3
+    assert meta["goodvision:camera"] == "route-glide"
+
+
+def test_openusd_validators_find_no_errors(tmp_path: Path) -> None:
+    """OpenUSD's own validators (UsdValidation): types, skinning, materials.
+
+    Recorded with placeholder floor textures, so the texture network is
+    checked too.
+    """
+    from PIL import Image
+    from pxr import UsdValidation
+
+    textures = tmp_path / "textures"
+    textures.mkdir()
+    for role in ("rgb", "roughness", "normal"):
+        Image.new("RGB", (1, 1)).save(textures / f"floor_{role}.png")
+    out = tmp_path / "terminal-2"
+    generator.generate(out, seed=2, max_seconds=5.0, events=())
+    stage = world.open_world(record_world.record(out, floor_textures=textures))
+    registry = UsdValidation.ValidationRegistry()
+    context = UsdValidation.ValidationContext(registry.GetOrLoadAllValidators())
+    errors = [
+        f"{e.GetName()}: {e.GetMessage()}"
+        for e in context.Validate(stage)
+        if e.GetType() == UsdValidation.ValidationErrorType.Error
+    ]
+    assert errors == [], "\n".join(errors[:10])
+
+
+def test_every_object_keeps_its_class_place_and_size(terminal: Path, compiled) -> None:
+    stage, model = compiled
+    layout = json.loads((terminal / "layout.json").read_text())
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    for obj in layout["objects"]:
+        prim = stage.GetPrimAtPath(f"/World/Layout/{obj['name']}")
+        assert world.semantic_class(prim) == obj["class"], obj["name"]
+        geom = model.geom(obj["name"])
+        assert np.allclose(data.geom_xpos[geom.id], obj["pos"], atol=1e-4), obj["name"]
+        assert np.allclose(geom.size[: len(obj["size"])], obj["size"], atol=1e-4), (
+            f"{obj['name']}: MuJoCo size {geom.size} vs layout {obj['size']}; "
+            "check the shape conversion in world_mjcf._geom"
+        )
+    ids = [
+        world.instance_id(p) for p in stage.GetPrimAtPath("/World/Layout").GetChildren()
+    ]
+    assert len(set(ids)) == len(ids)
+
+
+def test_events_match_events_json(terminal: Path, compiled) -> None:
+    stage, _ = compiled
+    staged = json.loads((terminal / "events.json").read_text())["events"]
+    recorded = world.events(stage)
+    assert len(recorded) == len(staged)
+    for got, want in zip(recorded, staged, strict=True):
+        for key, value in got.items():
+            assert value == pytest.approx(want[key]), (key, got, want)
+
+
+def _angle_deg(a, b) -> float:
+    return math.degrees(2 * math.acos(min(1.0, abs(float(np.dot(a, b))))))
+
+
+def test_people_in_mujoco_move_as_the_motion_model_says(
+    terminal: Path, compiled
+) -> None:
+    """Walkers, standers and event actors, before, during and after events.
+
+    Checked at video frame times (25 fps), which fall on recorded time codes;
+    between codes poses are interpolated.
+    """
+    stage, model = compiled
+    actors = json.loads((terminal / "people.json").read_text())["actors"]
+    staged = json.loads((terminal / "events.json").read_text())["events"]
+    frames = [0, 80, 426, 833, 1542]
+    for event in staged:
+        first = max(0, round(event["start_s"] * FPS) - 2)
+        frames += [first + 3 * k for k in range(16)]
+    times = [frame / FPS for frame in frames]
+    player = world_mjcf.Player(model, stage)
+    data = mujoco.MjData(model)
+    for t in times:
+        player.pose(data, t)
+        mujoco.mj_forward(model, data)
+        for actor in actors:
+            state = people.actor_state(actor, t)
+            body = model.body(actor["name"]).id
+            where = (actor["name"], round(t, 2))
+            expect = [state["x"], state["y"], state["z"]]
+            assert np.abs(data.xpos[body] - expect).max() < POSITION_TOLERANCE_M, where
+            heading = people.heading_quat(state["yaw_deg"], state["pitch_deg"])
+            assert _angle_deg(data.xquat[body], heading) < 0.1, where
+            rotations = people.joint_rotations(state["joints"])
+            for joint, rotation in zip(
+                people.JOINT_NAMES[1:], rotations[1:], strict=True
+            ):
+                adr = model.joint(f"{actor['name']}_{joint}").qposadr[0]
+                got = _angle_deg(data.qpos[adr : adr + 4], rotation)
+                assert got < JOINT_TOLERANCE_DEG, (*where, joint, got)
+
+
+def test_camera_follows_the_route(terminal: Path, compiled) -> None:
+    stage, model = compiled
+    route = json.loads((terminal / "route.json").read_text())
+    player = world_mjcf.Player(model, stage)
+    data = mujoco.MjData(model)
+    camera = model.body(world_mjcf.CAMERA_BODY).mocapid[0]
+    for t, position, quat in camera_track.route_poses(route, 2)[::7]:
+        player.pose(data, t)
+        assert np.allclose(data.mocap_pos[camera], position, atol=1e-4), t
+        assert _angle_deg(data.mocap_quat[camera], quat) < 0.05, t  # float32
+
+
+def test_a_recording_without_labels_is_refused(tmp_path: Path) -> None:
+    writer = world.WorldWriter(
+        tmp_path / "w.usdc", 1.0, {"goodvision:seed": 0, "goodvision:gitCommit": "x"}
+    )
+    looks = record_world.Looks(writer, None)
+    prim = writer.box("/World/Layout", "floor", (0, 0, 0), (1, 1, 0.1)).GetPrim()
+    writer.bind(prim, looks("stone_floor"))
+    writer.camera(90.0, 16 / 9, 0.05, 100.0, record_world.CAMERA_AXES)
+    problems = world.validate(writer.stage)
+    assert any("/World/Layout/floor" in p for p in problems), problems

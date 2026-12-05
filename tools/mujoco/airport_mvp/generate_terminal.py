@@ -1,17 +1,18 @@
-"""Generate a grey-box airport departure hall and a patrol route for MuJoCo.
+"""Generate an airport departure hall, its people, events and patrol route.
 
-The hall is built from MuJoCo primitives (boxes and cylinders), so it needs no
-mesh files. A seed varies the check-in island count, zone positions and
-colours; the same seed always yields the same scene and route.
+The hall is built from primitives (boxes and cylinders), so it needs no mesh
+files. A seed varies the check-in island count, dimensions, zone positions and
+colours; the same seed always yields the same hall and route.
 
     python tools/mujoco/airport_mvp/generate_terminal.py --seed 7 \
         --out outputs/mujoco/terminal-7
 
-Writes layout.json (the hall as named primitives with materials, the input of
-every renderer), scene.xml (the MuJoCo scene written from it by scene_mjcf.py),
-scene.json (bounds and counts), route.json, people.json (scripts for the
-walking, queuing and event people) and events.json (the staged fall, fight and
-weapon events), ready for render_route.py.
+Writes layout.json (the hall as named primitives, each with a semantic class
+and a material), people.json (scripts for the walking, queuing and event
+people), events.json (the staged fall, fight and weapon events), route.json
+and scene.json (bounds and counts). record_world.py turns these, with the
+robot's walk, into the world recording every renderer reads. This module needs
+only the standard library.
 
 Axes: +X along the hall (landside entrance at -X), +Y from the landside
 facade (y = 0) toward airside, +Z up. Units are metres.
@@ -24,11 +25,11 @@ import itertools
 import json
 import math
 import random
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import materials
-import scene_mjcf
 
 PALETTES = [
     {
@@ -52,6 +53,52 @@ PALETTES = [
         "accent": "0.30 0.35 0.70 1",
     },
 ]
+
+
+LAYOUT_SCHEMA = "goodvision.sim.layout"
+LAYOUT_VERSION = 2  # 2: every object has a semantic class
+SIDE = {-1: "w", 1: "e"}  # counter rows facing west and east, in object names
+# Semantic class of every object the generator makes, by name. Classes are
+# data in layout.json and the world recording, never inferred by readers.
+OBJECT_CLASSES = (
+    (r"floor", "floor"),
+    (r"ceiling", "ceiling"),
+    (r"facade_\w+", "glass_facade"),
+    (r"wall_\w+", "wall"),
+    (r"entrance_\d+", "door"),
+    (r"skylight_\d+", "skylight"),
+    (r"column_\d+_\d+", "column"),
+    (r"island_\d+_belt", "baggage_belt"),
+    (r"island_\d+_backboard", "partition"),
+    (r"island_\d+_sign", "sign"),
+    (r"island_\d+_bulkhead_[we]", "bulkhead"),
+    (r"island_\d+_desk_[we]_\d+", "checkin_counter"),
+    (r"island_\d+_scale_[we]_\d+", "baggage_scale"),
+    (r"island_\d+_screen_[we]_\d+", "monitor"),
+    (r"island_\d+_display_[we]_\d+", "display"),
+    (r"island_\d+_post_[we]_\d+_\d+", "stanchion"),
+    (r"island_\d+_tape_[we]_\d+", "queue_belt"),
+    (r"xray_\d+", "xray_machine"),
+    (r"xray_belt_\d+", "baggage_belt"),
+    (r"gate_\d+_(l|r|top)", "security_gate"),
+    (r"security_screen", "partition"),
+    (r"seat(_back)?_\d+_\d+_\d+", "seat"),
+    (r"seat_beam_\d+_\d+", "seat"),
+    (r"info_desk", "information_desk"),
+    (r"(info_sign|wayfinding_\d+)", "sign"),
+    (r"bin_\d+", "bin"),
+    (r"planter_\d+", "planter"),
+    (r"plant_\d+", "plant"),
+)
+
+
+def object_class(name: str) -> str:
+    for pattern, semantic_class in OBJECT_CLASSES:
+        if re.fullmatch(pattern, name):
+            return semantic_class
+    raise ValueError(
+        f"{name}: no semantic class; add its name pattern to OBJECT_CLASSES"
+    )
 
 
 COUNTER_FACE_M = 2.8  # island centre line to the passenger side of the desks
@@ -124,8 +171,13 @@ class Hall:
             raise ValueError(
                 f"{name}: unknown material {material!r}; add it to materials.MATERIALS"
             )
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+            raise ValueError(
+                f"{name!r} is not a valid USD prim name; use letters, digits and _"
+            )
         obj = {
             "name": name,
+            "class": object_class(name),
             "shape": shape,
             "pos": [round(float(v), 3) for v in centre],
             "size": [round(float(v), 3) for v in size],
@@ -210,7 +262,7 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
             # A bulkhead over each counter row carries the counter displays,
             # hung 2.2-2.9 m up as photographed.
             hall.box(
-                f"island_{k}_bulkhead_{side}",
+                f"island_{k}_bulkhead_{SIDE[side]}",
                 (face - side * 0.5, cy, 3.05),
                 (0.5, span / 2, 0.35),
                 "panel",
@@ -218,25 +270,25 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
             )
             for n, y in enumerate(counter_ys(hall, island_y0)):
                 hall.box(
-                    f"island_{k}_desk_{side}_{n}",
+                    f"island_{k}_desk_{SIDE[side]}_{n}",
                     (face - side * 0.9, y, 0.53),
                     (0.9, 0.55, 0.53),
                     "laminate",
                 )
                 hall.box(
-                    f"island_{k}_scale_{side}_{n}",
+                    f"island_{k}_scale_{SIDE[side]}_{n}",
                     (face - side * 0.45, y + 0.97, 0.18),
                     (0.45, 0.4, 0.18),
                     "rubber",
                 )
                 hall.box(
-                    f"island_{k}_screen_{side}_{n}",
+                    f"island_{k}_screen_{SIDE[side]}_{n}",
                     (face - side * 1.5, y, 1.25),
                     (0.03, 0.25, 0.18),
                     "screen",
                 )
                 hall.box(
-                    f"island_{k}_display_{side}_{n}",
+                    f"island_{k}_display_{SIDE[side]}_{n}",
                     (face - side * 0.05, y, 2.45),
                     (0.04, 0.45, 0.25),
                     "display",
@@ -248,7 +300,12 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
                 qx = face + side * offset
                 for n, y in enumerate(posts):
                     hall.cylinder(
-                        f"island_{k}_post_{side}_{r}_{n}", qx, y, 0.035, 1.0, "steel"
+                        f"island_{k}_post_{SIDE[side]}_{r}_{n}",
+                        qx,
+                        y,
+                        0.035,
+                        1.0,
+                        "steel",
                     )
                 # The front row opens at the landside end, where people enter.
                 y_a, y_b = posts[0], posts[-1]
@@ -257,7 +314,7 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
                 else:
                     y_b -= 2.0
                 hall.box(
-                    f"island_{k}_tape_{side}_{r}",
+                    f"island_{k}_tape_{SIDE[side]}_{r}",
                     (qx, (y_a + y_b) / 2, 0.95),
                     (0.01, (y_b - y_a) / 2, 0.03),
                     "fabric",
@@ -537,7 +594,7 @@ def place_people(hall: Hall, layout: dict, rng: random.Random) -> list[dict]:
                 for y in rng.sample(spots, rng.randint(0, 4)):
                     places.append((lane_x, y, rng.choice([90.0, -90.0])))
             for n, (x, y, yaw) in enumerate(places):
-                actor = dress(f"queue_{k}_{side}_{n}")
+                actor = dress(f"queue_{k}_{SIDE[side]}_{n}")
                 actor.update(
                     kind="stand",
                     x=round(x, 3),
@@ -671,12 +728,10 @@ def generate(
     speed: float = 1.2,
     max_seconds: float | None = None,
     events: tuple[str, ...] = EVENT_TYPES,
-    floor_textures: Path | None = None,
 ) -> dict:
-    """Write layout.json, scene.xml, route, people and events; return the report.
+    """Write layout.json, route, people and events; return the report.
 
     Without a length the hall is as long as its islands and security need.
-    floor_textures is fetch_textures.py's floor folder; None uses a checker.
     """
     rng = random.Random(seed)
     hall = Hall(depth=depth)
@@ -703,15 +758,14 @@ def generate(
     actors += event_actors
     out.mkdir(parents=True, exist_ok=True)
     layout_doc = {
-        "schema": scene_mjcf.LAYOUT_SCHEMA,
-        "version": scene_mjcf.LAYOUT_VERSION,
+        "schema": LAYOUT_SCHEMA,
+        "version": LAYOUT_VERSION,
         "name": f"terminal-{seed}",
         "seed": seed,
         "hall": {"length": hall.length, "depth": hall.depth, "height": hall.height},
         "objects": hall.objects,
     }
     (out / "layout.json").write_text(json.dumps(layout_doc, indent=1) + "\n")
-    scene_mjcf.write_scene(layout_doc, actors, out, floor_textures)
     (out / "people.json").write_text(json.dumps({"actors": actors}, indent=2) + "\n")
     (out / "events.json").write_text(json.dumps({"events": staged}, indent=2) + "\n")
     route = {
@@ -739,12 +793,6 @@ def generate(
     return report
 
 
-def _fetch_textures(out: Path) -> Path:
-    import fetch_textures  # numpy and Pillow: only the CLI needs them
-
-    return fetch_textures.fetch(out)
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--seed", type=int, default=0)
@@ -769,15 +817,6 @@ def main() -> None:
         default=",".join(EVENT_TYPES),
         help="comma-separated events to stage (fall, fight, weapon), or none",
     )
-    parser.add_argument(
-        "--textures",
-        type=Path,
-        default=Path("outputs/mujoco/assets/textures"),
-        help="CC0 floor textures; fetch_textures.py downloads them if missing",
-    )
-    parser.add_argument(
-        "--no-textures", action="store_true", help="checker floor; needs no download"
-    )
     args = parser.parse_args()
     events = () if args.events == "none" else tuple(args.events.split(","))
     unknown = set(events) - set(EVENT_TYPES)
@@ -792,7 +831,6 @@ def main() -> None:
         args.speed,
         args.max_seconds,
         events,
-        None if args.no_textures else _fetch_textures(args.textures),
     )
     print(json.dumps(report))
 

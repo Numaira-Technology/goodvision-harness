@@ -1,9 +1,10 @@
 """Articulated people, posed kinematically (no physics) each frame.
 
-A person is a free-floating MuJoCo body built from capsules with hinge joints
-at the hips, knees, shoulders and elbows. Each frame, `actor_state` computes
-where the person is and how every joint is bent; `Crowd.pose` writes that into
-`MjData.qpos`, and `mj_forward` places the limbs. Nothing collides.
+A person is a skeleton (SKELETON) carrying proxy shapes (PROXIES): capsules,
+spheres and boxes rigid on its joints. `actor_state` computes where a person
+is and how every joint is bent at a time; record_world.py writes that into the
+world recording as UsdSkel animation, and every renderer reads it from there.
+Nothing collides.
 
 Scripts are plain dicts so the generator can write them to people.json:
 
@@ -47,56 +48,186 @@ JOINTS = (
 )
 
 
-def humanoid_xml(
-    name: str, scale: float, shirt: str, trousers: str, skin: str, knife: bool = False
-) -> str:
-    """MJCF for one person, pelvis-rooted, standing on z = 0 when unposed."""
-    s = scale
-    pelvis_z = 0.92 * s
-    # Blade along the hand's +X: forward when the forearm hangs down.
-    blade = (
-        f"""
-            <geom name="{name}_knife_handle" type="box" pos="0.02 0 {-0.29 * s:.3f}" size="0.05 0.014 0.018" material="rubber" rgba="0.08 0.08 0.08 1"/>
-            <geom name="{name}_knife_blade" type="box" pos="0.19 0 {-0.29 * s:.3f}" size="0.12 0.006 0.022" material="blade" rgba="0.80 0.82 0.85 1"/>"""
-        if knife
-        else ""
+# A person of standard build (scale 1): each skeleton joint and its origin in
+# its parent's frame. The root sits on the floor under the pelvis; a person's
+# scale scales the whole body. Hips, knees and elbows bend about +Y; a
+# shoulder swings about +Y, then abducts about +X.
+SKELETON = (
+    ("root", (0.0, 0.0, 0.0)),
+    ("root/pelvis", (0.0, 0.0, 0.92)),
+    ("root/pelvis/thigh_l", (0.0, 0.09, 0.0)),
+    ("root/pelvis/thigh_l/shin_l", (0.0, 0.0, -0.44)),
+    ("root/pelvis/thigh_r", (0.0, -0.09, 0.0)),
+    ("root/pelvis/thigh_r/shin_r", (0.0, 0.0, -0.44)),
+    ("root/pelvis/chest", (0.0, 0.0, 0.0)),
+    ("root/pelvis/chest/upperarm_l", (0.0, 0.2, 0.47)),
+    ("root/pelvis/chest/upperarm_l/forearm_l", (0.0, 0.0, -0.29)),
+    ("root/pelvis/chest/upperarm_r", (0.0, -0.2, 0.47)),
+    ("root/pelvis/chest/upperarm_r/forearm_r", (0.0, 0.0, -0.29)),
+)
+JOINT_NAMES = tuple(path.rsplit("/", 1)[-1] for path, _ in SKELETON)
+
+# Proxy shapes, rigid on one joint, in that joint's frame (scale 1):
+# (joint, name, shape, centre, size, material, colour), where colour names the
+# actor's shirt, trousers or skin, or is an RGB triple. Capsules lie along Z
+# with size (radius, half length); spheres (radius,); boxes half extents.
+PROXIES = (
+    ("pelvis", "torso", "capsule", (0, 0, 0.25), (0.15, 0.23), "cloth", "shirt"),
+    ("pelvis", "head", "sphere", (0, 0, 0.67), (0.11,), "skin", "skin"),
+    (
+        "pelvis",
+        "hair",
+        "sphere",
+        (-0.02, 0, 0.71),
+        (0.10,),
+        "cloth",
+        (0.10, 0.08, 0.06),
+    ),
+    ("thigh_l", "thigh_l", "capsule", (0, 0, -0.22), (0.07, 0.22), "cloth", "trousers"),
+    ("shin_l", "shin_l", "capsule", (0, 0, -0.21), (0.055, 0.21), "cloth", "trousers"),
+    (
+        "shin_l",
+        "shoe_l",
+        "box",
+        (0.05, 0, -0.45),
+        (0.11, 0.045, 0.03),
+        "rubber",
+        (0.12, 0.12, 0.12),
+    ),
+    ("thigh_r", "thigh_r", "capsule", (0, 0, -0.22), (0.07, 0.22), "cloth", "trousers"),
+    ("shin_r", "shin_r", "capsule", (0, 0, -0.21), (0.055, 0.21), "cloth", "trousers"),
+    (
+        "shin_r",
+        "shoe_r",
+        "box",
+        (0.05, 0, -0.45),
+        (0.11, 0.045, 0.03),
+        "rubber",
+        (0.12, 0.12, 0.12),
+    ),
+    (
+        "upperarm_l",
+        "upperarm_l",
+        "capsule",
+        (0, 0, -0.145),
+        (0.045, 0.145),
+        "cloth",
+        "shirt",
+    ),
+    (
+        "forearm_l",
+        "forearm_l",
+        "capsule",
+        (0, 0, -0.125),
+        (0.04, 0.125),
+        "skin",
+        "skin",
+    ),
+    ("forearm_l", "hand_l", "sphere", (0, 0, -0.29), (0.05,), "skin", "skin"),
+    (
+        "upperarm_r",
+        "upperarm_r",
+        "capsule",
+        (0, 0, -0.145),
+        (0.045, 0.145),
+        "cloth",
+        "shirt",
+    ),
+    (
+        "forearm_r",
+        "forearm_r",
+        "capsule",
+        (0, 0, -0.125),
+        (0.04, 0.125),
+        "skin",
+        "skin",
+    ),
+    ("forearm_r", "hand_r", "sphere", (0, 0, -0.29), (0.05,), "skin", "skin"),
+)
+# A knife in the right hand, blade forward when the forearm hangs down.
+KNIFE_PROXIES = (
+    (
+        "forearm_r",
+        "knife_handle",
+        "box",
+        (0.02, 0, -0.29),
+        (0.05, 0.014, 0.018),
+        "rubber",
+        (0.08, 0.08, 0.08),
+    ),
+    (
+        "forearm_r",
+        "knife_blade",
+        "box",
+        (0.19, 0, -0.29),
+        (0.12, 0.006, 0.022),
+        "blade",
+        (0.80, 0.82, 0.85),
+    ),
+)
+WALK_STRIDE_M = 1.3  # per gait cycle, at scale 1
+
+
+def proxies(actor: dict) -> list[tuple]:
+    """The actor's proxy shapes with colours resolved to RGB."""
+    shapes = PROXIES + (KNIFE_PROXIES if actor.get("knife") else ())
+    out = []
+    for joint, name, shape, centre, size, material, colour in shapes:
+        if isinstance(colour, str):
+            colour = tuple(float(v) for v in actor[colour].split()[:3])
+        out.append((joint, name, shape, centre, size, material, colour))
+    return out
+
+
+def _axis_quat(axis: str, angle: float) -> tuple[float, float, float, float]:
+    c, s = math.cos(angle / 2), math.sin(angle / 2)
+    return (c, s, 0.0, 0.0) if axis == "x" else (c, 0.0, s, 0.0)
+
+
+def _mul(a, b) -> tuple[float, float, float, float]:
+    aw, ax, ay, az = a
+    bw, bx, by, bz = b
+    return (
+        aw * bw - ax * bx - ay * by - az * bz,
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
     )
 
-    def leg(side: str, y: float) -> str:
-        return f"""
-      <body name="{name}_thigh_{side}" pos="0 {y:.3f} 0">
-        <joint name="{name}_hip_{side}" type="hinge" axis="0 1 0"/>
-        <geom type="capsule" fromto="0 0 0 0 0 {-0.44 * s:.3f}" size="{0.07 * s:.3f}" material="cloth" rgba="{trousers}"/>
-        <body name="{name}_shin_{side}" pos="0 0 {-0.44 * s:.3f}">
-          <joint name="{name}_knee_{side}" type="hinge" axis="0 1 0"/>
-          <geom type="capsule" fromto="0 0 0 0 0 {-0.42 * s:.3f}" size="{0.055 * s:.3f}" material="cloth" rgba="{trousers}"/>
-          <geom type="box" pos="{0.05 * s:.3f} 0 {-0.45 * s:.3f}" size="{0.11 * s:.3f} {0.045 * s:.3f} {0.03 * s:.3f}" material="rubber" rgba="0.12 0.12 0.12 1"/>
-        </body>
-      </body>"""
 
-    def arm(side: str, y: float) -> str:
-        return f"""
-        <body name="{name}_upperarm_{side}" pos="0 {y:.3f} {0.47 * s:.3f}">
-          <joint name="{name}_shoulder_{side}" type="hinge" axis="0 1 0"/>
-          <joint name="{name}_abduct_{side}" type="hinge" axis="1 0 0"/>
-          <geom type="capsule" fromto="0 0 0 0 0 {-0.29 * s:.3f}" size="{0.045 * s:.3f}" material="cloth" rgba="{shirt}"/>
-          <body name="{name}_forearm_{side}" pos="0 0 {-0.29 * s:.3f}">
-            <joint name="{name}_elbow_{side}" type="hinge" axis="0 1 0"/>
-            <geom type="capsule" fromto="0 0 0 0 0 {-0.25 * s:.3f}" size="{0.04 * s:.3f}" material="skin" rgba="{skin}"/>
-            <geom type="sphere" pos="0 0 {-0.29 * s:.3f}" size="{0.05 * s:.3f}" material="skin" rgba="{skin}"/>{blade if side == "r" else ""}
-          </body>
-        </body>"""
+def joint_rotations(
+    joints: dict[str, float],
+) -> list[tuple[float, float, float, float]]:
+    """Each skeleton joint's rotation (w, x, y, z) from the hinge angles."""
+    out = []
+    for name in JOINT_NAMES:
+        part, _, side = name.partition("_")
+        if part == "thigh":
+            out.append(_axis_quat("y", joints[f"hip_{side}"]))
+        elif part == "shin":
+            out.append(_axis_quat("y", joints[f"knee_{side}"]))
+        elif part == "upperarm":
+            out.append(
+                _mul(
+                    _axis_quat("y", joints[f"shoulder_{side}"]),
+                    _axis_quat("x", joints[f"abduct_{side}"]),
+                )
+            )
+        elif part == "forearm":
+            out.append(_axis_quat("y", joints[f"elbow_{side}"]))
+        else:
+            out.append((1.0, 0.0, 0.0, 0.0))
+    return out
 
-    return f"""
-    <body name="{name}" pos="0 0 {pelvis_z:.3f}">
-      <freejoint name="{name}_root"/>
-      <geom type="capsule" fromto="0 0 0.02 0 0 {0.48 * s:.3f}" size="{0.15 * s:.3f}" material="cloth" rgba="{shirt}"/>
-      <geom type="sphere" pos="0 0 {0.67 * s:.3f}" size="{0.11 * s:.3f}" material="skin" rgba="{skin}"/>
-      <geom type="sphere" pos="{-0.02 * s:.3f} 0 {0.71 * s:.3f}" size="{0.10 * s:.3f}" material="cloth" rgba="0.10 0.08 0.06 1"/>
-      {leg("l", 0.09 * s)}{leg("r", -0.09 * s)}
-      <body name="{name}_chest" pos="0 0 0">{arm("l", 0.2 * s)}{arm("r", -0.2 * s)}
-      </body>
-    </body>"""
+
+def walk_cycle(cycles: float) -> tuple[list, tuple[float, float, float]]:
+    """Joint rotations and root lift of the walk, cycles strides in."""
+    phase = 2 * math.pi * cycles
+    return joint_rotations(walking_joints(phase)), (
+        0.0,
+        0.0,
+        0.02 * abs(math.cos(phase)),
+    )
 
 
 def _loop_point(path: list[list[float]], distance: float) -> tuple[float, float, float]:
@@ -220,12 +351,12 @@ def _base_state(script: dict, t: float) -> dict:
     if script["kind"] == "loop":
         distance = script["offset_m"] + script["speed"] * t
         x, y, yaw = _loop_point(script["path"], distance)
-        stride = 1.3 * scale
+        stride = WALK_STRIDE_M * scale
         phase = 2 * math.pi * distance / stride
         return {
             "x": x,
             "y": y,
-            "z": 0.02 * abs(math.cos(phase)),
+            "z": 0.02 * scale * abs(math.cos(phase)),
             "yaw_deg": yaw,
             "pitch_deg": 0.0,
             "joints": walking_joints(phase),
@@ -243,7 +374,7 @@ def _base_state(script: dict, t: float) -> dict:
     raise ValueError(f"unknown actor kind {script['kind']!r}; expected loop or stand")
 
 
-def _quat(yaw_deg: float, pitch_deg: float) -> tuple[float, float, float, float]:
+def heading_quat(yaw_deg: float, pitch_deg: float) -> tuple[float, float, float, float]:
     """Yaw about +Z, then pitch about the body's +Y (positive tips forward)."""
     cy, sy = math.cos(math.radians(yaw_deg) / 2), math.sin(math.radians(yaw_deg) / 2)
     cp, sp = (
@@ -251,51 +382,3 @@ def _quat(yaw_deg: float, pitch_deg: float) -> tuple[float, float, float, float]
         math.sin(math.radians(pitch_deg) / 2),
     )
     return (cy * cp, -sy * sp, cy * sp, sy * cp)
-
-
-class Crowd:
-    """The actors of one compiled model, posed into its data frame by frame.
-
-    Each joint's qpos index is looked up once, here, and belongs to this
-    model: a cache keyed by id(model) handed a new model the indices of a
-    freed one at the same address, posing people with the wrong joints.
-    """
-
-    def __init__(self, model, actors: list[dict]) -> None:
-        import mujoco
-
-        self.actors = actors
-        self.addresses = {
-            actor["name"]: {
-                joint: int(
-                    model.jnt_qposadr[
-                        mujoco.mj_name2id(
-                            model, mujoco.mjtObj.mjOBJ_JOINT, f"{actor['name']}_{joint}"
-                        )
-                    ]
-                )
-                for joint in ("root", *JOINTS)
-            }
-            for actor in actors
-        }
-
-    def pose(self, data, t: float) -> None:
-        """Write every actor's pose at time t into data.qpos."""
-        for actor in self.actors:
-            state = actor_state(actor, t)
-            scale = actor.get("scale", 1.0)
-            addresses = self.addresses[actor["name"]]
-            root = addresses["root"]
-            pitch = math.radians(state["pitch_deg"])
-            pelvis = 0.92 * scale
-            # Pitch pivots about the feet, so a tipped body keeps its feet planted.
-            forward = pelvis * math.sin(pitch)
-            yaw = math.radians(state["yaw_deg"])
-            data.qpos[root : root + 3] = (
-                state["x"] + forward * math.cos(yaw),
-                state["y"] + forward * math.sin(yaw),
-                pelvis * math.cos(pitch) + state["z"],
-            )
-            data.qpos[root + 3 : root + 7] = _quat(state["yaw_deg"], state["pitch_deg"])
-            for joint, angle in state["joints"].items():
-                data.qpos[addresses[joint]] = angle

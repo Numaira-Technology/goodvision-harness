@@ -205,7 +205,7 @@ jobs:
       - name: Check generated scenes, people, events, labels and the Go1 gait
         env:
           MUJOCO_GO1_REQUIRED: '1'
-        run: python -m pytest tests/test_mujoco_terminal.py tests/test_mujoco_labels.py tests/test_mujoco_gait.py tests/test_mujoco_render.py
+        run: python -m pytest tests/test_mujoco_terminal.py tests/test_mujoco_world.py tests/test_mujoco_labels.py tests/test_mujoco_gait.py tests/test_mujoco_render.py
 
   preview-browser:
     name: Preview layouts and live recordings (Chromium)

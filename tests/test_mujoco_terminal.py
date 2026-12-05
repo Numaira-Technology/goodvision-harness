@@ -2,7 +2,7 @@
 
 Runs without MuJoCo: obstacles come from layout.json, the generator's output
 that every renderer reads, and people's positions from the same pure functions
-the renderer uses.
+the world recorder uses.
 """
 
 from __future__ import annotations
@@ -210,8 +210,10 @@ def test_same_seed_gives_same_scene_route_and_people(tmp_path: Path) -> None:
     first = generate(tmp_path / "a", 5)
     second = generate(tmp_path / "b", 5)
     assert first[0] == second[0]
-    scene = "terminal-5/scene.xml"
-    assert (tmp_path / "a" / scene).read_text() == (tmp_path / "b" / scene).read_text()
+    layout = "terminal-5/layout.json"
+    assert (tmp_path / "a" / layout).read_text() == (
+        tmp_path / "b" / layout
+    ).read_text()
     assert first[1:] == second[1:]
     assert staged_events(tmp_path / "a", 5) == staged_events(tmp_path / "b", 5)
 
@@ -235,7 +237,7 @@ def test_islands_have_the_photographed_dimensions(tmp_path: Path, seed: int) -> 
             desks = [
                 o
                 for n, o in by_name.items()
-                if n.startswith(f"island_{k}_desk_{side}_")
+                if n.startswith(f"island_{k}_desk_{generator.SIDE[side]}_")
             ]
             ys = sorted(o["pos"][1] for o in desks)
             pitches = [b - a for a, b in itertools.pairwise(ys)]
@@ -244,7 +246,7 @@ def test_islands_have_the_photographed_dimensions(tmp_path: Path, seed: int) -> 
                 "photographed halls have 1.8-2.5 m (Hall.counter_pitch)"
             )
             face = desks[0]["pos"][0] + side * desks[0]["size"][0]
-            front = by_name[f"island_{k}_post_{side}_0_0"]["pos"][0]
+            front = by_name[f"island_{k}_post_{generator.SIDE[side]}_0_0"]["pos"][0]
             depth = abs(front - face)
             assert 4.5 <= depth <= 7.6, (
                 f"seed {seed}: island {k} queue is {depth:.2f} m deep; ACRP 25 "

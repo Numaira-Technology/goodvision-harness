@@ -9,7 +9,6 @@ Filament's Python helpers need Python 3.12.
 from __future__ import annotations
 
 import importlib
-import json
 import os
 import sys
 from pathlib import Path
@@ -49,8 +48,10 @@ def test_floor_atlas_is_polished_tiles_with_joints() -> None:
 
 mujoco = pytest.importorskip("mujoco")
 pytest.importorskip("av")
+pytest.importorskip("pxr")
 generator = importlib.import_module("generate_terminal")
-people = importlib.import_module("people")
+record_world = importlib.import_module("record_world")
+world_mjcf = importlib.import_module("world_mjcf")
 render = importlib.import_module("render_route")
 
 
@@ -68,12 +69,9 @@ def test_renderer_draws_the_floor_in_front_of_the_robot(
 ) -> None:
     out = tmp_path / "terminal-0"
     generator.generate(out, seed=0)
-    model = mujoco.MjModel.from_xml_path(str(out / "scene.xml"))
+    stage, model = world_mjcf.load(record_world.record(out))
     data = mujoco.MjData(model)
-    route = json.loads((out / "route.json").read_text())
-    _, position, quat = render.route_poses(route, 5)[0]
-    data.mocap_pos[0], data.mocap_quat[0] = position, quat
-    people.Crowd(model, []).pose(data, 0.0)
+    world_mjcf.Player(model, stage).pose(data, 0.0)
     mujoco.mj_forward(model, data)
     renderer = make_renderer(name, model, 320, 180)
     frame = renderer.render(data)
@@ -82,5 +80,5 @@ def test_renderer_draws_the_floor_in_front_of_the_robot(
     assert bottom.mean() > 60 and bottom.std() < 60, (
         f"{name}: the bottom of the frame (floor 0.4-1 m ahead) has mean "
         f"{bottom.mean():.0f}; the floor is missing, check the clip planes "
-        "in scene_mjcf.write_scene and the lights"
+        "and lights in world_mjcf.compile_mjcf"
     )

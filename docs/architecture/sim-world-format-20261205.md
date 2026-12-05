@@ -34,7 +34,12 @@ W 是运行记录，不是运行时。需要闭环（机器人看到事件后改
 
 ### OpenUSD 没有标准的部分：我们的扩展 schema
 
-用带版本的 codeless applied API schema 声明，命名空间 `goodvision:`，在 CI 里用 OpenUSD 自带的校验器（UsdValidation）检查。`world.py` 只是这套已声明 schema 的类型化接口，不另成一种格式。
+用带版本的 codeless applied API schema 声明，命名空间 `goodvision:`，声明放在 [`usd_schema/`](../../tools/mujoco/airport_mvp/usd_schema)。`world.py` 只是这套已声明 schema 的类型化接口，不另成一种格式。
+
+校验分两层，都在 CI 里跑：
+
+- OpenUSD 自带的校验器（UsdValidation）检查类型、蒙皮绑定、材质网络和外部文件；
+- `world.validate` 检查我们自己的规则：元数据齐全、Z 轴向上、单位为米、50 Hz、每个实体都有语义类别和唯一实例编号、事件合法、相机有镜头模型。`record_world.py` 保存前先跑它，不合格就拒绝写出。
 
 | schema | 内容 |
 | --- | --- |
@@ -42,6 +47,8 @@ W 是运行记录，不是运行时。需要闭环（机器人看到事件后改
 | `GoodvisionEvent`（类型化 prim，放在 `/World/Events`） | 类型、开始与结束时间（秒）、参与者关系 |
 | `GoodvisionLensAPI` | 镜头模型：针孔、OpenCV 畸变 k1 k2 p1 p2 k3 k4 k5 k6（与 MuJoCo 相机 `distortion` 同序）、Kannala-Brandt 鱼眼；参数来自相机参数表或标定 |
 | `GoodvisionProvenanceAPI` | 素材编号、来源、许可证、SHA-256 |
+| `GoodvisionPhotometricAPI` | 灯光的光度量：照度（lux）或发光强度（cd）。UsdLux 的 `intensity` 没有物理单位，Filament 和 Cycles 需要 |
+| `GoodvisionMujocoMaterialAPI` | MuJoCo 的平面镜面反射（`reflectance`），UsdPreviewSurface 没有对应项 |
 
 层元数据（`customLayerData`）记录：场景描述的版本与 SHA-256、各写入方的随机种子、代码 git commit、usd-core 版本、扩展 schema 版本。
 
@@ -103,6 +110,12 @@ W 是运行记录，不是运行时。需要闭环（机器人看到事件后改
 - **组合关系复杂**：每个场景一个生成层，变体（variant）等真正需要时再用；调试时读组合后的结果。
 - **Blender 导入我们的人物骨骼**：Blender 4.0 起支持 USD 骨骼导入，但没用我们的人物模型验证过；照片级路线的第一个实验就要验证它。
 - **格式漂移**：往返测试。固定种子生成 W，转成 MJCF 后，几何、人物、相机、事件和标注都要与迁移前一致。
+
+## 实施状态
+
+第一步已完成：生成器和 Go1 仿真跑完后，由 `record_world.py` 写出 `world.usdc`；MuJoCo（`world_mjcf.py`）、渲染和标注都只读它，旧的 `scene_mjcf.py` 已删除。往返测试（`tests/test_mujoco_world.py`）检查：每个物体的类别、位置和尺寸不变；事件与 `events.json` 一致；在视频帧时刻，每个人的位置、朝向、关节角与 `people.py` 的动作模型一致；两层校验都没有错误。seed 7 迁移前后三个事件的可见时长完全相同（5.2、5.72、14.76 s）。
+
+下一步：Blender Cycles 读 W 的照片级实验，见“风险与早期检测”。
 
 ## 证据（2026-12-05 调研）
 

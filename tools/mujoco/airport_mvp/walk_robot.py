@@ -12,13 +12,14 @@ and a proportional correction for position and heading. Events are staged on
 the route's clock, so the robot must keep to it.
 
 The camera sits on a mast on the trunk at the route's camera height and pitch;
-it moves with the gait. The run writes robot-trace.csv (one row per video
-frame: camera position and orientation, trunk height, roll, pitch, yaw and
+it moves with the gait. The run writes robot-trace.csv (one row per control
+step, 50 a second, the world recording's time code: camera position and
+orientation, trunk height, roll, pitch, yaw and
 distance from the route) and walk.json, and fails if the robot falls or
 strays more than MAX_PATH_ERROR_M from the route.
 
-    python tools/mujoco/airport_mvp/walk_robot.py outputs/mujoco/terminal-7/route.json \\
-        --out outputs/mujoco/terminal-7/go1
+    python tools/mujoco/airport_mvp/walk_robot.py \\
+        outputs/mujoco/terminal-7/route.json --out outputs/mujoco/terminal-7/go1
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ import fetch_go1
 import mujoco
 import numpy as np
 import onnxruntime as rt
-from render_route import camera_quat, interpolate
+from camera_track import camera_quat, interpolate
 
 SIM_DT = 0.004
 CTRL_DT = 0.02  # the policy was trained at 50 Hz
@@ -133,7 +134,6 @@ def walk(
     route: dict,
     assets: Path,
     out: Path,
-    fps: int = 25,
     max_seconds: float | None = None,
 ) -> dict:
     """Simulate the walk; write robot-trace.csv and walk.json to out."""
@@ -152,11 +152,6 @@ def walk(
     mujoco.mj_forward(model, data)
 
     steps_per_ctrl = round(CTRL_DT / SIM_DT)
-    steps_per_frame = round(1 / (fps * SIM_DT))
-    if steps_per_frame * fps * SIM_DT != 1 or steps_per_frame % steps_per_ctrl:
-        raise SystemExit(
-            f"fps {fps} must divide {1 / CTRL_DT:.0f} Hz control; use 25 or 50"
-        )
 
     # Stand still first so the trunk height settles before it sets the mast.
     heights = []
@@ -170,11 +165,11 @@ def walk(
     mount = camera_quat(0.0, route.get("camera_pitch_deg", 0.0))
 
     end = waypoints[-1]["t_s"] if max_seconds is None else max_seconds
-    frames = round(end * fps) + 1
+    frames = round(end / CTRL_DT) + 1
     rows = []
     began = time.perf_counter()
     for frame in range(frames):
-        t = frame / fps
+        t = frame * CTRL_DT
         trunk = data.qpos[0:3].copy()
         quat = data.qpos[3:7].copy()
         rotation = data.xmat[model.body("trunk").id].reshape(3, 3)
@@ -184,8 +179,16 @@ def walk(
         roll, pitch = _roll_pitch(quat)
         error = path_distance(waypoints, trunk[0], trunk[1])
         rows.append(
-            [t, *camera, *camera_q, trunk[2], roll, pitch]
-            + [math.degrees(_yaw(quat)), error]
+            [
+                t,
+                *camera,
+                *camera_q,
+                trunk[2],
+                roll,
+                pitch,
+                math.degrees(_yaw(quat)),
+                error,
+            ]
         )
         if trunk[2] < FALLEN_TRUNK_Z_M:
             raise SystemExit(
@@ -200,10 +203,8 @@ def walk(
             )
         if frame == frames - 1:
             break
-        for step in range(steps_per_frame):
-            if step % steps_per_ctrl == 0:
-                command = _command(waypoints, t + step * SIM_DT, data)
-                data.ctrl[:] = policy.act(model, data, command)
+        data.ctrl[:] = policy.act(model, data, _command(waypoints, t, data))
+        for _ in range(steps_per_ctrl):
             mujoco.mj_step(model, data)
     simulate_s = time.perf_counter() - began
 
@@ -244,14 +245,11 @@ def main() -> None:
         default=Path("outputs/mujoco/assets/go1"),
         help="Go1 model and policy; downloaded here by fetch_go1.py if missing",
     )
-    parser.add_argument("--fps", type=int, default=25)
     parser.add_argument("--max-seconds", type=float)
     args = parser.parse_args()
     route = json.loads(args.route.read_text())
     assets = fetch_go1.fetch(args.assets)
-    print(
-        json.dumps(walk(route, assets, args.out, args.fps, args.max_seconds), indent=2)
-    )
+    print(json.dumps(walk(route, assets, args.out, args.max_seconds), indent=2))
 
 
 if __name__ == "__main__":

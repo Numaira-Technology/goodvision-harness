@@ -1,0 +1,602 @@
+"""The world recording W(t): one OpenUSD stage that every observer reads.
+
+See docs/architecture/sim-world-format-20261205.md. Producers write W through
+WorldWriter; renderers and label writers read it with the helpers below. This
+module and the observer adapters are the only code that touches `pxr`.
+
+Layout of a world stage (Z up, metres, 50 time codes per second):
+
+    /World                  default prim
+      /Looks/<material>     UsdPreviewSurface materials
+      /Lights/<light>       UsdLux lights with GoodvisionPhotometricAPI
+      /Layout/<object>      static gprims: class label, instance id, material
+      /Motions/<clip>       shared SkelAnimation clips (walk, stand)
+      /People/<name>        UsdSkel.Root per person: xform over time, skeleton,
+                            animation (a clip referenced with a time offset, or
+                            its own samples), proxy gprims bound to joints
+      /Robot                camera mount, translate and orient over time
+        /front              UsdGeom.Camera with GoodvisionLensAPI
+      /Events/<event>       GoodvisionEvent prims
+
+Our own schemas (instance id, provenance, lens, photometric intensity, MuJoCo
+material hints, events) are codeless and live in usd_schema/; they must be
+registered before pxr builds its schema registry, so import this module before
+any other use of pxr.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+
+from pxr import Plug, Usd
+
+_SCHEMA_DIR = Path(__file__).resolve().parent / "usd_schema"
+Plug.Registry().RegisterPlugins(str(_SCHEMA_DIR))
+if not Usd.SchemaRegistry().FindAppliedAPIPrimDefinition("GoodvisionInstanceAPI"):
+    raise ImportError(
+        "pxr built its schema registry before world.py registered "
+        f"{_SCHEMA_DIR}; import world before any other pxr use, or set "
+        f"PXR_PLUGINPATH_NAME={_SCHEMA_DIR}"
+    )
+
+from pxr import Gf, Sdf, UsdGeom, UsdLux, UsdSemantics, UsdShade, UsdSkel, Vt  # noqa: E402
+
+WORLD_SCHEMA_VERSION = 1
+TIME_CODES_PER_SECOND = 50  # the Go1 policy's control rate
+EVENT_TYPES = ("fall", "fight", "weapon")
+LENS_MODELS = ("pinhole", "opencv", "kannala_brandt")
+# Metadata every world carries in its root layer's customLayerData.
+REQUIRED_METADATA = (
+    "goodvision:worldSchemaVersion",
+    "goodvision:seed",
+    "goodvision:gitCommit",
+)
+
+
+def code(t_s: float) -> float:
+    """Time code of a time in seconds."""
+    return t_s * TIME_CODES_PER_SECOND
+
+
+def seconds(time_code: float) -> float:
+    return time_code / TIME_CODES_PER_SECOND
+
+
+def quat(wxyz: Sequence[float]) -> Gf.Quatf:
+    w, x, y, z = wxyz
+    return Gf.Quatf(float(w), float(x), float(y), float(z))
+
+
+class WorldWriter:
+    """Builds one world stage; save() writes it."""
+
+    def __init__(self, path: Path, duration_s: float, metadata: dict) -> None:
+        missing = [
+            k
+            for k in REQUIRED_METADATA
+            if k != "goodvision:worldSchemaVersion" and k not in metadata
+        ]
+        if missing:
+            raise ValueError(
+                f"world metadata lacks {missing}; pass them to WorldWriter"
+            )
+        self.path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            path.unlink()
+        self.stage = Usd.Stage.CreateNew(str(path))
+        stage = self.stage
+        UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+        UsdGeom.SetStageMetersPerUnit(stage, 1.0)
+        stage.SetTimeCodesPerSecond(TIME_CODES_PER_SECOND)
+        stage.SetStartTimeCode(0)
+        stage.SetEndTimeCode(code(duration_s))
+        root = UsdGeom.Xform.Define(stage, "/World").GetPrim()
+        stage.SetDefaultPrim(root)
+        for scope in ("Looks", "Lights", "Layout", "Motions", "People", "Events"):
+            UsdGeom.Scope.Define(stage, f"/World/{scope}")
+        layer_data = {"goodvision:worldSchemaVersion": WORLD_SCHEMA_VERSION, **metadata}
+        stage.GetRootLayer().customLayerData = layer_data
+        self._next_instance = 1
+        self._looks: dict[tuple, UsdShade.Material] = {}
+
+    # -- materials ---------------------------------------------------------
+    def material(
+        self,
+        name: str,
+        rgb: Sequence[float],
+        roughness: float,
+        metallic: float = 0.0,
+        opacity: float = 1.0,
+        emission: float = 0.0,
+        reflectance: float = 0.0,
+        textures: dict[str, Path] | None = None,
+        texture_metres: float | None = None,
+    ) -> UsdShade.Material:
+        """A UsdPreviewSurface material, shared by every prim with these values.
+
+        textures maps diffuseColor/roughness/normal to image files, laid out in
+        world space: one image covers texture_metres on the floor.
+        """
+        key = (
+            name,
+            tuple(round(v, 4) for v in rgb),
+            roughness,
+            metallic,
+            opacity,
+            emission,
+        )
+        if key in self._looks:
+            return self._looks[key]
+        suffix = (
+            "" if not any(k[0] == name for k in self._looks) else f"_{len(self._looks)}"
+        )
+        path = f"/World/Looks/{name}{suffix}"
+        mat = UsdShade.Material.Define(self.stage, path)
+        mat.GetPrim().SetCustomDataByKey("goodvision:material", name)
+        shader = UsdShade.Shader.Define(self.stage, f"{path}/Surface")
+        shader.CreateIdAttr("UsdPreviewSurface")
+        colour = Gf.Vec3f(*(float(v) for v in rgb))
+        shader.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(colour)
+        shader.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(float(roughness))
+        shader.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(float(metallic))
+        if opacity < 1:
+            shader.CreateInput("opacity", Sdf.ValueTypeNames.Float).Set(float(opacity))
+        if emission:
+            shader.CreateInput("emissiveColor", Sdf.ValueTypeNames.Color3f).Set(
+                colour * emission
+            )
+        if reflectance:
+            mat.GetPrim().ApplyAPI("GoodvisionMujocoMaterialAPI")
+            mat.GetPrim().GetAttribute("goodvision:mujoco:reflectance").Set(
+                float(reflectance)
+            )
+        if textures:
+            if texture_metres is None:
+                raise ValueError(f"{name}: textures need texture_metres")
+            self._textures(path, shader, textures, texture_metres)
+        mat.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), "surface")
+        self._looks[key] = mat
+        return mat
+
+    def _textures(
+        self, path: str, shader, textures: dict[str, Path], metres: float
+    ) -> None:
+        st = UsdShade.Shader.Define(self.stage, f"{path}/WorldUV")
+        st.CreateIdAttr("UsdPrimvarReader_float2")
+        st.CreateInput("varname", Sdf.ValueTypeNames.String).Set("st")
+        tr = UsdShade.Shader.Define(self.stage, f"{path}/Tiling")
+        tr.CreateIdAttr("UsdTransform2d")
+        tr.CreateInput("in", Sdf.ValueTypeNames.Float2).ConnectToSource(
+            st.ConnectableAPI(), "result"
+        )
+        tr.CreateInput("scale", Sdf.ValueTypeNames.Float2).Set(
+            Gf.Vec2f(1 / metres, 1 / metres)
+        )
+        outputs = {
+            "diffuseColor": ("rgb", Sdf.ValueTypeNames.Color3f, "sRGB"),
+            "roughness": ("r", Sdf.ValueTypeNames.Float, "raw"),
+            "normal": ("rgb", Sdf.ValueTypeNames.Normal3f, "raw"),
+        }
+        for role, file in textures.items():
+            channel, value_type, colour_space = outputs[role]
+            tex = UsdShade.Shader.Define(self.stage, f"{path}/{role}Texture")
+            tex.CreateIdAttr("UsdUVTexture")
+            relative = Path(_relpath(file, self.path.parent))
+            tex.CreateInput("file", Sdf.ValueTypeNames.Asset).Set(
+                Sdf.AssetPath(relative.as_posix())
+            )
+            tex.CreateInput("sourceColorSpace", Sdf.ValueTypeNames.Token).Set(
+                colour_space
+            )
+            tex.CreateInput("st", Sdf.ValueTypeNames.Float2).ConnectToSource(
+                tr.ConnectableAPI(), "result"
+            )
+            if role == "normal":
+                tex.CreateInput("scale", Sdf.ValueTypeNames.Float4).Set(
+                    Gf.Vec4f(2, 2, 2, 1)
+                )
+                tex.CreateInput("bias", Sdf.ValueTypeNames.Float4).Set(
+                    Gf.Vec4f(-1, -1, -1, 0)
+                )
+            tex.CreateOutput(channel, value_type)
+            shader.CreateInput(role, value_type).ConnectToSource(
+                tex.ConnectableAPI(), channel
+            )
+
+    # -- labels ------------------------------------------------------------
+    def label(self, prim: Usd.Prim, semantic_class: str) -> int:
+        """Standard semantic class label plus our unique instance id."""
+        labels = UsdSemantics.LabelsAPI.Apply(prim, "class")
+        labels.CreateLabelsAttr().Set(Vt.TokenArray([semantic_class]))
+        prim.ApplyAPI("GoodvisionInstanceAPI")
+        instance = self._next_instance
+        prim.GetAttribute("goodvision:instanceId").Set(instance)
+        self._next_instance += 1
+        return instance
+
+    # -- static layout -----------------------------------------------------
+    def box(
+        self, parent: str, name: str, centre, half, yaw_deg: float = 0.0
+    ) -> UsdGeom.Cube:
+        cube = UsdGeom.Cube.Define(self.stage, f"{parent}/{name}")
+        cube.CreateSizeAttr(2.0)  # unit half-extent, scaled to the box
+        cube.AddTranslateOp().Set(Gf.Vec3d(*(float(v) for v in centre)))
+        if yaw_deg:
+            cube.AddRotateZOp().Set(float(yaw_deg))
+        cube.AddScaleOp().Set(Gf.Vec3f(*(float(v) for v in half)))
+        return cube
+
+    def cylinder(
+        self, parent: str, name: str, centre, radius: float, half_height: float
+    ):
+        cyl = UsdGeom.Cylinder.Define(self.stage, f"{parent}/{name}")
+        cyl.CreateAxisAttr(UsdGeom.Tokens.z)
+        cyl.CreateRadiusAttr(float(radius))
+        cyl.CreateHeightAttr(float(2 * half_height))
+        cyl.AddTranslateOp().Set(Gf.Vec3d(*(float(v) for v in centre)))
+        return cyl
+
+    def capsule(
+        self, parent: str, name: str, centre, radius: float, half_length: float
+    ):
+        cap = UsdGeom.Capsule.Define(self.stage, f"{parent}/{name}")
+        cap.CreateAxisAttr(UsdGeom.Tokens.z)
+        cap.CreateRadiusAttr(float(radius))
+        cap.CreateHeightAttr(float(2 * half_length))
+        cap.AddTranslateOp().Set(Gf.Vec3d(*(float(v) for v in centre)))
+        return cap
+
+    def sphere(self, parent: str, name: str, centre, radius: float):
+        sph = UsdGeom.Sphere.Define(self.stage, f"{parent}/{name}")
+        sph.CreateRadiusAttr(float(radius))
+        sph.AddTranslateOp().Set(Gf.Vec3d(*(float(v) for v in centre)))
+        return sph
+
+    @staticmethod
+    def bind(prim: Usd.Prim, material: UsdShade.Material) -> None:
+        UsdShade.MaterialBindingAPI.Apply(prim).Bind(material)
+
+    # -- lights ------------------------------------------------------------
+    def light(
+        self, kind: str, name: str, intensity: float, unit: str, **pose
+    ) -> Usd.Prim:
+        """kind: distant (pose: direction), dome, spot (pose: position, cone_deg)."""
+        path = f"/World/Lights/{name}"
+        if kind == "distant":
+            light = UsdLux.DistantLight.Define(self.stage, path)
+            light.AddOrientOp().Set(_look_along(pose["direction"]))
+        elif kind == "dome":
+            light = UsdLux.DomeLight.Define(self.stage, path)
+        elif kind == "spot":
+            light = UsdLux.SphereLight.Define(self.stage, path)
+            light.CreateRadiusAttr(0.1)
+            light.AddTranslateOp().Set(Gf.Vec3d(*pose["position"]))
+            shaping = UsdLux.ShapingAPI.Apply(light.GetPrim())
+            shaping.CreateShapingConeAngleAttr(float(pose["cone_deg"]))
+        else:
+            raise ValueError(f"unknown light kind {kind!r}; use distant, dome or spot")
+        prim = light.GetPrim()
+        prim.ApplyAPI("GoodvisionPhotometricAPI")
+        prim.GetAttribute("goodvision:photometric:intensity").Set(float(intensity))
+        prim.GetAttribute("goodvision:photometric:unit").Set(unit)
+        return prim
+
+    # -- people ------------------------------------------------------------
+    def motion_clip(
+        self,
+        name: str,
+        joints: Sequence[str],
+        translations,
+        samples: Iterable[tuple[float, list, list | None]],
+    ) -> UsdSkel.Animation:
+        """A shared clip from (time code, joint rotations, root translation) samples."""
+        anim = UsdSkel.Animation.Define(self.stage, f"/World/Motions/{name}")
+        _write_animation(anim, joints, translations, samples)
+        return anim
+
+    def person(
+        self,
+        name: str,
+        joints: Sequence[str],
+        rest_translations: Sequence[Sequence[float]],
+        scale: float,
+        semantic_class: str = "person",
+    ) -> tuple[UsdSkel.Root, UsdSkel.Skeleton]:
+        root = UsdSkel.Root.Define(self.stage, f"/World/People/{name}")
+        root.AddTranslateOp()
+        root.AddOrientOp()
+        root.AddScaleOp().Set(Gf.Vec3f(scale))
+        self.label(root.GetPrim(), semantic_class)
+        skel = UsdSkel.Skeleton.Define(self.stage, f"/World/People/{name}/Skeleton")
+        skel.CreateJointsAttr(list(joints))
+        rest = [
+            Gf.Matrix4d(1).SetTranslate(Gf.Vec3d(*map(float, t)))
+            for t in rest_translations
+        ]
+        skel.CreateRestTransformsAttr(rest)
+        skel.CreateBindTransformsAttr(_world_transforms(joints, rest))
+        UsdSkel.BindingAPI.Apply(root.GetPrim()).CreateSkeletonRel().SetTargets(
+            [skel.GetPath()]
+        )
+        return root, skel
+
+    def person_motion_from_clip(
+        self, skel: UsdSkel.Skeleton, clip: str, clip_code_at_zero: float, rate: float
+    ) -> None:
+        """Animate a person with a shared clip.
+
+        The clip's time code is clip_code_at_zero + rate * the stage's time code.
+        """
+        anim_path = skel.GetPath().AppendChild("Motion")
+        prim = self.stage.DefinePrim(anim_path, "SkelAnimation")
+        prim.GetReferences().AddInternalReference(
+            f"/World/Motions/{clip}",
+            Sdf.LayerOffset(offset=-clip_code_at_zero / rate, scale=1 / rate),
+        )
+        UsdSkel.BindingAPI.Apply(skel.GetPrim()).CreateAnimationSourceRel().SetTargets(
+            [anim_path]
+        )
+
+    def person_motion_baked(
+        self, skel: UsdSkel.Skeleton, joints, translations, samples
+    ) -> None:
+        anim = UsdSkel.Animation.Define(
+            self.stage, skel.GetPath().AppendChild("Motion")
+        )
+        _write_animation(anim, joints, translations, samples)
+        UsdSkel.BindingAPI.Apply(skel.GetPrim()).CreateAnimationSourceRel().SetTargets(
+            [anim.GetPath()]
+        )
+
+    @staticmethod
+    def person_pose(
+        root: UsdSkel.Root, time_code: float, position, orientation_wxyz
+    ) -> None:
+        ops = root.GetOrderedXformOps()
+        ops[0].Set(Gf.Vec3d(*map(float, position)), time_code)
+        ops[1].Set(quat(orientation_wxyz), time_code)
+
+    def proxy(
+        self, root: UsdSkel.Root, joint_index: int, gprim, material: UsdShade.Material
+    ) -> None:
+        """Bind a proxy gprim rigidly to one joint; it is authored in bind pose."""
+        prim = gprim.GetPrim()
+        UsdGeom.Imageable(prim).CreatePurposeAttr(UsdGeom.Tokens.proxy)
+        binding = UsdSkel.BindingAPI.Apply(prim)
+        binding.CreateJointIndicesPrimvar(constant=True, elementSize=1).Set(
+            [joint_index]
+        )
+        binding.CreateJointWeightsPrimvar(constant=True, elementSize=1).Set([1.0])
+        self.bind(prim, material)
+
+    # -- robot camera ------------------------------------------------------
+    def camera(
+        self, fovy_deg: float, aspect: float, near_m: float, far_m: float, axes_in_mount
+    ) -> UsdGeom.Camera:
+        """The robot camera on /World/Robot; axes_in_mount rows are its x, y, z axes."""
+        mount = UsdGeom.Xform.Define(self.stage, "/World/Robot")
+        mount.AddTranslateOp()
+        mount.AddOrientOp()
+        cam = UsdGeom.Camera.Define(self.stage, "/World/Robot/front")
+        x, y, z = (Gf.Vec3d(*map(float, a)) for a in axes_in_mount)
+        cam.AddTransformOp().Set(Gf.Matrix4d(*x, 0, *y, 0, *z, 0, 0, 0, 0, 1))
+        vertical = 20.25  # mm; only the ratio to the focal length matters
+        cam.CreateVerticalApertureAttr(vertical)
+        cam.CreateHorizontalApertureAttr(vertical * aspect)
+        cam.CreateFocalLengthAttr((vertical / 2) / math.tan(math.radians(fovy_deg) / 2))
+        cam.CreateClippingRangeAttr(Gf.Vec2f(near_m, far_m))
+        prim = cam.GetPrim()
+        prim.ApplyAPI("GoodvisionLensAPI")
+        prim.GetAttribute("goodvision:lens:model").Set("pinhole")
+        prim.GetAttribute("goodvision:lens:distortion").Set(Vt.FloatArray())
+        return cam
+
+    def camera_pose(self, time_code: float, position, orientation_wxyz) -> None:
+        ops = UsdGeom.Xform(
+            self.stage.GetPrimAtPath("/World/Robot")
+        ).GetOrderedXformOps()
+        ops[0].Set(Gf.Vec3d(*map(float, position)), time_code)
+        ops[1].Set(quat(orientation_wxyz), time_code)
+
+    # -- events ------------------------------------------------------------
+    def event(
+        self,
+        name: str,
+        event_type: str,
+        start_s: float,
+        end_s: float,
+        actors: Sequence[str],
+        **extra,
+    ) -> None:
+        if event_type not in EVENT_TYPES:
+            raise ValueError(
+                f"event type {event_type!r}; add it to world.EVENT_TYPES first"
+            )
+        prim = self.stage.DefinePrim(f"/World/Events/{name}", "GoodvisionEvent")
+        prim.GetAttribute("goodvision:eventType").Set(event_type)
+        prim.GetAttribute("goodvision:startTime").Set(float(start_s))
+        prim.GetAttribute("goodvision:endTime").Set(float(end_s))
+        if "robot_passes_s" in extra:
+            prim.GetAttribute("goodvision:robotPassesTime").Set(
+                float(extra["robot_passes_s"])
+            )
+        if "position" in extra:
+            prim.GetAttribute("goodvision:position").Set(Gf.Vec2d(*extra["position"]))
+        prim.GetRelationship("goodvision:actors").SetTargets(
+            [Sdf.Path(f"/World/People/{a}") for a in actors]
+        )
+
+    def save(self) -> Path:
+        self.stage.GetRootLayer().Save()
+        return self.path
+
+
+# -- reading -----------------------------------------------------------------
+
+
+def open_world(path: Path) -> Usd.Stage:
+    stage = Usd.Stage.Open(str(path))
+    if stage is None:
+        raise FileNotFoundError(
+            f"{path} is not a USD stage; record it with record_world.py"
+        )
+    version = stage.GetRootLayer().customLayerData.get("goodvision:worldSchemaVersion")
+    if version != WORLD_SCHEMA_VERSION:
+        raise ValueError(
+            f"{path} is world schema v{version}; this code reads "
+            f"v{WORLD_SCHEMA_VERSION}. Record the world again with record_world.py"
+        )
+    return stage
+
+
+def metadata(stage: Usd.Stage) -> dict:
+    return dict(stage.GetRootLayer().customLayerData)
+
+
+def events(stage: Usd.Stage) -> list[dict]:
+    """Events in the order recorded, as dicts like events.json."""
+    out = []
+    for prim in stage.GetPrimAtPath("/World/Events").GetChildren():
+        position = prim.GetAttribute("goodvision:position").Get()
+        event = {
+            "type": prim.GetAttribute("goodvision:eventType").Get(),
+            "actors": [
+                t.name for t in prim.GetRelationship("goodvision:actors").GetTargets()
+            ],
+            "start_s": prim.GetAttribute("goodvision:startTime").Get(),
+            "end_s": prim.GetAttribute("goodvision:endTime").Get(),
+        }
+        passes = prim.GetAttribute("goodvision:robotPassesTime").Get()
+        if passes is not None:
+            event["robot_passes_s"] = passes
+        if position is not None:
+            event["x"], event["y"] = position[0], position[1]
+        out.append(event)
+    return out
+
+
+def camera_times(stage: Usd.Stage) -> list[float]:
+    """Seconds at which the robot camera pose was recorded."""
+    mount = UsdGeom.Xform(stage.GetPrimAtPath("/World/Robot"))
+    return [
+        seconds(c) for c in mount.GetOrderedXformOps()[0].GetAttr().GetTimeSamples()
+    ]
+
+
+def semantic_class(prim: Usd.Prim) -> str | None:
+    labels = UsdSemantics.LabelsAPI(prim, "class").GetLabelsAttr().Get()
+    return labels[0] if labels else None
+
+
+def instance_id(prim: Usd.Prim) -> int:
+    return prim.GetAttribute("goodvision:instanceId").Get() or 0
+
+
+def validate(stage: Usd.Stage) -> list[str]:
+    """Problems with this world, each saying how to fix it; empty when valid."""
+    problems = []
+    data = metadata(stage)
+    for key in REQUIRED_METADATA:
+        if key not in data:
+            problems.append(
+                f"root layer customLayerData lacks {key}; "
+                "WorldWriter sets it from its metadata"
+            )
+    if (
+        UsdGeom.GetStageUpAxis(stage) != UsdGeom.Tokens.z
+        or UsdGeom.GetStageMetersPerUnit(stage) != 1.0
+    ):
+        problems.append("world must be Z up in metres; create it with WorldWriter")
+    if stage.GetTimeCodesPerSecond() != TIME_CODES_PER_SECOND:
+        problems.append(f"timeCodesPerSecond must be {TIME_CODES_PER_SECOND}")
+    seen: dict[int, str] = {}
+    labelled = [
+        *stage.GetPrimAtPath("/World/Layout").GetChildren(),
+        *stage.GetPrimAtPath("/World/People").GetChildren(),
+    ]
+    for prim in labelled:
+        path = str(prim.GetPath())
+        if semantic_class(prim) is None:
+            problems.append(
+                f"{path} has no class label; WorldWriter.label gives it one"
+            )
+        iid = instance_id(prim)
+        if iid <= 0:
+            problems.append(f"{path} has no instance id; WorldWriter.label assigns one")
+        elif iid in seen:
+            problems.append(
+                f"{path} repeats instance id {iid} of {seen[iid]}; ids must be unique"
+            )
+        else:
+            seen[iid] = path
+    for prim in stage.GetPrimAtPath("/World/Events").GetChildren():
+        event = prim.GetAttribute("goodvision:eventType").Get()
+        if event not in EVENT_TYPES:
+            problems.append(
+                f"{prim.GetPath()} has event type {event!r}; use one of {EVENT_TYPES}"
+            )
+        if (
+            prim.GetAttribute("goodvision:startTime").Get()
+            > prim.GetAttribute("goodvision:endTime").Get()
+        ):
+            problems.append(f"{prim.GetPath()} ends before it starts")
+        for target in prim.GetRelationship("goodvision:actors").GetTargets():
+            if not stage.GetPrimAtPath(target):
+                problems.append(f"{prim.GetPath()} names missing actor {target}")
+    camera = stage.GetPrimAtPath("/World/Robot/front")
+    if not camera or not camera.HasAPI("GoodvisionLensAPI"):
+        problems.append(
+            "/World/Robot/front needs a camera with GoodvisionLensAPI; "
+            "use WorldWriter.camera"
+        )
+    elif camera.GetAttribute("goodvision:lens:model").Get() not in LENS_MODELS:
+        problems.append(f"/World/Robot/front lens model must be one of {LENS_MODELS}")
+    return problems
+
+
+# -- helpers -----------------------------------------------------------------
+
+
+def _write_animation(anim: UsdSkel.Animation, joints, translations, samples) -> None:
+    anim.CreateJointsAttr(list(joints))
+    anim.CreateScalesAttr().Set(Vt.Vec3hArray([Gf.Vec3h(1, 1, 1)] * len(joints)))
+    base = [Gf.Vec3f(*map(float, t)) for t in translations]
+    rotations = anim.CreateRotationsAttr()
+    moved = anim.CreateTranslationsAttr()
+    static = True
+    for time_code, rots, root_translation in samples:
+        rotations.Set(Vt.QuatfArray([quat(q) for q in rots]), time_code)
+        if root_translation is not None:
+            static = False
+            frame = list(base)
+            frame[0] = base[0] + Gf.Vec3f(*map(float, root_translation))
+            moved.Set(Vt.Vec3fArray(frame), time_code)
+    if static:
+        moved.Set(Vt.Vec3fArray(base))
+
+
+def _world_transforms(
+    joints: Sequence[str], local: Sequence[Gf.Matrix4d]
+) -> list[Gf.Matrix4d]:
+    world: dict[str, Gf.Matrix4d] = {}
+    for joint, matrix in zip(joints, local, strict=True):
+        parent = joint.rsplit("/", 1)[0] if "/" in joint else None
+        world[joint] = matrix * world[parent] if parent else matrix
+    return [world[j] for j in joints]
+
+
+def _look_along(direction) -> Gf.Quatf:
+    """Orientation turning a light's -Z onto direction."""
+    d = Gf.Vec3d(*map(float, direction)).GetNormalized()
+    rotation = Gf.Rotation(Gf.Vec3d(0, 0, -1), d)
+    q = rotation.GetQuat()
+    return Gf.Quatf(q.GetReal(), Gf.Vec3f(q.GetImaginary()))
+
+
+def _relpath(path: Path, start: Path) -> str:
+    import os
+
+    return os.path.relpath(Path(path).resolve(), start.resolve())
