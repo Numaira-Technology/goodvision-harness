@@ -57,6 +57,9 @@ OAR_SHAFT_WIDTH_M = 1.0  # the narrow part on to the boat; assumed
 GRILLE_PITCH_M = 0.25
 GRILLE_CROSS_PITCH_M = 1.2
 GRILLE_DEPTH_M = 0.4
+# Each opening is a light well: white sides rising to the glazing, lit by
+# the daylight coming down them (photos 31, 36); depth assumed.
+OAR_WELL_M = 1.2
 # Islands every other oar, the oars between over the aisles: 6 islands and
 # 7 aisles make the 13 oars (inferred; photos 42, 51 and 284 show islands
 # running in from the facade under the strips).
@@ -179,7 +182,7 @@ DOCK_COURSE_M = 0.42
 DOCK_BLOCK_M = (0.6, 1.5)
 DOCK_JOINT_M = 0.015
 DOCK_STONE_RGB = (0.47, 0.44, 0.38)
-CLEAR_GLASS = "0.85 0.90 0.92 0.12"  # low-iron glass of lifts and balustrades
+CLEAR_GLASS = "0.03 0.04 0.04 0.12"  # low-iron glass of lifts and balustrades
 BALUSTRADE_M = 1.1
 # Pavilions on the mezzanine, timber frames under dark tiled roofs with
 # swallowtail ridges (燕尾脊, photo 31); placement and sizes assumed.
@@ -187,7 +190,15 @@ PAVILION_XS = (-62.0, -32.0, 34.0, 66.0)
 PAVILION_SIZE_M = (12.0, 5.0)  # along the wall, deep
 PAVILION_EAVE_M = 3.4
 PAVILION_PITCH_DEG = 27.0
-GLASS_LIFTS_X = (-22.0, 22.0)  # glass lifts up to the mezzanine (photo 51)
+GLASS_LIFTS_X = (-22.0, 22.0)
+
+# Landside, outside the facade: the roof runs on 22 m as a canopy over the
+# departures curb (satellite imagery, above), over a pavement and the road.
+CANOPY_M = 22.0
+PAVEMENT_M = 6.0  # assumed
+# The curtain wall's white mullions and transoms (survey); spacing assumed.
+MULLION_PITCH_FACADE_M = 3.0
+TRANSOM_PITCH_M = 4.5  # glass lifts up to the mezzanine (photo 51)
 
 
 @dataclass
@@ -262,7 +273,6 @@ def shell(hall: Hall) -> None:
         (0, -0.1, H / 2),
         (L / 2, 0.1, H / 2),
         "glass",
-        "0.55 0.70 0.80 0.35",
     )
     # Airside the hall goes on over the mezzanine: no sky is seen there
     # (photo 51), so a closed light wall ends the model.
@@ -270,12 +280,51 @@ def shell(hall: Hall) -> None:
     # One glazed plane over the whole roof: the ceiling hides it but where
     # the boat and the oars open it (photo 51: white, fritted).
     hall.box(
-        "skylight_glazing", (0, D / 2, H + 0.5), (L / 2, D / 2, 0.02), "skylight_glass"
+        "skylight_glazing",
+        (0, D / 2, H + OAR_WELL_M + 0.1),
+        (L / 2, D / 2, 0.02),
+        "skylight_glass",
     )
     hall.box("wall_west", (-L / 2 - 0.2, D / 2, H / 2), (0.2, D / 2, H / 2), "wall")
     hall.box("wall_east", (L / 2 + 0.2, D / 2, H / 2), (0.2, D / 2, H / 2), "wall")
     for index, x in enumerate(range(int(-L / 2 + 12), int(L / 2), 24)):
         hall.box(f"entrance_{index}", (x, 0.15, 1.6), (2.0, 0.05, 1.6), "door")
+    landside(hall)
+
+
+def landside(hall: Hall) -> None:
+    """The curtain wall's frame, and outside it the canopy, pavement and road."""
+    L, H = hall.length, hall.height
+    n = 0
+    for x in terminal._frange(-L / 2, L / 2 + 1e-6, MULLION_PITCH_FACADE_M):
+        hall.box(
+            f"facade_mullion_{n}", (x, 0.1, H / 2), (0.05, 0.15, H / 2), "steel", WHITE
+        )
+        n += 1
+    for z in terminal._frange(TRANSOM_PITCH_M, H, TRANSOM_PITCH_M):
+        hall.box(
+            f"facade_mullion_{n}", (0, 0.1, z), (L / 2, 0.12, 0.05), "steel", WHITE
+        )
+        n += 1
+    hall.box(
+        "ceiling_canopy",
+        (0, -CANOPY_M / 2, H + 0.1),
+        (L / 2, CANOPY_M / 2, 0.1),
+        "ceiling",
+    )
+    hall.box(
+        "outdoor_pavement",
+        (0, -PAVEMENT_M / 2 - 0.2, -0.05),
+        (L / 2, PAVEMENT_M / 2, 0.05),
+        "stone_floor",
+    )
+    far = 3 * CANOPY_M
+    hall.box(
+        "outdoor_road",
+        (0, -PAVEMENT_M - 0.2 - far / 2, -0.2),
+        (L / 2 + far, far / 2, 0.05),
+        "asphalt",
+    )
 
 
 def ceiling(hall: Hall) -> None:
@@ -455,9 +504,18 @@ def oars(hall: Hall) -> None:
     openings in the roof, each filled with a white grille of slats along it
     and cross members, through which the daylight comes (photo 51)."""
     H = hall.height
-    n = 0
+    n = w = 0
+    zc, hz = H + OAR_WELL_M / 2, OAR_WELL_M / 2
     for x0, x1, y0, y1 in _oar_openings(hall):
         width = x1 - x0
+        for centre, half in (
+            ((x0 - 0.05, (y0 + y1) / 2, zc), (0.05, (y1 - y0) / 2, hz)),
+            ((x1 + 0.05, (y0 + y1) / 2, zc), (0.05, (y1 - y0) / 2, hz)),
+            (((x0 + x1) / 2, y0 - 0.05, zc), (width / 2 + 0.1, 0.05, hz)),
+            (((x0 + x1) / 2, y1 + 0.05, zc), (width / 2 + 0.1, 0.05, hz)),
+        ):
+            hall.box(f"ceiling_well_{w}", centre, half, "ceiling")
+            w += 1
         count = max(2, round(width / GRILLE_PITCH_M))
         for i in range(count + 1):
             hall.box(

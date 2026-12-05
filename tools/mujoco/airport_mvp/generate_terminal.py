@@ -71,8 +71,10 @@ SIDE = {-1: "w", 1: "e"}  # counter rows facing west and east, in object names
 # data in layout.json and the world recording, never inferred by readers.
 OBJECT_CLASSES = (
     (r"floor", "floor"),
-    (r"ceiling(_\d+)?", "ceiling"),
+    (r"ceiling(_\d+|_well_\d+|_canopy)?", "ceiling"),
+    (r"facade_mullion_\d+", "beam"),
     (r"facade_\w+", "glass_facade"),
+    (r"outdoor_(pavement|road)", "ground"),
     (r"wall_\w+", "wall"),
     (r"mezzanine_slab", "floor"),
     (r"mezzanine_(balustrade|rail)_\d+", "railing"),
@@ -403,14 +405,12 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
         (0, -0.1, H / 2),
         (L / 2, 0.1, H / 2),
         "glass",
-        "0.55 0.70 0.80 0.35",
     )
     hall.box(
         "facade_airside",
         (0, D + 0.1, H / 2),
         (L / 2, 0.1, H / 2),
         "glass",
-        "0.55 0.70 0.80 0.35",
     )
     hall.box("wall_west", (x0 - 0.2, D / 2, H / 2), (0.2, D / 2, H / 2), "wall")
     hall.box("wall_east", (-x0 + 0.2, D / 2, H / 2), (0.2, D / 2, H / 2), "wall")

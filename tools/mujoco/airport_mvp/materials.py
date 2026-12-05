@@ -34,12 +34,17 @@ MATERIALS: dict[str, Material] = {
     # 0.5): 2000 cd/m2, so daylight, not downlights, lights the hall by day.
     "skylight": Material("1 1 0.97 1", 1.0, emission=2.9),
     # Facade glass lets daylight in: mostly transparent, faintly blue-green.
-    "glass": Material("0.55 0.70 0.80 0.25", 0.05),
+    # Glass is clear and smooth: what light it stops, it absorbs or reflects
+    # specularly, so its opaque share is near black, not a pale diffuse
+    # colour, which daylight would light into a white sheet. A facade box
+    # has two faces: 0.65 each, about 0.42 through, as double glazing.
+    "glass": Material("0.03 0.04 0.04 0.35", 0.05),
     # Fritted low-E skylight glazing: half the daylight through (opacity 0.5;
     # such glazing transmits 0.4-0.6 of visible light; assumed).
     "skylight_glass": Material("0.92 0.92 0.92 0.5", 0.3),
     "wall": Material("0.80 0.80 0.78 1", 0.6),
     "door": Material("0.20 0.22 0.25 1", 0.3, metallic=0.6),
+    "asphalt": Material("0.07 0.07 0.07 1", 0.9),  # road surface, albedo ~0.07
     "plaster": Material("0.85 0.85 0.83 1", 0.45),
     "laminate": Material("0.88 0.86 0.80 1", 0.35),
     "panel": Material("0.5 0.5 0.5 1", 0.4),
