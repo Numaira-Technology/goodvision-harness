@@ -310,7 +310,11 @@ class WorldWriter:
     def light(
         self, kind: str, name: str, intensity: float, unit: str, **pose
     ) -> Usd.Prim:
-        """kind: distant (pose: direction), dome, spot (pose: position, cone_deg)."""
+        """kind: distant (pose: direction), dome, spot (pose: position, cone_deg).
+
+        cone_deg is the beam's half angle; colour_temperature_k, optional,
+        sets UsdLux's colour temperature.
+        """
         path = f"/World/Lights/{name}"
         if kind == "distant":
             light = UsdLux.DistantLight.Define(self.stage, path)
@@ -325,6 +329,9 @@ class WorldWriter:
             shaping.CreateShapingConeAngleAttr(float(pose["cone_deg"]))
         else:
             raise ValueError(f"unknown light kind {kind!r}; use distant, dome or spot")
+        if pose.get("colour_temperature_k"):
+            light.CreateEnableColorTemperatureAttr(True)
+            light.CreateColorTemperatureAttr(float(pose["colour_temperature_k"]))
         prim = light.GetPrim()
         prim.ApplyAPI("GoodvisionPhotometricAPI")
         prim.GetAttribute("goodvision:photometric:intensity").Set(float(intensity))

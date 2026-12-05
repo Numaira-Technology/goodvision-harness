@@ -79,8 +79,20 @@ Materials follow the photographed halls: a polished light granite floor in
 1.2 m tiles (a CC0 texture from ambientCG, which `fetch_textures.py` downloads
 at a pinned SHA-256 and tiles; `record_world.py --no-textures` uses plain grey),
 skylight strips in every column bay, brushed steel stanchions, bins and
-seating. Filament lights the hall with the skylit environment, ceiling
-downlights every 12 m and the sun through the facades.
+seating.
+
+Lights are part of the layout (`layout.json` `lights`), as physical
+quantities: daylight (sun and sky in lux) and ceiling luminaires (position,
+lumens, beam half angle, colour temperature). They follow GB 50034-2013: a
+departure hall needs a maintained 200 lx on the floor with uniformity U0 of at
+least 0.40 (table 5.3.10), and LED light where people stay at most 4000 K
+(section 4.4.4). The lumen method (E = N x flux x UF x MF / A, maintenance
+factor 0.8, utilisation factor 0.75) gives 12,000 lm luminaires on a 6 m grid
+with 30-degree half-angle beams, 3500-4000 K by seed. Seed 7's 220 luminaires
+put 336 lx of direct light on the floor when new, with U0 0.78.
+`record_world.py` writes them as UsdLux lights in candela (the flux spread
+evenly over the beam) with UsdLux colour temperature; MuJoCo ignores the
+colour.
 
 ## People
 
@@ -195,7 +207,9 @@ primitive shapes, the people's proxies parented to their bones, light power
 from the photometric units (683 lm/W: lux for the sun and sky, candela for
 the downlights), the camera's vertical field of view and 50 frames a second.
 Render settings are the adapter's: Cycles on the GPU (Metal on a Mac), 128
-samples by default, OpenImageDenoise, AgX, indirect light clamped against
+samples by default, OpenImageDenoise, AgX, exposure metered per frame as a
+camera would (the log-average luminance of a 160x90 linear render brought to
+middle grey; `--exposure` fixes it instead), indirect light clamped against
 fireflies. `cycles.json` records them with the render time per frame.
 
 On an M3 Max a 960x540 frame of seed 7 takes 9 s at 64 samples, after a
@@ -260,7 +274,9 @@ robot and 0.6 m from each other, that every event is under way and 1.5-3 m
 off the patrol line when the robot passes, that a fallen body lies clear of
 obstacles and at least 1 m from the robot, that counters stand 1.8-2.5 m apart
 with queues 4.5-7.6 m deep and at least 3.7 m between facing queues (the
-photographed range and ACRP 25), and that a seed always gives the same layout,
+photographed range and ACRP 25), that the luminaires light the floor as
+GB 50034 asks (computed directly from the layout), and that a seed always
+gives the same layout,
 route, people and events.
 
 `tests/test_mujoco_world.py` is the round trip: it records a generated hall,

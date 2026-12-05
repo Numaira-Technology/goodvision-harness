@@ -259,3 +259,34 @@ def test_islands_have_the_photographed_dimensions(tmp_path: Path, seed: int) -> 
             f"seed {seed}: {aisle:.2f} m between the queues of islands {k} and "
             f"{k + 1}; ACRP 25 asks at least 3.7 m of cross-circulation"
         )
+
+
+@pytest.mark.parametrize("seed", SEEDS[:4])
+def test_luminaires_light_the_floor_as_gb_50034_asks(tmp_path: Path, seed: int) -> None:
+    """GB 50034-2013 table 5.3.10: departure hall 200 lx on the floor, U0 0.40.
+
+    Direct light alone, without daylight or reflections, at maintenance
+    factor 1 (new lamps): it must reach the maintained 200 lx without
+    being far brighter, and evenly enough.
+    """
+    generate(tmp_path, seed)
+    layout = json.loads((tmp_path / f"terminal-{seed}" / "layout.json").read_text())
+    hall = layout["hall"]
+    margin = 6.0  # the walls' half spacing; edges are lit by daylight and walls
+    xs = [
+        -hall["length"] / 2 + margin + i * 1.5
+        for i in range(int((hall["length"] - 2 * margin) / 1.5) + 1)
+    ]
+    ys = [margin + j * 1.5 for j in range(int((hall["depth"] - 2 * margin) / 1.5) + 1)]
+    lux = [generator.floor_illuminance(layout["lights"], x, y) for x in xs for y in ys]
+    mean = sum(lux) / len(lux)
+    assert 200 <= mean <= 400, (
+        f"seed {seed}: luminaires give {mean:.0f} lx on the floor; GB 50034 asks a "
+        "maintained 200 lx. Check luminaire_flux_lm and LUMINAIRE_SPACING_M"
+    )
+    assert min(lux) / mean >= 0.40, (
+        f"seed {seed}: uniformity {min(lux) / mean:.2f} < 0.40; narrow beams or "
+        "wide spacing leave dark patches (LUMINAIRE_BEAM_HALF_ANGLE_DEG)"
+    )
+    cct = {lum["cct_k"] for lum in layout["lights"]["luminaires"]}
+    assert all(3300 <= k <= 4000 for k in cct), cct

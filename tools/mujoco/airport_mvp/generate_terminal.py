@@ -56,7 +56,7 @@ PALETTES = [
 
 
 LAYOUT_SCHEMA = "goodvision.sim.layout"
-LAYOUT_VERSION = 2  # 2: every object has a semantic class
+LAYOUT_VERSION = 3  # 2: every object has a semantic class; 3: lights
 SIDE = {-1: "w", 1: "e"}  # counter rows facing west and east, in object names
 # Semantic class of every object the generator makes, by name. Classes are
 # data in layout.json and the world recording, never inferred by readers.
@@ -456,6 +456,81 @@ def corridors(hall: Hall, layout: dict) -> dict:
     }
 
 
+# Lighting by GB 50034-2013, table 5.3.10: a departure hall needs 200 lx on
+# the floor with uniformity U0 >= 0.40 (check-in 300 lx at 0.75 m, security
+# 300 lx). Luminaires are sized by the lumen method, E = N * flux * UF * MF / A,
+# for a maintained 200 lx: maintenance factor 0.8 and a utilisation factor of
+# 0.75 for direct downlights in a hall this large. Section 4.4.4 caps LED
+# colour temperature at 4000 K where people stay; 3300-5300 K is the neutral
+# range of table 4.4.1.
+DEPARTURE_HALL_LUX = 200.0
+MAINTENANCE_FACTOR = 0.8
+UTILISATION_FACTOR = 0.75
+LUMINAIRE_SPACING_M = 6.0
+LUMINAIRE_BEAM_HALF_ANGLE_DEG = 30.0
+LUMINAIRE_DROP_M = 0.3  # below the ceiling
+LED_CCT_K = (3500, 4000)
+# Daylight through the facades: a bright overcast to hazy sunny day.
+SUN_LUX = 20000.0
+SUN_DIRECTION = (0.3, 0.4, -1.0)
+SKY_LUX = 15000.0
+
+
+def luminaire_flux_lm(target_lux: float, spacing_m: float) -> float:
+    """Lumens per luminaire on a square grid for a maintained illuminance."""
+    return target_lux * spacing_m**2 / (UTILISATION_FACTOR * MAINTENANCE_FACTOR)
+
+
+def spot_candela(flux_lm: float, beam_half_angle_deg: float) -> float:
+    """Intensity of a luminaire spreading its flux evenly over its beam cone."""
+    solid_angle = 2 * math.pi * (1 - math.cos(math.radians(beam_half_angle_deg)))
+    return flux_lm / solid_angle
+
+
+def floor_illuminance(lights: dict, x: float, y: float) -> float:
+    """Direct illuminance in lux on the floor at (x, y) from the luminaires."""
+    total = 0.0
+    for lum in lights["luminaires"]:
+        dx, dy, dz = x - lum["pos"][0], y - lum["pos"][1], -lum["pos"][2]
+        distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+        cos_angle = -dz / distance  # from the luminaire's axis, straight down
+        if cos_angle < math.cos(math.radians(lum["beam_half_angle_deg"])):
+            continue
+        intensity = spot_candela(lum["flux_lm"], lum["beam_half_angle_deg"])
+        total += intensity * cos_angle / distance**2  # cosine law on the floor
+    return total
+
+
+def light_hall(hall: Hall, rng: random.Random) -> dict:
+    """Daylight and a grid of ceiling luminaires, as physical quantities."""
+    cct = round(rng.uniform(*LED_CCT_K), -1)
+    flux = round(luminaire_flux_lm(DEPARTURE_HALL_LUX, LUMINAIRE_SPACING_M))
+    half = LUMINAIRE_SPACING_M / 2
+    luminaires = [
+        {
+            "name": f"downlight_{n}",
+            "pos": [round(x, 3), round(y, 3), hall.height - LUMINAIRE_DROP_M],
+            "flux_lm": flux,
+            "beam_half_angle_deg": LUMINAIRE_BEAM_HALF_ANGLE_DEG,
+            "cct_k": cct,
+        }
+        for n, (x, y) in enumerate(
+            itertools.product(
+                _frange(-hall.length / 2 + half, hall.length / 2, LUMINAIRE_SPACING_M),
+                _frange(half, hall.depth, LUMINAIRE_SPACING_M),
+            )
+        )
+    ]
+    return {
+        "daylight": {
+            "sun_lux": SUN_LUX,
+            "sun_direction": list(SUN_DIRECTION),
+            "sky_lux": SKY_LUX,
+        },
+        "luminaires": luminaires,
+    }
+
+
 def patrol_route(hall: Hall, layout: dict, speed: float, turn_s: float) -> list[dict]:
     """Main landside aisle west to east, then serpentine through island aisles."""
     lanes = corridors(hall, layout)
@@ -764,6 +839,8 @@ def generate(
         "seed": seed,
         "hall": {"length": hall.length, "depth": hall.depth, "height": hall.height},
         "objects": hall.objects,
+        # Its own stream, so lighting leaves the hall, people and route alone.
+        "lights": light_hall(hall, random.Random(f"{seed}-lights")),
     }
     (out / "layout.json").write_text(json.dumps(layout_doc, indent=1) + "\n")
     (out / "people.json").write_text(json.dumps({"actors": actors}, indent=2) + "\n")

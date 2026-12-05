@@ -24,25 +24,19 @@ import subprocess
 from pathlib import Path
 
 import camera_track
+import generate_terminal
 import materials
 import people
 import world  # registers our USD schemas before any other pxr use
 from pxr import Usd
 
-LAYOUT_VERSIONS = (2,)
+LAYOUT_VERSIONS = (3,)
 CAMERA_FOVY_DEG = 90.0
 CAMERA_ASPECT = 16 / 9
 CAMERA_NEAR_M = 0.05  # the Go1 sees the floor from 0.4 m
 # The camera axes in the mount's frame (rows x, y, z): looking along the
 # mount's +X with its +Z up, as MuJoCo's xyaxes="0 -1 0 0 0 1".
 CAMERA_AXES = ((0, -1, 0), (0, 0, 1), (-1, 0, 0))
-# Lights of the hall, photometric: lux for the sun and sky, candela for spots.
-SUN_LUX = 20000
-SUN_DIRECTION = (0.3, 0.4, -1.0)
-ENVIRONMENT_LUX = 15000
-DOWNLIGHT_CD = 60000
-DOWNLIGHT_SPACING_M = 12.0
-DOWNLIGHT_CONE_DEG = 70.0
 EVENT_RATE_HZ = 10  # event people's samples outside the event itself
 STAND_YAW_RATE_HZ = 2  # standers turn slowly (3 degrees at 0.3 rad/s)
 FALL_SETTLE_S = 0.1
@@ -128,22 +122,26 @@ def _layout(writer: world.WorldWriter, layout: dict, looks: Looks) -> None:
         writer.label(gprim.GetPrim(), obj["class"])
 
 
-def _lights(writer: world.WorldWriter, hall: dict) -> None:
-    writer.light("distant", "sun", SUN_LUX, "lux", direction=SUN_DIRECTION)
-    writer.light("dome", "sky", ENVIRONMENT_LUX, "lux")
-    z = hall["height"] - 1.0
-    n = 0
-    x = -hall["length"] / 2 + DOWNLIGHT_SPACING_M / 2
-    while x < hall["length"] / 2:
-        y = DOWNLIGHT_SPACING_M / 2
-        while y < hall["depth"]:
-            writer.light(
-                "spot", f"downlight_{n}", DOWNLIGHT_CD, "candela",
-                position=(x, y, z), cone_deg=DOWNLIGHT_CONE_DEG,
-            )  # fmt: skip
-            n += 1
-            y += DOWNLIGHT_SPACING_M
-        x += DOWNLIGHT_SPACING_M
+def _lights(writer: world.WorldWriter, lights: dict) -> None:
+    daylight = lights["daylight"]
+    writer.light(
+        "distant",
+        "sun",
+        daylight["sun_lux"],
+        "lux",
+        direction=daylight["sun_direction"],
+    )
+    writer.light("dome", "sky", daylight["sky_lux"], "lux")
+    for lum in lights["luminaires"]:
+        writer.light(
+            "spot",
+            lum["name"],
+            generate_terminal.spot_candela(lum["flux_lm"], lum["beam_half_angle_deg"]),
+            "candela",
+            position=lum["pos"],
+            cone_deg=lum["beam_half_angle_deg"],
+            colour_temperature_k=lum["cct_k"],
+        )
 
 
 def _joints() -> tuple[list[str], list]:
@@ -347,7 +345,7 @@ def record(
     )
     looks = Looks(writer, floor_textures)
     _layout(writer, layout, looks)
-    _lights(writer, hall)
+    _lights(writer, layout["lights"])
     add_clips(writer, actors, duration_s)
     for actor in actors:
         add_person(writer, actor, looks, duration_s)

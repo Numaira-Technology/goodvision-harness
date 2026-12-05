@@ -36,7 +36,11 @@ from pxr import Usd, UsdGeom, UsdShade, UsdSkel
 
 # A watt of light at 555 nm is 683 lumens; Blender's light units are watts.
 LUMENS_PER_WATT = 683.0
-DEFAULT_EXPOSURE_EV = 0.0
+# Auto exposure, as the robot's camera meters: the log-average luminance of a
+# quick linear render is brought to middle grey (Reinhard et al. 2002).
+MIDDLE_GREY = 0.18
+METERING_SIZE = (160, 90)
+METERING_SAMPLES = 16
 
 
 def _object_paths() -> dict[str, bpy.types.Object]:
@@ -124,6 +128,10 @@ def _lights(stage: Usd.Stage, objects: dict) -> None:
                 bpy.data.objects.remove(obj)
             continue
         light = objects[str(prim.GetPath())].data
+        if prim.GetAttribute("inputs:enableColorTemperature").Get():
+            light.use_temperature = True
+            light.temperature = prim.GetAttribute("inputs:colorTemperature").Get()
+            light.color = (1.0, 1.0, 1.0)
         if light.type == "SUN":
             if unit != "lux":
                 raise ValueError(f"{prim.GetPath()}: sun in {unit}, not lux")
@@ -155,7 +163,40 @@ def _camera(stage: Usd.Stage, objects: dict, width: int, height: int) -> None:
     scene.render.resolution_x, scene.render.resolution_y = width, height
 
 
-def _cycles(samples: int, exposure_ev: float) -> None:
+def _metered_exposure(path: Path) -> float:
+    """Exposure in EV that brings a quick render's log-average to middle grey."""
+    scene = bpy.context.scene
+    settings = (
+        scene.render.resolution_x,
+        scene.render.resolution_y,
+        scene.cycles.samples,
+        scene.render.image_settings.file_format,
+        scene.render.filepath,
+    )
+    scene.render.resolution_x, scene.render.resolution_y = METERING_SIZE
+    scene.cycles.samples = METERING_SAMPLES
+    scene.render.image_settings.file_format = "OPEN_EXR"
+    scene.render.filepath = str(path)
+    bpy.ops.render.render(write_still=True)
+    (
+        scene.render.resolution_x,
+        scene.render.resolution_y,
+        scene.cycles.samples,
+        scene.render.image_settings.file_format,
+        scene.render.filepath,
+    ) = settings
+    image = bpy.data.images.load(str(path))
+    pixels = list(image.pixels)
+    bpy.data.images.remove(image)
+    path.unlink()
+    logs = [
+        math.log(1e-4 + 0.2126 * r + 0.7152 * g + 0.0722 * b)
+        for r, g, b in zip(pixels[0::4], pixels[1::4], pixels[2::4], strict=True)
+    ]
+    return math.log2(MIDDLE_GREY / math.exp(sum(logs) / len(logs)))
+
+
+def _cycles(samples: int, exposure_ev: float | None) -> None:
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     preferences = bpy.context.preferences.addons["cycles"].preferences
@@ -180,7 +221,7 @@ def _cycles(samples: int, exposure_ev: float) -> None:
     scene.cycles.blur_glossy = 1.0
     scene.view_settings.view_transform = "AgX"
     scene.view_settings.look = "AgX - Base Contrast"
-    scene.view_settings.exposure = exposure_ev
+    scene.view_settings.exposure = exposure_ev or 0.0
     scene.render.image_settings.file_format = "PNG"
 
 
@@ -191,9 +232,10 @@ def render(
     width: int,
     height: int,
     samples: int,
-    exposure_ev: float,
+    exposure_ev: float | None,
     save_blend: bool,
 ) -> dict:
+    """Render stills at the given times; exposure_ev None meters each frame."""
     began = time.perf_counter()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.wm.usd_import(
@@ -229,13 +271,18 @@ def render(
         frame = math.floor(code)
         scene.frame_set(frame, subframe=code - frame)
         path = out / f"t{t:08.3f}.png"
-        scene.render.filepath = str(path)
         started = time.perf_counter()
+        exposure = exposure_ev
+        if exposure is None:
+            exposure = _metered_exposure(out / "metering.exr")
+        scene.view_settings.exposure = exposure
+        scene.render.filepath = str(path)
         bpy.ops.render.render(write_still=True)
         frames.append(
             {
                 "t_s": t,
                 "file": path.name,
+                "exposure_ev": round(exposure, 2),
                 "render_s": round(time.perf_counter() - started, 1),
             }
         )
@@ -243,7 +290,7 @@ def render(
         "frames": frames,
         "samples": samples,
         "resolution": [width, height],
-        "exposure_ev": exposure_ev,
+        "exposure": "metered" if exposure_ev is None else "fixed",
         "device": scene.cycles.device,
         "blender": bpy.app.version_string,
         "usd": ".".join(map(str, Usd.GetVersion())),
@@ -261,7 +308,9 @@ def main() -> None:
     parser.add_argument("--width", type=int, default=960)
     parser.add_argument("--height", type=int, default=540)
     parser.add_argument("--samples", type=int, default=128)
-    parser.add_argument("--exposure", type=float, default=DEFAULT_EXPOSURE_EV)
+    parser.add_argument(
+        "--exposure", type=float, help="fixed exposure in EV; default: metered"
+    )
     parser.add_argument("--save-blend", action="store_true", help="keep world.blend")
     args = parser.parse_args(argv)
     report = render(
