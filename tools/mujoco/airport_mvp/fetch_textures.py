@@ -41,11 +41,11 @@ GRAIN_REPEAT = 3  # source repeats per tile: grains of a few millimetres
 # near the stone's colour: photo 36's are faint lines. One pixel, 2.3 mm.
 JOINT_PX = 1
 JOINT_SHADE = 0.8
-# Polished: the stone's roughness is scaled to average 0.08, so reflections
+# Polished: the stone's roughness is scaled to average 0.05, so reflections
 # stay sharp near and soften with distance, as in Xiang'an's photos 172 and
 # 284 (xiangan-t1-survey-20261205.md). Granite002A's own averages 0.023,
 # which renders a perfect mirror.
-ROUGHNESS_MEAN = 0.08
+ROUGHNESS_MEAN = 0.05
 # Grain contrast: photo 172's floor varies about +-25% around its local
 # mean, twice what 0.45 gave (+-11%).
 CONTRAST = 0.9
@@ -74,7 +74,12 @@ def is_complete(out: Path) -> bool:
     return source.exists() and json.loads(source.read_text()).get("build") == BUILD
 
 
-def _download() -> bytes:
+def _download(out: Path) -> bytes:
+    """The archive, from out/download when it is there and checks out, else
+    from ambientCG, kept there for the next build."""
+    cached = out / "download" / f"{SOURCE}.zip"
+    if cached.exists() and hashlib.sha256(cached.read_bytes()).hexdigest() == SHA256:
+        return cached.read_bytes()
     request = urllib.request.Request(URL, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(request, timeout=120) as response:
         body = response.read()
@@ -84,6 +89,8 @@ def _download() -> bytes:
             f"{URL} has SHA-256 {actual}, expected {SHA256}. ambientCG changed "
             "the archive; check it, then update SHA256 in fetch_textures.py."
         )
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    cached.write_bytes(body)
     return body
 
 
@@ -153,7 +160,7 @@ def fetch(out: Path) -> Path:
     if is_complete(out):
         return target
     target.mkdir(parents=True, exist_ok=True)
-    for role, image in build_atlas(_maps(_download())).items():
+    for role, image in build_atlas(_maps(_download(out))).items():
         Image.fromarray(image).save(target / f"floor_{role}.png")
     source = {
         "texture": f"ambientCG {SOURCE}, 1K PNG",
