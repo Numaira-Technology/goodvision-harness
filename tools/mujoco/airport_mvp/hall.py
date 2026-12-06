@@ -20,87 +20,20 @@ import materials
 
 DOWN = (0.0, 0.0, -1.0)  # a luminaire's aim unless the scene says otherwise
 SIDE = {-1: "w", 1: "e"}  # counter rows facing west and east, in object names
-# Semantic class of every object the generator makes, by name. Classes are
-# data in layout.json and the world recording, never inferred by readers.
-OBJECT_CLASSES = (
-    (r"floor", "floor"),
-    (r"ceiling(_\d+|_well_\d+|_canopy)?", "ceiling"),
-    (r"ceiling_led_\d+", "luminaire"),
-    (r"facade_mullion_\d+", "beam"),
-    (r"facade_\w+", "glass_facade"),
-    (r"outdoor_(pavement|road)", "ground"),
-    (r"wall_\w+", "wall"),
-    (r"mezzanine_slab", "floor"),
-    (r"mezzanine_(balustrade|rail)_\d+", "railing"),
-    (r"pavilion_\d+_(post|beam)_\d+", "pillar"),
-    (r"pavilion_\d+_(roof_\d+|ridge|swallowtail_\d+|soffit_\d+|rafter_\d+)", "roof"),
-    (r"lift_\d+_(post_\d+|glass_\d+|roof|car)", "elevator"),
-    (r"lift_\d+_sign_\d+", "sign"),
-    (
-        r"lift_\d+_(beam_\d+_\d+|strip_\d+|jamb_\d+|button_\d+|door_\d+_\d+"
-        r"|lintel_\d+|car_\d+|rail_\d+_\d+|machine_\d+|motor_\d+|board_\d+)",
-        "elevator",
-    ),
-    (r"entrance_\d+", "door"),
-    (r"skylight_(\d+|glazing)", "skylight"),
-    (r"column_\d+_\d+(_branch_\d)?", "column"),
-    (r"(ceiling_slat_\d+|boat_louvre_[la]_\d+_\d+)", "ceiling_slat"),
-    (r"boat_(spine|frame_[la]_\d+|mullion_\d+)", "beam"),
-    (r"island_\d+_ring_((fascia|back)_)?\d+", "led_screen"),
-    (r"security_banner", "led_screen"),
-    (r"island_\d+_pod(_top|_plinth)?", "information_desk"),
-    (r"island_\d+_pod_screen", "monitor"),
-    (r"island_\d+_soffit_\d+", "bulkhead"),
-    (r"island_\d+_cable_\d+", "beam"),
-    (
-        r"island_\d+_(pod_wall|pod_gap|pod_grille|pod_seam_\d+|oak_[we]_\d+)",
-        "partition",
-    ),
-    (r"island_\d+_(totem|totem_face|letter|letter_face)", "sign"),
-    (r"island_\d+_kiosk_((stem|base)_)?\d+", "kiosk"),
-    (r"island_\d+_kiosk_screen_\d+", "kiosk"),
-    (r"island_\d+_belt", "baggage_belt"),
-    (r"island_\d+_backboard", "partition"),
-    (r"island_\d+_sign", "sign"),
-    (r"island_\d+_bulkhead_[we]", "bulkhead"),
-    (r"island_\d+_desk_[we]_\d+", "checkin_counter"),
-    (r"island_\d+_scale_[we]_\d+", "baggage_scale"),
-    (r"island_\d+_screen_[we]_\d+", "monitor"),
-    (r"island_\d+_display_[we]_\d+", "display"),
-    (r"island_\d+_post_[we]_\d+_\d+", "stanchion"),
-    (r"island_\d+_tape_[we]_\d+", "queue_belt"),
-    (r"xray_\d+", "xray_machine"),
-    (r"xray_belt_\d+", "baggage_belt"),
-    (r"gate_\d+_(l|r|top)", "security_gate"),
-    (r"security_screen", "partition"),
-    (r"seat(_back)?_\d+_\d+_\d+", "seat"),
-    (r"seat_beam_\d+_\d+", "seat"),
-    (r"info_desk", "information_desk"),
-    (r"(info_sign|wayfinding_\d+|wayfinding_icon_\d+|wayfinding_post_\d+_\d+)", "sign"),
-    (r"bin_\d+", "bin"),
-    (r"planter_\d+", "planter"),
-    (r"plant_\d+", "plant"),
-    (r"dock_boulder_\d+", "rock"),
-    (r"dock_shrub_\d+", "plant"),
-    (r"entrance_mezzanine_slab", "floor"),
-    (r"entrance_mezzanine_slat_\d+", "ceiling_slat"),
-    (r"entrance_mezzanine_rail", "railing"),
-    (r"entrance_shop_(wall|fascia)_\d+", "wall"),
-    (r"entrance_shopfront", "shopfront"),
-    (r"entrance_green_wall", "plant"),
-    (r"entrance_fids_\d+", "monitor"),
-    (r"entrance_fids_\d+_leg_\d+", "stanchion"),
-    (r"entrance_sign_\d+", "sign"),
-)
-
-
-def object_class(name: str) -> str:
-    for pattern, semantic_class in OBJECT_CLASSES:
-        if re.fullmatch(pattern, name):
-            return semantic_class
-    raise ValueError(
-        f"{name}: no semantic class; add its name pattern to OBJECT_CLASSES"
-    )
+# The semantic classes a part may declare (assets/kit.py): data in layout.json
+# and the world recording, never inferred by readers. A new kind of element
+# adds its class here.
+SEMANTIC_CLASSES = frozenset(
+    {
+        "baggage_belt", "baggage_scale", "beam", "bin", "bulkhead",
+        "ceiling", "ceiling_slat", "checkin_counter", "column", "display",
+        "door", "elevator", "floor", "glass_facade", "ground",
+        "information_desk", "kiosk", "led_screen", "luminaire", "monitor",
+        "partition", "pillar", "plant", "planter", "queue_belt", "railing",
+        "rock", "roof", "seat", "security_gate", "shopfront", "sign",
+        "skylight", "stanchion", "wall", "xray_machine",
+    }
+)  # fmt: skip
 
 
 COUNTER_FACE_M = 2.8  # island centre line to the passenger side of the desks
@@ -157,11 +90,15 @@ class Hall:
         yaw_deg: float = 0.0,
         euler_deg: tuple[float, float, float] | None = None,
         screen: dict | None = None,
+        *,
+        cls: str,
     ) -> None:
-        """screen: what the box's -y face shows (screen_content.image's spec,
+        """cls: the part's semantic class (SEMANTIC_CLASSES).
+
+        screen: what the box's -y face shows (screen_content.image's spec,
         plus u0 and u1, the slice of the picture it shows); the box's colour
         stays for readers that draw no pictures."""
-        self._add(name, "box", centre, half, material, color, yaw_deg, euler_deg)
+        self._add(name, cls, "box", centre, half, material, color, yaw_deg, euler_deg)
         if screen is not None:
             self.objects[-1]["screen"] = screen
 
@@ -182,9 +119,12 @@ class Hall:
         material: str,
         color: str | None = None,
         z0: float = 0.0,
+        *,
+        cls: str,
     ) -> None:
         centre = (x, y, z0 + height / 2)
-        self._add(name, "cylinder", centre, (radius, height / 2), material, color, 0.0)
+        size = (radius, height / 2)
+        self._add(name, cls, "cylinder", centre, size, material, color, 0.0)
 
     def ellipsoid(
         self,
@@ -194,9 +134,11 @@ class Hall:
         material: str,
         color: str | None = None,
         yaw_deg: float = 0.0,
+        *,
+        cls: str,
     ) -> None:
         """An ellipsoid with semi-axes radii along x, y and z, turned yaw_deg."""
-        self._add(name, "ellipsoid", centre, radii, material, color, yaw_deg)
+        self._add(name, cls, "ellipsoid", centre, radii, material, color, yaw_deg)
 
     def strut(
         self,
@@ -206,6 +148,8 @@ class Hall:
         radius: float,
         material: str,
         color: str | None = None,
+        *,
+        cls: str,
     ) -> None:
         """A cylinder from start to end, at any angle."""
         d = [b - a for a, b in zip(start, end, strict=True)]
@@ -215,6 +159,7 @@ class Hall:
         centre = [(a + b) / 2 for a, b in zip(start, end, strict=True)]
         self._add(
             name,
+            cls,
             "cylinder",
             centre,
             (radius, length / 2),
@@ -225,8 +170,13 @@ class Hall:
         )
 
     def _add(
-        self, name, shape, centre, size, material, color, yaw_deg, euler_deg=None
+        self, name, cls, shape, centre, size, material, color, yaw_deg, euler_deg=None
     ) -> None:
+        if cls not in SEMANTIC_CLASSES:
+            raise ValueError(
+                f"{name}: unknown semantic class {cls!r}; use one of "
+                "hall.SEMANTIC_CLASSES or add the new class there"
+            )
         if material not in materials.MATERIALS:
             raise ValueError(
                 f"{name}: unknown material {material!r}; add it to materials.MATERIALS"
@@ -237,7 +187,7 @@ class Hall:
             )
         obj = {
             "name": name,
-            "class": object_class(name),
+            "class": cls,
             "shape": shape,
             "pos": [round(float(v), 3) for v in centre],
             "size": [round(float(v), 3) for v in size],
@@ -260,17 +210,29 @@ def _unit(v) -> tuple[float, float, float]:
     return tuple(c / length for c in v)
 
 
+def counter_offsets(length: float, pitch: float) -> list[float]:
+    """Desk centres from an island's landside end; each desk has its bag
+    scale on its +Y side."""
+    return list(frange(1.5, length - 1.5, pitch))
+
+
+def maze_offsets(queue_depth: float) -> list[float]:
+    """Stanchion rows' distances from the counter face, the front row first."""
+    lanes = max(2, round((queue_depth - SERVICE_ZONE_M) / LANE_M))
+    lane = (queue_depth - SERVICE_ZONE_M) / lanes
+    return [queue_depth - n * lane for n in range(lanes + 1)]
+
+
 def counter_ys(hall: Hall, island_y0: float) -> list[float]:
-    """Desk centres along an island; each desk has its bag scale on its +Y side."""
-    end = island_y0 + hall.island_length - 1.5
-    return list(frange(island_y0 + 1.5, end, hall.counter_pitch))
+    """Desk centres along the hall's islands, in hall y."""
+    return [
+        island_y0 + y for y in counter_offsets(hall.island_length, hall.counter_pitch)
+    ]
 
 
 def maze_rows(hall: Hall) -> list[float]:
-    """Stanchion rows' distances from the counter face, the front row first."""
-    lanes = max(2, round((hall.queue_depth - SERVICE_ZONE_M) / LANE_M))
-    lane = (hall.queue_depth - SERVICE_ZONE_M) / lanes
-    return [hall.queue_depth - n * lane for n in range(lanes + 1)]
+    """The hall's islands' stanchion rows' distances from the counter face."""
+    return maze_offsets(hall.queue_depth)
 
 
 def frange(start: float, stop: float, step: float):

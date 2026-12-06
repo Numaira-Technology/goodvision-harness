@@ -88,7 +88,9 @@ def flower_column(
     """
     top_z = hall.height if top_z is None else top_z
     split = hall.height * split_fraction
-    hall.cylinder(name, x, y, FLOWER_TRUNK_RADIUS_M, split, "plaster", COLUMN_WHITE)
+    hall.cylinder(
+        name, x, y, FLOWER_TRUNK_RADIUS_M, split, "plaster", COLUMN_WHITE, cls="column"
+    )
     reach = (top_z - split) * math.tan(math.radians(FLOWER_TILT_DEG))
     for b in range(4):
         heading = math.radians(45 + 90 * b)
@@ -100,6 +102,7 @@ def flower_column(
             FLOWER_BRANCH_RADIUS_M,
             "plaster",
             COLUMN_WHITE,
+            cls="column",
         )
 
 
@@ -116,6 +119,7 @@ def ceiling_slats(hall: Hall) -> None:
             (x, (y0 + y1) / 2, (bottom + hall.height) / 2),
             (0.04, (y1 - y0) / 2, (hall.height - bottom) / 2),
             "wood_slat",
+            cls="ceiling_slat",
         )
         x += SLAT_PITCH_M
         n += 1
@@ -134,6 +138,7 @@ def led_ring(hall: Hall, k: int, cx: float, cy: float, span: float) -> None:
             (0.05, straight, hz),
             "led_screen",
             RING_COLOURS[n % len(RING_COLOURS)],
+            cls="led_screen",
         )
         n += 1
     chord = 2 * half_w * math.sin(math.pi / (2 * RING_END_SEGMENTS))
@@ -151,6 +156,7 @@ def led_ring(hall: Hall, k: int, cx: float, cy: float, span: float) -> None:
                 "led_screen",
                 RING_COLOURS[n % len(RING_COLOURS)],
                 yaw_deg=round(yaw, 3),
+                cls="led_screen",
             )
             n += 1
 
@@ -159,13 +165,20 @@ def kiosk_row(hall: Hall, k: int, cx: float, y: float) -> None:
     """White self-service check-in kiosks facing the landside aisle."""
     for n in range(KIOSKS_PER_ISLAND):
         x = cx + (n - (KIOSKS_PER_ISLAND - 1) / 2) * KIOSK_PITCH_M
-        hall.box(f"island_{k}_kiosk_{n}", (x, y, 0.75), (0.3, 0.25, 0.75), "laminate")
+        hall.box(
+            f"island_{k}_kiosk_{n}",
+            (x, y, 0.75),
+            (0.3, 0.25, 0.75),
+            "laminate",
+            cls="kiosk",
+        )
         hall.box(
             f"island_{k}_kiosk_screen_{n}",
             (x, y - 0.26, 1.25),
             (0.22, 0.01, 0.16),
             "led_screen",
             KIOSK_SCREEN,
+            cls="kiosk",
         )
 
 
@@ -176,28 +189,46 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
     x0 = -L / 2
 
     # Shell: floor, ceiling, glass facades, solid end walls.
-    hall.box("floor", (0, D / 2, -0.05), (L / 2, D / 2, 0.05), "stone_floor")
-    hall.box("ceiling", (0, D / 2, H + 0.1), (L / 2, D / 2, 0.1), "ceiling")
+    hall.box(
+        "floor", (0, D / 2, -0.05), (L / 2, D / 2, 0.05), "stone_floor", cls="floor"
+    )
+    hall.box(
+        "ceiling", (0, D / 2, H + 0.1), (L / 2, D / 2, 0.1), "ceiling", cls="ceiling"
+    )
     hall.box(
         "facade_landside",
         (0, -0.1, H / 2),
         (L / 2, 0.1, H / 2),
         "glass",
+        cls="glass_facade",
     )
     hall.box(
         "facade_airside",
         (0, D + 0.1, H / 2),
         (L / 2, 0.1, H / 2),
         "glass",
+        cls="glass_facade",
     )
-    hall.box("wall_west", (x0 - 0.2, D / 2, H / 2), (0.2, D / 2, H / 2), "wall")
-    hall.box("wall_east", (-x0 + 0.2, D / 2, H / 2), (0.2, D / 2, H / 2), "wall")
+    hall.box(
+        "wall_west", (x0 - 0.2, D / 2, H / 2), (0.2, D / 2, H / 2), "wall", cls="wall"
+    )
+    hall.box(
+        "wall_east", (-x0 + 0.2, D / 2, H / 2), (0.2, D / 2, H / 2), "wall", cls="wall"
+    )
     for index, x in enumerate(range(int(x0 + 12), int(-x0), 24)):
-        hall.box(f"entrance_{index}", (x, 0.15, 1.6), (2.0, 0.05, 1.6), "door")
+        hall.box(
+            f"entrance_{index}", (x, 0.15, 1.6), (2.0, 0.05, 1.6), "door", cls="door"
+        )
 
     # Skylight strips under the ceiling, one per column bay along the hall.
     for n, y in enumerate(frange(hall.column_spacing / 2, D, hall.column_spacing)):
-        hall.box(f"skylight_{n}", (0, y, H - 0.05), (L / 2 - 4, 1.2, 0.02), "skylight")
+        hall.box(
+            f"skylight_{n}",
+            (0, y, H - 0.05),
+            (L / 2 - 4, 1.2, 0.02),
+            "skylight",
+            cls="skylight",
+        )
 
     ceiling_slats(hall)
 
@@ -222,6 +253,7 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
             (cx, cy, 0.35),
             (0.6, span / 2, 0.35),
             "rubber",
+            cls="baggage_belt",
         )
         hall.box(
             f"island_{k}_backboard",
@@ -229,6 +261,7 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
             (0.15, span / 2, 1.9),
             "panel",
             palette["island"],
+            cls="partition",
         )
         hall.box(
             f"island_{k}_sign",
@@ -236,6 +269,7 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
             (w / 2, 0.1, 0.6),
             "sign",
             palette["sign"],
+            cls="sign",
         )
         led_ring(hall, k, cx, cy, span)
         kiosk_row(hall, k, cx, island_y0 - KIOSK_GAP_M)
@@ -249,6 +283,7 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
                 (0.5, span / 2, 0.35),
                 "panel",
                 palette["island"],
+                cls="bulkhead",
             )
             for n, y in enumerate(counter_ys(hall, island_y0)):
                 hall.box(
@@ -256,24 +291,28 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
                     (face - side * 0.9, y, 0.53),
                     (0.9, 0.55, 0.53),
                     "laminate",
+                    cls="checkin_counter",
                 )
                 hall.box(
                     f"island_{k}_scale_{SIDE[side]}_{n}",
                     (face - side * 0.45, y + 0.97, 0.18),
                     (0.45, 0.4, 0.18),
                     "rubber",
+                    cls="baggage_scale",
                 )
                 hall.box(
                     f"island_{k}_screen_{SIDE[side]}_{n}",
                     (face - side * 1.5, y, 1.25),
                     (0.03, 0.25, 0.18),
                     "screen",
+                    cls="monitor",
                 )
                 hall.box(
                     f"island_{k}_display_{SIDE[side]}_{n}",
                     (face - side * 0.05, y, 2.45),
                     (0.04, 0.45, 0.25),
                     "display",
+                    cls="display",
                 )
             # A queue maze in front of each counter row: stanchion rows
             # parallel to the counters, belts open at alternate ends.
@@ -288,6 +327,7 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
                         0.035,
                         1.0,
                         "steel",
+                        cls="stanchion",
                     )
                 # The front row opens at the landside end, where people enter.
                 y_a, y_b = posts[0], posts[-1]
@@ -301,6 +341,7 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
                     (0.01, (y_b - y_a) / 2, 0.03),
                     "fabric",
                     palette["accent"],
+                    cls="queue_belt",
                 )
 
     # Security checkpoint at the east end.
@@ -308,12 +349,19 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
     lanes = rng.randint(4, 7)
     for n in range(lanes):
         y = 14 + n * 5.0
-        hall.box(f"xray_{n}", (sec_x, y, 0.65), (2.2, 0.55, 0.65), "machine")
+        hall.box(
+            f"xray_{n}",
+            (sec_x, y, 0.65),
+            (2.2, 0.55, 0.65),
+            "machine",
+            cls="xray_machine",
+        )
         hall.box(
             f"xray_belt_{n}",
             (sec_x - 4.5, y, 0.4),
             (2.3, 0.45, 0.04),
             "rubber",
+            cls="baggage_belt",
         )
         gate_x, gate_y = sec_x + 3.6, y + 1.6
         hall.box(
@@ -322,6 +370,7 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
             (0.25, 0.06, 1.05),
             "machine",
             "0.85 0.85 0.85 1",
+            cls="security_gate",
         )
         hall.box(
             f"gate_{n}_r",
@@ -329,6 +378,7 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
             (0.25, 0.06, 1.05),
             "machine",
             "0.85 0.85 0.85 1",
+            cls="security_gate",
         )
         hall.box(
             f"gate_{n}_top",
@@ -336,6 +386,7 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
             (0.25, 0.51, 0.06),
             "machine",
             "0.85 0.85 0.85 1",
+            cls="security_gate",
         )
     hall.box(
         "security_screen",
@@ -343,6 +394,7 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
         (0.2, lanes * 2.5 + 2, 2.0),
         "wall",
         "0.92 0.92 0.92 1",
+        cls="partition",
     )
 
     # Column grid on the island lines, every column_spacing along Y, leaving
@@ -366,6 +418,7 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
                     (0.28, 0.25, 0.04),
                     "panel",
                     palette["accent"],
+                    cls="seat",
                 )
                 hall.box(
                     f"seat_back_{z}_{r}_{c}",
@@ -373,6 +426,7 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
                     (0.28, 0.03, 0.3),
                     "panel",
                     palette["accent"],
+                    cls="seat",
                 )
             hall.box(
                 f"seat_beam_{z}_{r}",
@@ -380,17 +434,37 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
                 (2.7, 0.06, 0.22),
                 "steel",
                 "0.3 0.3 0.3 1",
+                cls="seat",
             )
     info_x = rng.uniform(x0 + 20, x0 + 50)
-    hall.cylinder("info_desk", info_x, 2.4, 1.2, 1.1, "laminate", palette["sign"])
+    hall.cylinder(
+        "info_desk",
+        info_x,
+        2.4,
+        1.2,
+        1.1,
+        "laminate",
+        palette["sign"],
+        cls="information_desk",
+    )
     hall.box(
-        "info_sign", (info_x, 2.4, 4.0), (1.2, 0.1, 0.5), "sign", palette["island"]
+        "info_sign",
+        (info_x, 2.4, 4.0),
+        (1.2, 0.1, 0.5),
+        "sign",
+        palette["island"],
+        cls="sign",
     )
 
     # Hanging wayfinding signs, bins and planters.
     for n, x in enumerate(frange(x0 + 15, -x0 - 10, 22)):
         hall.box(
-            f"wayfinding_{n}", (x, 9.0, 4.6), (2.5, 0.08, 0.45), "sign", palette["sign"]
+            f"wayfinding_{n}",
+            (x, 9.0, 4.6),
+            (2.5, 0.08, 0.45),
+            "sign",
+            palette["sign"],
+            cls="sign",
         )
     for n in range(rng.randint(8, 14)):
         hall.cylinder(
@@ -401,11 +475,12 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
             0.9,
             "steel",
             "0.35 0.35 0.37 1",
+            cls="bin",
         )
     for n in range(rng.randint(4, 8)):
         x, y = rng.uniform(x0 + 6, -x0 - 6), rng.choice([2.5, 55.0])
-        hall.cylinder(f"planter_{n}", x, y, 0.6, 0.6, "planter")
-        hall.cylinder(f"plant_{n}", x, y, 0.5, 1.4, "leaf", z0=0.6)
+        hall.cylinder(f"planter_{n}", x, y, 0.6, 0.6, "planter", cls="planter")
+        hall.cylinder(f"plant_{n}", x, y, 0.5, 1.4, "leaf", z0=0.6, cls="plant")
 
     return {
         "island_xs": island_xs,

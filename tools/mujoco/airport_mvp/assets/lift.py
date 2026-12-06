@@ -1,25 +1,18 @@
-"""Modular assets: a building element built once, in its own coordinates, and
-placed by the layout with a position and a heading.
+"""A glass lift tower, as Xiang'an's by door 4 (frame 0059 of the entrance
+walk): a teal steel frame glazed all round, landing doors on its front.
 
-An asset is a function that adds its parts to a Hall. It is authored in a
-local frame: x across its front, from its left as one faces it; y into it,
-from its front; z up from the floor. place() turns local points into the
-hall's; every part keeps the asset's heading, so a screen on a part's -y
-face looks out of the asset's front.
-
-The parts are the layout's boxes and cylinders, so every reader of
-layout.json (MuJoCo, Filament, Blender, the class pass, the labels' rays)
-sees the asset without new code; the details live in the parts' materials
-and screen pictures (screen_content), not in more geometry.
+Local frame (assets/kit.py): origin at the front-left corner of its
+footprint as one faces it; x across the front, y into it, z up.
 """
 
 from __future__ import annotations
 
 import itertools
-import math
 from dataclasses import dataclass
 
 from hall import Hall
+
+from assets.kit import Builder, Pose
 
 LIFT_FRAME = "0.19 0.40 0.35 1"  # teal-painted steel (0059: sRGB ~120,170,160)
 LIFT_GLASS = "0.04 0.09 0.08 0.25"  # thick, green-edged laminated glass
@@ -27,27 +20,6 @@ LIFT_GREEN = "0.10 0.45 0.08 1"  # the printed green strip beside a door
 LIFT_DOOR = "0.55 0.56 0.57 1"  # brushed stainless leaves, a shade darker
 LIFT_YELLOW = "0.75 0.50 0.02 1"  # a traction machine's paint
 SIGN_BLACK = "0.10 0.11 0.12 1"
-
-
-@dataclass(frozen=True)
-class Placement:
-    """Where an asset stands: its footprint's centre and heading.
-
-    heading_deg turns the asset's local x toward the hall's: 0 faces the
-    asset's front toward the hall's -y, -90 toward -x.
-    """
-
-    centre: tuple[float, float]
-    heading_deg: float
-    width: float  # along local x
-    depth: float  # along local y
-
-    def place(self, x: float, y: float, z: float) -> tuple[float, float, float]:
-        """The hall point of local (x, y, z)."""
-        u, v = x - self.width / 2, y - self.depth / 2
-        c = math.cos(math.radians(self.heading_deg))
-        s = math.sin(math.radians(self.heading_deg))
-        return (self.centre[0] + c * u - s * v, self.centre[1] + s * u + c * v, z)
 
 
 @dataclass(frozen=True)
@@ -69,7 +41,9 @@ class Door:
 def glass_lift(
     hall: Hall,
     k: int,
-    at: Placement,
+    at: Pose,
+    width: float,
+    depth: float,
     top: float,
     doors: tuple[Door, ...],
     beams_z: tuple[tuple[float, float], ...] = ((3.4, 4.0), (6.0, 6.4)),
@@ -82,20 +56,14 @@ def glass_lift(
     jamb, a printed green strip; between doors a black floor directory; inside,
     each car at the landing, its guide rails and the traction machine above.
     """
-    w, d = at.width, at.depth
+    w, d = width, depth
+    kit = Builder(hall, f"lift_{k}", at)
 
-    def box(name, x0, x1, y0, y1, z0, z1, material, color=None, screen=None):
-        centre = at.place((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+    def box(name, x0, x1, y0, y1, z0, z1, material, color=None, screen=None,
+            cls="elevator"):  # fmt: skip
+        centre = ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
         half = ((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2)
-        hall.box(
-            f"lift_{k}_{name}",
-            centre,
-            half,
-            material,
-            color,
-            yaw_deg=at.heading_deg,
-            screen=screen,
-        )
+        kit.box(name, centre, half, (material, color), cls=cls, screen=screen)
 
     post = 0.075
     # Frame: corner posts, posts at each door's edges, box beams all round.
@@ -160,7 +128,7 @@ def glass_lift(
                     5.0, 5.5, "steel", LIFT_YELLOW)  # fmt: skip
             x += size
         box(f"sign_{i}", dr.left, dr.left + dr.span, -0.12, -0.02, *sign_z,
-            "display", SIGN_BLACK,
+            "display", SIGN_BLACK, cls="sign",
             screen={"content": "lift", "width_m": dr.span,
                     "height_m": sign_z[1] - sign_z[0]})  # fmt: skip
     for i, (a, b) in enumerate(itertools.pairwise(doors)):

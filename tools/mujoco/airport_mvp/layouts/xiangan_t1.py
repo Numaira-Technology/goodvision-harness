@@ -29,7 +29,7 @@ from dataclasses import dataclass
 import assets
 import lighting
 import materials
-from hall import COUNTER_FACE_M, SIDE, Hall, counter_ys, frange, maze_rows
+from hall import Hall, frange
 
 from layouts.generated import (
     FLOWER_BRANCH_RADIUS_M,
@@ -77,12 +77,16 @@ ISLAND_PITCH_M = 2 * OAR_PITCH_M
 # reference views need it. West to east; the order is assumed.
 ISLAND_LETTERS = "ABCDEF"
 ISLANDS = len(ISLAND_LETTERS)
-COUNTERS = 23  # per island, stated (138 in all); 12 on the west row, 11 east
-COUNTERS_WEST = 12  # numbered first: photo 284's F13-23 are the other row
-COUNTER_PITCH_M = 2.2  # survey of Chinese halls; consistent with photo 37
-QUEUE_DEPTH_M = 5.5
+# The islands, as the check-in island asset's defaults (assets/checkin.py):
+# 23 counters (stated), 12 on the west row numbered first (photo 284's
+# F13-23 are the other row), 2.2 m apart, the ring 13.3 m across at its head
+# (measured). The ring dark, as one photo shows it (team review 2026-12-06).
+ISLAND = assets.CheckinIsland()
+ISLAND_LOOKS = assets.IslandLooks()
+COUNTER_PITCH_M = ISLAND.counter_pitch
+QUEUE_DEPTH_M = ISLAND.queue_depth
 AISLE_WIDTH_M = 8.5
-ISLAND_LENGTH_M = 29.0  # holds 12 counters at COUNTER_PITCH_M
+ISLAND_LENGTH_M = ISLAND.length
 # The islands' far ends about 8 m short of the gunwale: in photo 51 the far
 # end, the gunwale and the tree column beyond are all about 58 m from the
 # camera, measured by the rings' and the louvres' heights.
@@ -92,82 +96,12 @@ Y_MAIN = ISLAND_Y0 - 10.0  # the landside aisle, in front of the pods
 WHITE = "0.93 0.93 0.92 1"
 SIGN_BLACK = "0.10 0.11 0.12 1"
 SIGN_GREEN = "0.10 0.65 0.30 1"  # departures and check-in pictograms
-QUEUE_BELT_BLUE = "0.12 0.20 0.45 1"
-# Ring content, as average colour: Xiamen Air blue, welcome text on white,
-# China Southern's sky blue and scenic pictures.
-RING_COLOURS = (
-    "0.10 0.35 0.80 1",
-    "0.85 0.90 0.97 1",
-    "0.35 0.65 0.90 1",
-    "0.55 0.45 0.75 1",
-)
-# The screen's bottom and top, measured on island F by structure from
-# motion (references/xiangan_t1/landmarks.json): 3.1 and 4.0 m.
-RING_Z = (3.1, 4.0)
-RING_FASCIA_M = 0.4  # metal band above the screen
-# The ring dark, its LEDs off, as one photo of it shows (team review
-# 2026-12-06: its pictures need not be modelled): a dark glossy panel. Lit,
-# it shows screen_content's ring picture.
-RING_LIT = False
-# The ring's top edge: a thick dark grey metal rim (0059, 0085, 0114).
-RING_FASCIA = "0.10 0.10 0.11 1"
-RING_BACK_M = 0.08  # the ring's dark structure behind the screen
-RING_SCREEN_M = 0.02
-# The ring's head is 13.3 m across, measured on island F by structure
-# from motion (landmarks.json); photo 36, from which it was first taken
-# at 8.1 m, shows the information desk, a different element.
-RING_HEAD_WIDTH_M = 13.3
-RING_MARGIN_M = RING_HEAD_WIDTH_M / 2 - COUNTER_FACE_M  # outside the counters
-# Island F's letter cube, by structure from motion (23 points on its face
-# in reference view door4-0114): its face 4.6 m landside of the pod's
-# centre, on the island's axis, from 4.9 to 6.4 m up.
-LETTER_FACE_FROM_POD_M = 4.6
-LETTER_HALF_M = 0.75
-LETTER_Z_M = 5.65
-RING_END_SEGMENTS = 18  # the ends read round (photos 36, 47)
-POD_RADIUS_M = 3.0  # measured: about 6 m across in photos 36 and 47
-# The pod's white core rises from the counter to the ring's soffit, a dark
-# shadow gap at its top (photo 36).
-POD_WALL_RADIUS_M = 2.65
-POD_GAP_M = 0.25
-POD_COUNTER_M = 1.1
-POD_PLINTH_M = 0.12  # the counter's oak plinth (photo 36)
-POD_GRILLE_M = 0.5  # grey louvred band low on the core (photo 36)
-POD_PANEL_M = 1.25  # the core's white panels, seam to seam (photo 36)
-# The ring's white soffit, deep enough that its rim reads as a white band
-# under the screen (photo 36); depth assumed.
-RING_SOFFIT_M = 0.35
-# Downlights round the soffit's edge light the counters' passenger side and
-# the pod (photo 209 shows them in a row). Spacing and lamp assumed: typical
-# recessed downlights of 1500 lm with a 30-degree half angle.
-RING_DOWNLIGHT_PITCH_M = 1.5
-RING_DOWNLIGHT_LM = 1500.0
-RING_DOWNLIGHT_BEAM_DEG = 30.0
-# Photo 36's pod wall reads brighter than the ceiling: wall-washers in the
-# ring's soffit light the core. Their inset from the band's inner edge,
-# pitch and flux are assumed.
-POD_WASHER_INSET_M = 0.1
-POD_WASHER_PITCH_M = 1.0
-POD_WASHER_LM = 1200.0
-POD_Y = ISLAND_Y0 - 0.5
-# Steel cables hang the ring's landside end from the column through the pod
-# (photos 36, 47).
-RING_CABLES = 6
-# The ring's white soffit juts out past the screen like a brim (photo 36)
-# and carries downlights (photo 209). It is a band, not a lid: photos 36
-# and 51 look up through the ring at the louvres, and 209 shows its inner
-# edge. In 36 the band's inner edge is about the screen's width across
-# (790 px against 780), so it reaches a little inside the screen.
-RING_BRIM_M = 0.7
-RING_SOFFIT_INNER_M = 0.3
-RING_CABLE_Z = 9.0  # where they leave the column; assumed
+POD_Y = ISLAND_Y0 + ISLAND.pod.y
 # Wayfinding signs: black, about 4 m wide on two posts (photo 284); assumed
 # a sign's rows at about 0.6 m and its bottom above heads.
 SIGN_SIZE_M = (4.0, 1.8)
 SIGN_BOTTOM_M = 2.4
 SIGN_Y = 24.0
-KIOSKS_PER_SIDE = 4  # either side of the pod
-KIOSK_PITCH_M = 1.0  # measured in photo 39
 
 # The boat, 同舟竞渡.
 LOUVRES_PER_SIDE = 301  # stated: 602 louvres; 0.83 m apart over 250 m
@@ -282,7 +216,7 @@ class XiangAnScene:
         lights (Douyin 7650441149425196517 at 270 s); over an island, its
         ring's soffit, which carries downlights (photo 209)."""
         if _under_island(x, y):
-            return RING_Z[0] - RING_SOFFIT_M
+            return ISLAND.ring.z[0] - ISLAND.ring.soffit_m
         if y > DOCK_Y:  # under the mezzanine; dock_wall lights its top
             return MEZZANINE_Z - MEZZANINE_SLAB_M
         return _roof_z(hall, x, y)
@@ -293,7 +227,14 @@ class XiangAnScene:
         boat(hall)
         oars(hall)
         for k, cx in enumerate(island_xs):
-            island(hall, k, cx)
+            assets.checkin_island(
+                hall,
+                k,
+                assets.Pose(cx, ISLAND_Y0),
+                ISLAND,
+                ISLAND_LOOKS,
+                ISLAND_LETTERS[k],
+            )
         columns(hall, island_xs)
         security(hall)
         dock_wall(hall)
@@ -337,17 +278,22 @@ def island_positions() -> list[float]:
 
 def shell(hall: Hall) -> None:
     L, D, H = hall.length, hall.depth, hall.height
-    hall.box("floor", (0, D / 2, -0.05), (L / 2, D / 2, 0.05), "stone_floor")
+    hall.box(
+        "floor", (0, D / 2, -0.05), (L / 2, D / 2, 0.05), "stone_floor", cls="floor"
+    )
     ceiling(hall)
     hall.box(
         "facade_landside",
         (0, -0.1, H / 2),
         (L / 2, 0.1, H / 2),
         "glass",
+        cls="glass_facade",
     )
     # Airside the hall goes on over the mezzanine: no sky is seen there
     # (photo 51), so a closed light wall ends the model.
-    hall.box("wall_airside", (0, D + 0.2, H / 2), (L / 2, 0.2, H / 2), "wall")
+    hall.box(
+        "wall_airside", (0, D + 0.2, H / 2), (L / 2, 0.2, H / 2), "wall", cls="wall"
+    )
     # One glazed plane over the whole roof: the ceiling hides it but where
     # the boat and the oars open it (photo 51: white, fritted).
     hall.box(
@@ -355,11 +301,26 @@ def shell(hall: Hall) -> None:
         (0, D / 2, H + OAR_WELL_M + 0.1),
         (L / 2, D / 2, 0.02),
         "skylight_glass",
+        cls="skylight",
     )
-    hall.box("wall_west", (-L / 2 - 0.2, D / 2, H / 2), (0.2, D / 2, H / 2), "wall")
-    hall.box("wall_east", (L / 2 + 0.2, D / 2, H / 2), (0.2, D / 2, H / 2), "wall")
+    hall.box(
+        "wall_west",
+        (-L / 2 - 0.2, D / 2, H / 2),
+        (0.2, D / 2, H / 2),
+        "wall",
+        cls="wall",
+    )
+    hall.box(
+        "wall_east",
+        (L / 2 + 0.2, D / 2, H / 2),
+        (0.2, D / 2, H / 2),
+        "wall",
+        cls="wall",
+    )
     for index, x in enumerate(range(int(-L / 2 + 12), int(L / 2), 24)):
-        hall.box(f"entrance_{index}", (x, 0.15, 1.6), (2.0, 0.05, 1.6), "door")
+        hall.box(
+            f"entrance_{index}", (x, 0.15, 1.6), (2.0, 0.05, 1.6), "door", cls="door"
+        )
     landside(hall)
 
 
@@ -369,12 +330,22 @@ def landside(hall: Hall) -> None:
     n = 0
     for x in frange(-L / 2, L / 2 + 1e-6, MULLION_PITCH_FACADE_M):
         hall.box(
-            f"facade_mullion_{n}", (x, 0.1, H / 2), (0.05, 0.15, H / 2), "steel", WHITE
+            f"facade_mullion_{n}",
+            (x, 0.1, H / 2),
+            (0.05, 0.15, H / 2),
+            "steel",
+            WHITE,
+            cls="beam",
         )
         n += 1
     for z in frange(TRANSOM_PITCH_M, H, TRANSOM_PITCH_M):
         hall.box(
-            f"facade_mullion_{n}", (0, 0.1, z), (L / 2, 0.12, 0.05), "steel", WHITE
+            f"facade_mullion_{n}",
+            (0, 0.1, z),
+            (L / 2, 0.12, 0.05),
+            "steel",
+            WHITE,
+            cls="beam",
         )
         n += 1
     hall.box(
@@ -382,12 +353,14 @@ def landside(hall: Hall) -> None:
         (0, -CANOPY_M / 2, H + 0.1),
         (L / 2, CANOPY_M / 2, 0.1),
         "ceiling",
+        cls="ceiling",
     )
     hall.box(
         "outdoor_pavement",
         (0, -PAVEMENT_M / 2 - 0.2, -0.05),
         (L / 2, PAVEMENT_M / 2, 0.05),
         "stone_floor",
+        cls="ground",
     )
     far = 3 * CANOPY_M
     hall.box(
@@ -395,6 +368,7 @@ def landside(hall: Hall) -> None:
         (0, -PAVEMENT_M - 0.2 - far / 2, -0.2),
         (L / 2 + far, far / 2, 0.05),
         "asphalt",
+        cls="ground",
     )
 
 
@@ -426,6 +400,7 @@ def ceiling(hall: Hall) -> None:
                     (cx, (ya + yb) / 2, H + 0.1),
                     (hx, (yb - ya) / 2, 0.1),
                     "ceiling",
+                    cls="ceiling",
                 )
                 n += 1
         for side in (-1, 1):
@@ -437,6 +412,7 @@ def ceiling(hall: Hall) -> None:
                 (hx, slope, 0.1),
                 "ceiling",
                 euler_deg=(round(tilt, 3), 0.0, 0.0),
+                cls="ceiling",
             )
             n += 1
 
@@ -497,6 +473,7 @@ def boat(hall: Hall) -> None:
         (L / 2, SPINE_HALF_M, SPINE_DROP_M / 2),
         "plaster",
         WHITE,
+        cls="beam",
     )
     pitch = 2 * BOAT_HALF_LENGTH_M / LOUVRES_PER_SIDE
     for n in range(LOUVRES_PER_SIDE):
@@ -514,6 +491,7 @@ def boat(hall: Hall) -> None:
                 (LOUVRE_HALF[0], math.hypot(db - da, za - zb) / 2, LOUVRE_HALF[1]),
                 "wood_slat",
                 euler_deg=(round(tilt, 3), 0.0, 0.0),
+                cls="ceiling_slat",
             )
     # V ribs at each oar: from the spine along and out to each flank's edge.
     for k, x in enumerate(_oar_xs(hall)):
@@ -526,6 +504,7 @@ def boat(hall: Hall) -> None:
                 0.12,
                 "plaster",
                 WHITE,
+                cls="beam",
             )
     # The glazing's grid, white against the sky.
     n = 0
@@ -542,6 +521,7 @@ def boat(hall: Hall) -> None:
             (reach, 0.03, 0.06),
             "plaster",
             WHITE,
+            cls="beam",
         )
         n += 1
 
@@ -585,13 +565,14 @@ def oars(hall: Hall) -> None:
             (((x0 + x1) / 2, y0 - 0.05, zc), (width / 2 + 0.1, 0.05, hz)),
             (((x0 + x1) / 2, y1 + 0.05, zc), (width / 2 + 0.1, 0.05, hz)),
         ):
-            hall.box(f"ceiling_well_{w}", centre, half, "ceiling")
+            hall.box(f"ceiling_well_{w}", centre, half, "ceiling", cls="ceiling")
             w += 1
         hall.box(
             f"ceiling_led_{w}",
             (x1 + 0.12, (y0 + y1) / 2, H - 0.01),
             (OAR_LED_M / 2, (y1 - y0) / 2, 0.01),
             "linear_led",
+            cls="luminaire",
         )
         w += 1
         count = max(2, round(width / GRILLE_PITCH_M))
@@ -602,6 +583,7 @@ def oars(hall: Hall) -> None:
                 (0.02, (y1 - y0) / 2, GRILLE_DEPTH_M / 2),
                 "plaster",
                 WHITE,
+                cls="ceiling_slat",
             )
             n += 1
         for y in frange(y0, y1 + 1e-6, GRILLE_CROSS_PITCH_M):
@@ -611,401 +593,14 @@ def oars(hall: Hall) -> None:
                 (width / 2, 0.03, GRILLE_DEPTH_M / 2),
                 "plaster",
                 WHITE,
+                cls="ceiling_slat",
             )
             n += 1
-
-
-def _ring_ends() -> tuple[float, float, float]:
-    """The ring's half width and the y of its landside and far arcs' centres."""
-    half_w = COUNTER_FACE_M + RING_MARGIN_M
-    return half_w, POD_Y, ISLAND_Y0 + ISLAND_LENGTH_M - half_w + 0.4
 
 
 def _under_island(x: float, y: float) -> bool:
-    """Whether (x, y) is under an island's ring soffit, a band from just
-    inside the screen out to the brim's edge."""
-    half_w, ya, yb = _ring_ends()
-    inner, outer = half_w - RING_SOFFIT_INNER_M, half_w + RING_BRIM_M
-    for cx in island_positions():
-        dy = max(ya - y, 0.0, y - yb)
-        if inner < math.hypot(x - cx, dy) < outer:
-            return True
-    return False
-
-
-def island(hall: Hall, k: int, cx: float) -> None:
-    """Counters either side of a white spine, the pod, kiosks and the ring."""
-    y0, span = ISLAND_Y0, ISLAND_LENGTH_M
-    cy = y0 + span / 2
-    hall.box(f"island_{k}_belt", (cx, cy, 0.35), (0.6, span / 2, 0.35), "rubber")
-    hall.box(
-        f"island_{k}_backboard", (cx, cy, 1.9), (0.15, span / 2, 1.9), "panel", WHITE
-    )
-    for side in (-1, 1):
-        face = cx + side * COUNTER_FACE_M
-        hall.box(
-            f"island_{k}_bulkhead_{SIDE[side]}",
-            (face - side * 0.5, cy, 3.05),
-            (0.5, span / 2, 0.35),
-            "panel",
-            WHITE,
-        )
-        ys = counter_ys(hall, y0)
-        if side > 0:
-            ys = ys[: COUNTERS - len(ys)]
-        for n, y in enumerate(ys):
-            _counter(hall, k, side, n, face, y)
-        _queue(hall, k, side, face)
-    hall.cylinder(
-        f"island_{k}_pod_plinth",
-        cx,
-        POD_Y,
-        POD_RADIUS_M - 0.04,
-        POD_PLINTH_M,
-        "oak",
-    )
-    hall.cylinder(
-        f"island_{k}_pod",
-        cx,
-        POD_Y,
-        POD_RADIUS_M,
-        POD_COUNTER_M - POD_PLINTH_M - 0.04,
-        "laminate",
-        WHITE,
-        z0=POD_PLINTH_M,
-    )
-    hall.cylinder(  # the counter top, a little proud
-        f"island_{k}_pod_top",
-        cx,
-        POD_Y,
-        POD_RADIUS_M + 0.05,
-        0.04,
-        "laminate",
-        WHITE,
-        z0=POD_COUNTER_M - 0.04,
-    )
-    core_top = RING_Z[0] - RING_SOFFIT_M - POD_GAP_M
-    hall.cylinder(
-        f"island_{k}_pod_wall",
-        cx,
-        POD_Y,
-        POD_WALL_RADIUS_M,
-        core_top,
-        "plaster",
-        WHITE,
-    )
-    hall.cylinder(
-        f"island_{k}_pod_grille",
-        cx,
-        POD_Y,
-        POD_WALL_RADIUS_M + 0.02,
-        POD_GRILLE_M,
-        "shutter",
-        z0=POD_COUNTER_M,
-    )
-    seams = round(2 * math.pi * POD_WALL_RADIUS_M / POD_PANEL_M)
-    for i in range(seams):
-        angle = 2 * math.pi * i / seams
-        r = POD_WALL_RADIUS_M + 0.002
-        hall.box(  # a panel joint: a dark hairline from counter to gap
-            f"island_{k}_pod_seam_{i}",
-            (
-                cx + r * math.cos(angle),
-                POD_Y + r * math.sin(angle),
-                (POD_COUNTER_M + core_top) / 2,
-            ),
-            (0.004, 0.003, (core_top - POD_COUNTER_M) / 2),
-            "sign",
-            SIGN_BLACK,
-            yaw_deg=round(math.degrees(angle), 3),
-        )
-    hall.cylinder(
-        f"island_{k}_pod_gap",
-        cx,
-        POD_Y,
-        POD_WALL_RADIUS_M - 0.15,
-        POD_GAP_M,
-        "sign",
-        SIGN_BLACK,
-        z0=core_top,
-    )
-    # In the ring's soffit band round the landside arc, the half of the core
-    # passengers face; each leans in to the middle of the wall between
-    # grille and gap.
-    washer_r = _ring_ends()[0] - RING_SOFFIT_INNER_M + POD_WASHER_INSET_M
-    offset = washer_r - POD_WALL_RADIUS_M
-    count = round(math.pi * washer_r / POD_WASHER_PITCH_M)
-    washer_z = RING_Z[0] - RING_SOFFIT_M - 0.02
-    drop = washer_z - (POD_COUNTER_M + POD_GRILLE_M + core_top) / 2
-    for i in range(count):
-        angle = math.pi + math.pi * (i + 0.5) / count
-        c, s = math.cos(angle), math.sin(angle)
-        hall.downlight(
-            (cx + washer_r * c, POD_Y + washer_r * s, washer_z),
-            POD_WASHER_LM,
-            RING_DOWNLIGHT_BEAM_DEG,
-            aim=(-offset * c, -offset * s, -drop),
-        )
-    hall.box(  # the flight-information screen on the core's landside face
-        f"island_{k}_pod_screen",
-        (cx, POD_Y - POD_WALL_RADIUS_M - 0.05, 2.45),
-        (0.55, 0.03, 0.75),
-        "led_screen",
-        "0.05 0.12 0.30 1",
-        screen={"content": "fids", "width_m": 1.1, "height_m": 1.5},
-    )
-    n = 0
-    for side in (-1, 1):
-        for i in range(KIOSKS_PER_SIDE):
-            x = cx + side * (POD_RADIUS_M + 1.2 + i * KIOSK_PITCH_M)
-            _kiosk(hall, k, n, x, y0 - 1.0)
-            n += 1
-    totem_x = cx - POD_RADIUS_M - 1.2 - KIOSKS_PER_SIDE * KIOSK_PITCH_M
-    hall.box(
-        f"island_{k}_totem",
-        (totem_x, y0 - 1.0, 1.25),
-        (0.3, 0.08, 1.25),
-        "sign",
-        SIGN_BLACK,
-    )
-    hall.box(  # its lit face (photo 442: "自助值机 Self Check-in")
-        f"island_{k}_totem_face",
-        (totem_x, y0 - 1.09, 1.25),
-        (0.28, 0.01, 1.2),
-        "display",
-        SIGN_BLACK,
-        screen={"content": "totem", "width_m": 0.56, "height_m": 2.4},
-    )
-    ring(hall, k, cx)
-
-
-def _counter(hall: Hall, k: int, side: int, n: int, face: float, y: float) -> None:
-    s = SIDE[side]
-    hall.box(
-        f"island_{k}_desk_{s}_{n}",
-        (face - side * 0.9, y, 0.53),
-        (0.9, 0.55, 0.53),
-        "laminate",
-        WHITE,
-    )
-    hall.box(
-        f"island_{k}_scale_{s}_{n}",
-        (face - side * 0.45, y + 0.97, 0.18),
-        (0.45, 0.4, 0.18),
-        "rubber",
-    )
-    hall.box(
-        f"island_{k}_screen_{s}_{n}",
-        (face - side * 1.5, y, 1.25),
-        (0.03, 0.25, 0.18),
-        "screen",
-    )
-    number = n + 1 + (COUNTERS_WEST if side > 0 else 0)
-    hall.box(  # the counter's number over it, facing the passengers
-        f"island_{k}_display_{s}_{n}",
-        (face - side * 0.05, y, 2.45),
-        (0.45, 0.04, 0.25),
-        "display",
-        yaw_deg=90.0 * side,
-        screen={
-            "content": "counter",
-            "label": f"{ISLAND_LETTERS[k]}{number}",
-            "width_m": 0.9,
-            "height_m": 0.5,
-        },
-    )
-    # Light-oak posts between counter positions, desk line to bulkhead.
-    hall.box(
-        f"island_{k}_oak_{s}_{n}",
-        (face - side * 1.75, y + COUNTER_PITCH_M / 2, 1.35),
-        (0.15, 0.15, 1.35),
-        "oak",
-    )
-
-
-def _queue(hall: Hall, k: int, side: int, face: float) -> None:
-    s = SIDE[side]
-    y0, span = ISLAND_Y0, ISLAND_LENGTH_M
-    posts = list(frange(y0 + 1, y0 + span - 0.9, 2.0))
-    for r, offset in enumerate(maze_rows(hall)):
-        qx = face + side * offset
-        for n, y in enumerate(posts):
-            hall.cylinder(f"island_{k}_post_{s}_{r}_{n}", qx, y, 0.035, 1.0, "steel")
-        y_a, y_b = posts[0], posts[-1]
-        if r % 2 == 0:
-            y_a += 2.0
-        else:
-            y_b -= 2.0
-        hall.box(
-            f"island_{k}_tape_{s}_{r}",
-            (qx, (y_a + y_b) / 2, 0.95),
-            (0.01, (y_b - y_a) / 2, 0.03),
-            "fabric",
-            QUEUE_BELT_BLUE,
-        )
-
-
-def _kiosk(hall: Hall, k: int, n: int, x: float, y: float) -> None:
-    """A slim white kiosk (photos 39, 41, 442): a round foot, a narrow
-    waist, a deeper head about 1.6 m tall whose screen leans back toward
-    the passenger. Proportions measured against the 1 m spacing in 39."""
-    hall.cylinder(f"island_{k}_kiosk_base_{n}", x, y, 0.24, 0.04, "laminate", WHITE)
-    hall.box(
-        f"island_{k}_kiosk_stem_{n}",
-        (x, y + 0.03, 0.5),
-        (0.15, 0.11, 0.46),
-        "laminate",
-        WHITE,
-    )
-    hall.box(
-        f"island_{k}_kiosk_{n}", (x, y, 1.27), (0.23, 0.17, 0.33), "laminate", WHITE
-    )
-    hall.box(
-        f"island_{k}_kiosk_screen_{n}",
-        (x, y - 0.19, 1.36),
-        (0.19, 0.01, 0.17),
-        "led_screen",
-        "0.20 0.45 0.85 1",
-        euler_deg=(-20.0, 0.0, 0.0),
-        screen={"content": "kiosk", "width_m": 0.38, "height_m": 0.34},
-    )
-
-
-def ring(hall: Hall, k: int, cx: float) -> None:
-    """The 360-degree LED ring: a stadium round the island and its pod.
-
-    Segments run counter-clockwise seen from above, each yawed along its
-    tangent, so a segment's -y face looks out and +x runs on round the ring:
-    one picture wraps the whole ring, read left to right from outside. A
-    dark back panel hides the inner face.
-    """
-    half_w, ya, yb = _ring_ends()  # the landside arc centred on the pod
-    z0, z1 = RING_Z
-    side = (yb - ya) / 2
-    chord = 2 * half_w * math.sin(math.pi / (2 * RING_END_SEGMENTS))
-    segments = [((cx + half_w, (ya + yb) / 2), side, 90.0)]  # east, going north
-    for yc, start in ((yb, 0.0), (ya, math.pi)):
-        for i in range(RING_END_SEGMENTS):
-            angle = start + math.pi * (i + 0.5) / RING_END_SEGMENTS
-            point = (cx + half_w * math.cos(angle), yc + half_w * math.sin(angle))
-            segments.append((point, chord / 2, math.degrees(angle) + 90))
-        if yc == yb:
-            segments.append(((cx - half_w, (ya + yb) / 2), side, -90.0))  # west
-    # The picture starts where the ring faces landside, mid landside arc,
-    # so its first panel greets arrivals there (photo 36).
-    front = len(segments) - RING_END_SEGMENTS // 2
-    segments = segments[front:] + segments[:front]
-    perimeter = sum(2 * half_len for _, half_len, _ in segments)
-    letter = ISLAND_LETTERS[k]
-    s = 0.0
-    for n, ((x, y), half_len, heading) in enumerate(segments):
-        out = (math.sin(math.radians(heading)), -math.cos(math.radians(heading)))
-        yaw = round(heading, 3)
-        hall.box(
-            f"island_{k}_ring_back_{n}",
-            (x, y, (z0 + z1) / 2),
-            (half_len, RING_BACK_M / 2, (z1 - z0) / 2),
-            "sign",
-            SIGN_BLACK,
-            yaw_deg=yaw,
-        )
-        offset = (RING_BACK_M + RING_SCREEN_M) / 2
-        hall.box(
-            f"island_{k}_ring_{n}",
-            (x + offset * out[0], y + offset * out[1], (z0 + z1) / 2),
-            (half_len, RING_SCREEN_M / 2, (z1 - z0) / 2),
-            "led_screen" if RING_LIT else "screen",
-            RING_COLOURS[(n + k) % len(RING_COLOURS)] if RING_LIT else None,
-            yaw_deg=yaw,
-            screen={
-                "content": "ring",
-                "label": letter,
-                "width_m": round(perimeter, 3),
-                "height_m": z1 - z0,
-                "u0": round(s / perimeter, 6),
-                "u1": round((s + 2 * half_len) / perimeter, 6),
-            }
-            if RING_LIT
-            else None,
-        )
-        s += 2 * half_len
-        hall.box(
-            f"island_{k}_ring_fascia_{n}",
-            (x, y, z1 + RING_FASCIA_M / 2),
-            (half_len, 0.06, RING_FASCIA_M / 2),
-            "steel",
-            RING_FASCIA,
-            yaw_deg=yaw,
-        )
-    # A white soffit band under the ring, open in the middle (photos 36,
-    # 51, 209), on the screen's segments. An arc's segments overlap at the
-    # band's inner edge; every other one stands 2 mm proud above and below,
-    # as coplanar faces that overlap render black in Cycles.
-    soffit_z, depth = z0 - RING_SOFFIT_M, RING_SOFFIT_M
-    inner, outer = half_w - RING_SOFFIT_INNER_M, half_w + RING_BRIM_M
-    middle, width = (inner + outer) / 2, outer - inner
-    for n, ((x, y), half_len, heading) in enumerate(segments):
-        out = (math.sin(math.radians(heading)), -math.cos(math.radians(heading)))
-        shift = middle - half_w
-        half_len = half_len * outer / half_w if half_len < side else half_len
-        proud = 0.002 * (n % 2)
-        hall.box(
-            f"island_{k}_soffit_{n}",
-            (x + shift * out[0], y + shift * out[1], soffit_z + depth / 2),
-            (half_len, width / 2, depth / 2 + proud),
-            "plaster",
-            WHITE,
-            yaw_deg=round(heading, 3),
-        )
-    # Downlights along the middle of the brim, all the way round.
-    r = half_w + RING_BRIM_M / 2 - 0.2
-    z = soffit_z - 0.02
-    for side in (-1, 1):
-        for y in frange(ya, yb, RING_DOWNLIGHT_PITCH_M):
-            hall.downlight(
-                (cx + side * r, y, z), RING_DOWNLIGHT_LM, RING_DOWNLIGHT_BEAM_DEG
-            )
-    for yc, start in ((yb, 0.0), (ya, math.pi)):
-        count = round(math.pi * r / RING_DOWNLIGHT_PITCH_M)
-        for i in range(1, count):
-            angle = start + math.pi * i / count
-            hall.downlight(
-                (cx + r * math.cos(angle), yc + r * math.sin(angle), z),
-                RING_DOWNLIGHT_LM,
-                RING_DOWNLIGHT_BEAM_DEG,
-            )
-    # Cables from the column through the pod to the ring's landside end.
-    for n in range(RING_CABLES):
-        angle = math.pi + math.pi * (n + 0.5) / RING_CABLES
-        hall.strut(
-            f"island_{k}_cable_{n}",
-            (cx, ya, RING_CABLE_Z),
-            (cx + half_w * math.cos(angle), ya + half_w * math.sin(angle), z1),
-            0.015,
-            "steel",
-        )
-    # The island's letter on a black cube over the head, inside the ring.
-    face_y = ya - LETTER_FACE_FROM_POD_M
-    hall.box(
-        f"island_{k}_letter",
-        (cx, face_y + LETTER_HALF_M, LETTER_Z_M),
-        (LETTER_HALF_M, LETTER_HALF_M, LETTER_HALF_M),
-        "sign",
-        SIGN_BLACK,
-    )
-    hall.box(
-        f"island_{k}_letter_face",
-        (cx, face_y - 0.02, LETTER_Z_M),
-        (LETTER_HALF_M - 0.1, 0.02, LETTER_HALF_M - 0.1),
-        "display",
-        SIGN_GREEN,
-        screen={
-            "content": "letter",
-            "label": letter,
-            "width_m": 2 * (LETTER_HALF_M - 0.1),
-            "height_m": 2 * (LETTER_HALF_M - 0.1),
-        },
-    )
+    """Whether (x, y) is under an island's ring soffit."""
+    return any(ISLAND.under_soffit(x - cx, y - ISLAND_Y0) for cx in island_positions())
 
 
 def columns(hall: Hall, island_xs: list[float]) -> None:
@@ -1013,13 +608,22 @@ def columns(hall: Hall, island_xs: list[float]) -> None:
     columns on the island lines and plain ones between."""
     for i, x in enumerate(island_xs):
         for j, y in enumerate(COLUMN_YS):
-            hall.cylinder(f"column_{i}_{j}", x, y, 0.5, hall.height, "plaster", WHITE)
+            hall.cylinder(
+                f"column_{i}_{j}",
+                x,
+                y,
+                0.5,
+                hall.height,
+                "plaster",
+                WHITE,
+                cls="column",
+            )
     lines = sorted(island_xs + [(a + b) / 2 for a, b in itertools.pairwise(island_xs)])
     lines = [lines[0] - ISLAND_PITCH_M / 2, *lines, lines[-1] + ISLAND_PITCH_M / 2]
     first = len(island_xs) + len(lines)  # numbered after the gunwale's
     for i, (x, y) in enumerate(MEASURED_COLUMNS):
         name = f"column_{first + i}_0"
-        hall.cylinder(name, x, y, 0.5, hall.height, "plaster", WHITE)
+        hall.cylinder(name, x, y, 0.5, hall.height, "plaster", WHITE, cls="column")
     for i, x in enumerate(lines):
         for j, side in enumerate((-1, 1)):
             name = f"column_{len(island_xs) + i}_{j}"
@@ -1027,7 +631,9 @@ def columns(hall: Hall, island_xs: list[float]) -> None:
             if x in island_xs:
                 _boat_tree(hall, name, x, side)
             elif abs(x) < hall.length / 2 - 1:
-                hall.cylinder(name, x, y, 0.5, hall.height, "plaster", WHITE)
+                hall.cylinder(
+                    name, x, y, 0.5, hall.height, "plaster", WHITE, cls="column"
+                )
 
 
 def _boat_tree(hall: Hall, name: str, x: float, side: int) -> None:
@@ -1036,7 +642,7 @@ def _boat_tree(hall: Hall, name: str, x: float, side: int) -> None:
     d = TREE_COLUMN_DY
     y = BOAT_AXIS_Y + side * d
     radius = FLOWER_TRUNK_RADIUS_M
-    hall.cylinder(name, x, y, radius, TREE_FORK_Z_M, "plaster", WHITE)
+    hall.cylinder(name, x, y, radius, TREE_FORK_Z_M, "plaster", WHITE, cls="column")
     b = 0
     for along, inward in TREE_BRANCH_TIPS:
         for sign in (-1, 1):
@@ -1048,6 +654,7 @@ def _boat_tree(hall: Hall, name: str, x: float, side: int) -> None:
                 FLOWER_BRANCH_RADIUS_M,
                 "plaster",
                 WHITE,
+                cls="column",
             )
             b += 1
 
@@ -1064,12 +671,14 @@ def security(hall: Hall) -> None:
                 (0.12, 0.7, 0.5),
                 "laminate",
                 WHITE,
+                cls="security_gate",
             )
         hall.box(
             f"gate_{n}_top",
             (x - 0.45, SECURITY_Y - 0.55, 1.35),
             (0.04, 0.04, 0.35),
             "steel",
+            cls="security_gate",
         )
     width = SECURITY_HALF_WIDTH_M
     hall.box(
@@ -1079,15 +688,23 @@ def security(hall: Hall) -> None:
         "led_screen",
         "0.80 0.88 0.97 1",
         screen={"content": "banner", "width_m": 2 * width, "height_m": 2.4},
+        cls="led_screen",
     )
     for n, x in enumerate((-6.0, -2.0, 2.0, 6.0)):
-        hall.box(f"xray_{n}", (x, SECURITY_Y + 4.0, 0.65), (0.55, 2.2, 0.65), "machine")
+        hall.box(
+            f"xray_{n}",
+            (x, SECURITY_Y + 4.0, 0.65),
+            (0.55, 2.2, 0.65),
+            "machine",
+            cls="xray_machine",
+        )
     hall.box(
         "security_screen",
         (0, SECURITY_Y + 7.0, 2.0),
         (width, 0.2, 2.0),
         "wall",
         "0.92 0.92 0.92 1",
+        cls="partition",
     )
 
 
@@ -1110,6 +727,7 @@ def dock_wall(hall: Hall) -> None:
             ((x1 - x0) / 2, 0.2, (MEZZANINE_Z - z_from) / 2),
             "granite_wall",
             DOCK_MORTAR,
+            cls="wall",
         )
         n += 1
         rise, proud = DOCK_COPING_M
@@ -1119,6 +737,7 @@ def dock_wall(hall: Hall) -> None:
             ((x1 - x0) / 2, 0.25 + proud / 2, rise / 2),
             "granite_wall",
             " ".join(f"{v * 1.08:.3f}" for v in DOCK_STONE_RGB) + " 1",
+            cls="wall",
         )
         n += 1
         for c in range(courses):
@@ -1149,6 +768,7 @@ def dock_wall(hall: Hall) -> None:
                         ),
                         "granite_wall",
                         " ".join(f"{v:.3f}" for v in rgb) + " 1",
+                        cls="wall",
                     )
                     n += 1
                 x += length
@@ -1159,6 +779,7 @@ def dock_wall(hall: Hall) -> None:
         (0, (DOCK_Y + 0.5 + D) / 2, z),
         (L / 2, (D - DOCK_Y - 0.5) / 2, MEZZANINE_SLAB_M / 2),
         "ceiling",
+        cls="floor",
     )
     for k, (x0, x1) in enumerate(((-L / 2, -gap), (-gap, gap), (gap, L / 2))):
         hall.box(
@@ -1167,12 +788,14 @@ def dock_wall(hall: Hall) -> None:
             ((x1 - x0) / 2, 0.01, BALUSTRADE_M / 2),
             "glass",
             CLEAR_GLASS,
+            cls="railing",
         )
         hall.box(
             f"mezzanine_rail_{k}",
             ((x0 + x1) / 2, DOCK_Y + 0.1, MEZZANINE_Z + BALUSTRADE_M),
             ((x1 - x0) / 2, 0.03, 0.03),
             "steel",
+            cls="railing",
         )
         for i, x in enumerate(frange(x0, x1 + 1e-6, BALUSTRADE_POST_PITCH_M)):
             hall.box(
@@ -1180,6 +803,7 @@ def dock_wall(hall: Hall) -> None:
                 (x, DOCK_Y + 0.1, MEZZANINE_Z + BALUSTRADE_M / 2),
                 (0.025, 0.025, BALUSTRADE_M / 2),
                 "steel",
+                cls="railing",
             )
     # The mezzanine is lit as the hall is, from the roof (photo 31): the
     # hall's grid, which hangs under the slab there, repeated over it.
@@ -1243,6 +867,7 @@ def _boulders(hall: Hall) -> None:
                     "boulder",
                     rgb,
                     yaw + rng.uniform(-25, 25),
+                    cls="rock",
                 )
                 n += 1
             x += side * (2 * a * rng.uniform(0.7, 0.95))
@@ -1259,6 +884,7 @@ def _boulders(hall: Hall) -> None:
                         ),
                         (q * 1.2, q, q * 0.85),
                         "shrub",
+                        cls="plant",
                     )
                     s += 1
                 x += side * r
@@ -1278,6 +904,7 @@ def _pavilion(hall: Hall, k: int, cx: float, cy: float) -> None:
                 (0.13, 0.13, (eave - z0) / 2),
                 "oak",
                 PAVILION_TIMBER_RGB,
+                cls="pillar",
             )
             n += 1
     for j, y in enumerate((cy - depth / 2, cy + depth / 2)):
@@ -1287,6 +914,7 @@ def _pavilion(hall: Hall, k: int, cx: float, cy: float) -> None:
             (length / 2 + 0.3, 0.15, 0.2),
             "oak",
             PAVILION_TIMBER_RGB,
+            cls="pillar",
         )
     pitch = math.radians(PAVILION_PITCH_DEG)
     run = depth / 2 + 1.0  # eaves overhang a metre
@@ -1299,6 +927,7 @@ def _pavilion(hall: Hall, k: int, cx: float, cy: float) -> None:
             (length / 2 + 1.0, slope, 0.08),
             "roof_tile",
             euler_deg=(round(-side * PAVILION_PITCH_DEG, 3), 0.0, 0.0),
+            cls="roof",
         )
         # Under the tiles, timber boards on rafters (photo 31's eaves).
         below = 0.1 / math.cos(pitch)
@@ -1309,6 +938,7 @@ def _pavilion(hall: Hall, k: int, cx: float, cy: float) -> None:
             "oak",
             PAVILION_BOARD_RGB,
             euler_deg=(round(-side * PAVILION_PITCH_DEG, 3), 0.0, 0.0),
+            cls="roof",
         )
         for i, x in enumerate(
             frange(cx - length / 2 - 0.9, cx + length / 2 + 1.0, RAFTER_PITCH_M)
@@ -1320,6 +950,7 @@ def _pavilion(hall: Hall, k: int, cx: float, cy: float) -> None:
                 "oak",
                 PAVILION_TIMBER_RGB,
                 euler_deg=(round(-side * PAVILION_PITCH_DEG, 3), 0.0, 0.0),
+                cls="roof",
             )
     ridge = eave + rise + 0.1
     hall.box(
@@ -1327,6 +958,7 @@ def _pavilion(hall: Hall, k: int, cx: float, cy: float) -> None:
         (cx, cy, ridge),
         (length / 2 + 0.8, 0.15, 0.18),
         "roof_tile",
+        cls="roof",
     )
     for j, side in enumerate((-1, 1)):
         end = cx + side * (length / 2 + 0.8)
@@ -1336,6 +968,7 @@ def _pavilion(hall: Hall, k: int, cx: float, cy: float) -> None:
             (end + side * 1.4, cy, ridge + 0.9),
             0.12,
             "roof_tile",
+            cls="roof",
         )
 
 
@@ -1348,6 +981,7 @@ def _glass_lift(hall: Hall, k: int, cx: float, cy: float) -> None:
             (cx + dx * half, cy + dy * half, top / 2),
             (0.06, 0.06, top / 2),
             "steel",
+            cls="elevator",
         )
     for j, (dx, dy, hx, hy) in enumerate(
         (
@@ -1363,10 +997,21 @@ def _glass_lift(hall: Hall, k: int, cx: float, cy: float) -> None:
             (hx, hy, top / 2),
             "glass",
             CLEAR_GLASS,
+            cls="elevator",
         )
-    hall.box(f"lift_{k}_roof", (cx, cy, top + 0.1), (half, half, 0.1), "steel")
     hall.box(
-        f"lift_{k}_car", (cx, cy, 1.25), (half - 0.25, half - 0.25, 1.25), "machine"
+        f"lift_{k}_roof",
+        (cx, cy, top + 0.1),
+        (half, half, 0.1),
+        "steel",
+        cls="elevator",
+    )
+    hall.box(
+        f"lift_{k}_car",
+        (cx, cy, 1.25),
+        (half - 0.25, half - 0.25, 1.25),
+        "machine",
+        cls="elevator",
     )
 
 
@@ -1416,6 +1061,7 @@ def entrance_zone(hall: Hall) -> None:
         ((x0 + x1) / 2, (y0 + y1) / 2, z + 0.35),
         ((x1 - x0) / 2, (y1 - y0) / 2, 0.3),
         "panel",
+        cls="floor",
     )
     for n, x in enumerate(frange(x0 + 0.15, x1, ENTRANCE_SLAT_PITCH_M)):
         hall.box(
@@ -1423,6 +1069,7 @@ def entrance_zone(hall: Hall) -> None:
             (x, (y0 + y1) / 2, z - 0.1),
             (0.03, (y1 - y0) / 2, 0.1),
             "shutter",
+            cls="ceiling_slat",
         )
     hall.box(
         "entrance_mezzanine_rail",
@@ -1430,6 +1077,7 @@ def entrance_zone(hall: Hall) -> None:
         (0.02, (y1 - y0) / 2, 0.55),
         "glass",
         CLEAR_GLASS,
+        cls="railing",
     )
     sx0, sx1, sy0, sy1 = ENTRANCE_SHOP
     h = ENTRANCE_SHOP_Z
@@ -1445,6 +1093,7 @@ def entrance_zone(hall: Hall) -> None:
             (hx, hy, h / 2),
             "plaster",
             WHITE,
+            cls="wall",
         )
     gx0, gx1 = ENTRANCE_GREEN_WALL_X
     hall.box(
@@ -1452,6 +1101,7 @@ def entrance_zone(hall: Hall) -> None:
         ((gx0 + gx1) / 2, sy0, 2.25),
         ((gx1 - gx0) / 2, 0.15, 2.25),
         "leaf",
+        cls="plant",
     )
     hall.box(
         "entrance_shopfront",
@@ -1459,6 +1109,7 @@ def entrance_zone(hall: Hall) -> None:
         ((sx1 - gx1) / 2, 0.02, 1.5),
         "glass",
         CLEAR_GLASS,
+        cls="shopfront",
     )
     hall.box(
         "entrance_shop_fascia_0",
@@ -1466,25 +1117,41 @@ def entrance_zone(hall: Hall) -> None:
         ((sx1 - sx0) / 2, 0.1, (h - 3.0) / 2),
         "plaster",
         WHITE,
+        cls="wall",
     )
     fx, fy = ENTRANCE_FIDS
-    hall.box("entrance_fids_0", (fx, fy, 2.2), (1.5, 0.08, 1.0), "display")
+    hall.box(
+        "entrance_fids_0", (fx, fy, 2.2), (1.5, 0.08, 1.0), "display", cls="monitor"
+    )
     for j, dx in enumerate((-1.3, 1.3)):
         hall.box(
-            f"entrance_fids_0_leg_{j}", (fx + dx, fy, 0.6), (0.05, 0.05, 0.6), "steel"
+            f"entrance_fids_0_leg_{j}",
+            (fx + dx, fy, 0.6),
+            (0.05, 0.05, 0.6),
+            "steel",
+            cls="stanchion",
         )
     lx0, lx1, ly0, ly1 = ENTRANCE_LIFT
     assets.glass_lift(
         hall,
         90,
-        assets.Placement(
+        assets.Pose.footprint(
             ((lx0 + lx1) / 2, (ly0 + ly1) / 2), -90.0, ly1 - ly0, lx1 - lx0
         ),
+        width=ly1 - ly0,
+        depth=lx1 - lx0,
         top=ENTRANCE_SOFFIT_Z + 0.65,
         doors=ENTRANCE_LIFT_DOORS,
     )
     sx, sy = ENTRANCE_SIGN
-    hall.box("entrance_sign_0", (sx, sy, 4.65), (3.0, 0.05, 0.35), "sign", SIGN_BLACK)
+    hall.box(
+        "entrance_sign_0",
+        (sx, sy, 4.65),
+        (3.0, 0.05, 0.35),
+        "sign",
+        SIGN_BLACK,
+        cls="sign",
+    )
 
 
 def signs_and_bins(hall: Hall, island_xs: list[float]) -> None:
@@ -1495,7 +1162,12 @@ def signs_and_bins(hall: Hall, island_xs: list[float]) -> None:
     for k, x in enumerate(island_xs):
         letter = ISLAND_LETTERS[k]
         hall.box(
-            f"wayfinding_{k}", (x, SIGN_Y, z), (w / 2, 0.06, h / 2), "sign", SIGN_BLACK
+            f"wayfinding_{k}",
+            (x, SIGN_Y, z),
+            (w / 2, 0.06, h / 2),
+            "sign",
+            SIGN_BLACK,
+            cls="sign",
         )
         hall.box(
             f"wayfinding_icon_{k}",
@@ -1504,6 +1176,7 @@ def signs_and_bins(hall: Hall, island_xs: list[float]) -> None:
             "display",
             SIGN_BLACK,
             screen={"content": "sign", "label": letter, "width_m": w, "height_m": h},
+            cls="sign",
         )
         for j, dx in enumerate((-0.42, 0.42)):
             hall.cylinder(
@@ -1513,6 +1186,7 @@ def signs_and_bins(hall: Hall, island_xs: list[float]) -> None:
                 0.06,
                 SIGN_BOTTOM_M + h,
                 "steel",
+                cls="sign",
             )
     for n in range(10):
         hall.cylinder(
@@ -1523,4 +1197,5 @@ def signs_and_bins(hall: Hall, island_xs: list[float]) -> None:
             0.9,
             "steel",
             "0.35 0.35 0.37 1",
+            cls="bin",
         )

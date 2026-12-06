@@ -10,6 +10,7 @@ the pictures here are flat colours, not screen_content's drawings.
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import math
 import re
@@ -39,12 +40,18 @@ from pxr import Gf, UsdGeom, UsdValidation  # noqa: E402
 RED = (200, 30, 50)
 
 
+def _lit_island(lit: bool):
+    """Xiang'an's island with its ring lit or dark."""
+    island = xiangan.ISLAND
+    return dataclasses.replace(island, ring=dataclasses.replace(island.ring, lit=lit))
+
+
 def _rings(lit: bool = True) -> dict[str, list[dict]]:
     """Each island's ring segments; lit, as when the ring shows its picture
-    (xiangan_t1.RING_LIT), the mode these tests check the mapping of."""
+    (CheckinIsland.ring.lit), the mode these tests check the mapping of."""
     hall = xiangan.SCENE.hall(None)
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(xiangan, "RING_LIT", lit)
+        patch.setattr(xiangan, "ISLAND", _lit_island(lit))
         xiangan.SCENE.build(hall, None)
     rings = defaultdict(list)
     for obj in hall.objects:
@@ -136,7 +143,7 @@ def recorded(tmp_path_factory) -> Path:
     tmp = tmp_path_factory.mktemp("screens")
     out = tmp / "xiangan"
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(xiangan, "RING_LIT", True)
+        patch.setattr(xiangan, "ISLAND", _lit_island(True))
         scenario.generate(out, 0, xiangan.SCENE, max_seconds=5.0, events=())
     picture = tmp / "red.png"
     Image.new("RGB", (8, 4), RED).save(picture)
