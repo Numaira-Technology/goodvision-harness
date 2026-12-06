@@ -9,7 +9,8 @@ import math
 import random
 from dataclasses import dataclass
 
-from hall import COUNTER_FACE_M, SIDE, Hall, counter_ys, frange, maze_rows
+from assets import CheckinIsland, IslandLooks, Pod, Pose, Ring, checkin_island
+from hall import COUNTER_FACE_M, Hall, counter_offsets, frange
 
 # Xiamen Xiang'an T1 (2026 photos): white islands, dark wayfinding panels,
 # the orange-red of its wood-grain ceiling slats.
@@ -56,21 +57,6 @@ COLUMN_WHITE = "0.93 0.93 0.92 1"
 SLAT_PITCH_M = 0.4
 SLAT_BAND = (1.0, 10.5)  # y range over the landside aisle
 SLAT_DEPTH_M = 0.3
-RING_Z = (3.9, 4.9)  # bottom and top of the island's LED ring
-RING_MARGIN_M = 0.4  # outside the counters' bulkheads
-RING_END_SEGMENTS = 9
-KIOSK_GAP_M = 0.75  # island front to the kiosk row, clear of events at y_main + 2.3
-KIOSK_PITCH_M = 1.1
-KIOSKS_PER_ISLAND = 5
-# Content of the LED screens, as emissive colour: flight-information blue and
-# the scenic pictures' sea blues and whites.
-KIOSK_SCREEN = "0.75 0.85 0.95 1"  # a lit, mostly white self-service screen
-RING_COLOURS = (
-    "0.20 0.45 0.85 1",
-    "0.55 0.75 0.95 1",
-    "0.90 0.93 0.97 1",
-    "0.30 0.60 0.80 1",
-)
 
 
 def flower_column(
@@ -125,61 +111,42 @@ def ceiling_slats(hall: Hall) -> None:
         n += 1
 
 
-def led_ring(hall: Hall, k: int, cx: float, cy: float, span: float) -> None:
-    """A stadium-shaped LED band around the island, above the counters."""
-    half_w = COUNTER_FACE_M + RING_MARGIN_M
-    zc, hz = sum(RING_Z) / 2, (RING_Z[1] - RING_Z[0]) / 2
-    straight = span / 2 - half_w
-    n = 0
-    for side in (-1, 1):
-        hall.box(
-            f"island_{k}_ring_{n}",
-            (cx + side * half_w, cy, zc),
-            (0.05, straight, hz),
-            "led_screen",
-            RING_COLOURS[n % len(RING_COLOURS)],
-            cls="led_screen",
-        )
-        n += 1
-    chord = 2 * half_w * math.sin(math.pi / (2 * RING_END_SEGMENTS))
-    for end in (-1, 1):
-        for i in range(RING_END_SEGMENTS):
-            angle = math.pi * (i + 0.5) / RING_END_SEGMENTS
-            ex = cx - half_w * math.cos(angle)
-            ey = cy + end * (straight + half_w * math.sin(angle))
-            # Along the arc's tangent (sin a, end cos a), as the box's long axis.
-            yaw = math.degrees(math.atan2(end * math.cos(angle), math.sin(angle)))
-            hall.box(
-                f"island_{k}_ring_{n}",
-                (ex, ey, zc),
-                (chord / 2, 0.05, hz),
-                "led_screen",
-                RING_COLOURS[n % len(RING_COLOURS)],
-                yaw_deg=round(yaw, 3),
-                cls="led_screen",
-            )
-            n += 1
+# The landside aisle's centre line, and how far beyond it the islands start:
+# room for kiosks at their heads, or for a head pod with its kiosks (as
+# Xiang'an's, whose aisle runs 10 m from the island ends).
+Y_MAIN = 8.0
+HEAD_M = 4.0
+HEAD_POD_M = 10.0
 
 
-def kiosk_row(hall: Hall, k: int, cx: float, y: float) -> None:
-    """White self-service check-in kiosks facing the landside aisle."""
-    for n in range(KIOSKS_PER_ISLAND):
-        x = cx + (n - (KIOSKS_PER_ISLAND - 1) / 2) * KIOSK_PITCH_M
-        hall.box(
-            f"island_{k}_kiosk_{n}",
-            (x, y, 0.75),
-            (0.3, 0.25, 0.75),
-            "laminate",
-            cls="kiosk",
+def sample_island(hall: Hall, rng: random.Random) -> CheckinIsland:
+    """The hall's check-in island, drawn within the ranges real halls show:
+    with or without a head pod and an LED ring over it, the ring's size and
+    height, the kiosks at its head. Counters and queues follow the hall's."""
+    per_side = len(counter_offsets(hall.island_length, hall.counter_pitch))
+    ring = None
+    if rng.random() < 0.6:
+        bottom = round(rng.uniform(3.1, 3.9), 2)
+        ring = Ring(
+            head_width=round(rng.uniform(2 * COUNTER_FACE_M + 1.0, 13.3), 2),
+            z=(bottom, round(bottom + rng.uniform(0.8, 1.1), 2)),
+            end_segments=rng.randint(10, 18),
+            lit=rng.random() < 0.5,
+            letter_z_m=round(bottom + rng.uniform(1.6, 2.2), 2),
         )
-        hall.box(
-            f"island_{k}_kiosk_screen_{n}",
-            (x, y - 0.26, 1.25),
-            (0.22, 0.01, 0.16),
-            "led_screen",
-            KIOSK_SCREEN,
-            cls="kiosk",
-        )
+    return CheckinIsland(
+        length=hall.island_length,
+        counter_pitch=hall.counter_pitch,
+        counters=2 * per_side,
+        counters_west=per_side,
+        queue_depth=hall.queue_depth,
+        ring=ring,
+        pod=Pod() if rng.random() < 0.5 else None,
+        kiosks_per_side=rng.randint(2, 5),
+        kiosk_pitch=round(rng.uniform(1.0, 1.2), 2),
+        oak_posts=rng.random() < 0.5,
+        head_sign=ring is None,
+    )
 
 
 def build_hall(hall: Hall, rng: random.Random) -> dict:
@@ -242,107 +209,17 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
             f"{hall.islands} islands at {bay:.1f} m pitch do not fit a "
             f"{L:.0f} m hall (at most {hall.max_islands()}); lengthen the hall"
         )
-    island_y0 = 12.0
+    spec = hall.island
+    island_y0 = Y_MAIN + (HEAD_POD_M if spec.pod else HEAD_M)
+    shift = island_y0 - (Y_MAIN + HEAD_M)  # how much deeper the zones beyond sit
     column_xs = list(frange(x0 + bay / 2, -x0, bay))
     island_xs = column_xs[: hall.islands]
+    looks = IslandLooks(
+        panel=palette["island"], letter=palette["sign"], queue_belt=palette["accent"]
+    )
     for k, cx in enumerate(island_xs):
-        cy = island_y0 + hall.island_length / 2
-        w, span = hall.island_width, hall.island_length
-        hall.box(
-            f"island_{k}_belt",
-            (cx, cy, 0.35),
-            (0.6, span / 2, 0.35),
-            "rubber",
-            cls="baggage_belt",
-        )
-        hall.box(
-            f"island_{k}_backboard",
-            (cx, cy, 1.9),
-            (0.15, span / 2, 1.9),
-            "panel",
-            palette["island"],
-            cls="partition",
-        )
-        hall.box(
-            f"island_{k}_sign",
-            (cx, island_y0 - 0.2, 3.4),
-            (w / 2, 0.1, 0.6),
-            "sign",
-            palette["sign"],
-            cls="sign",
-        )
-        led_ring(hall, k, cx, cy, span)
-        kiosk_row(hall, k, cx, island_y0 - KIOSK_GAP_M)
-        for side in (-1, 1):
-            face = cx + side * COUNTER_FACE_M
-            # A bulkhead over each counter row carries the counter displays,
-            # hung 2.2-2.9 m up as photographed.
-            hall.box(
-                f"island_{k}_bulkhead_{SIDE[side]}",
-                (face - side * 0.5, cy, 3.05),
-                (0.5, span / 2, 0.35),
-                "panel",
-                palette["island"],
-                cls="bulkhead",
-            )
-            for n, y in enumerate(counter_ys(hall, island_y0)):
-                hall.box(
-                    f"island_{k}_desk_{SIDE[side]}_{n}",
-                    (face - side * 0.9, y, 0.53),
-                    (0.9, 0.55, 0.53),
-                    "laminate",
-                    cls="checkin_counter",
-                )
-                hall.box(
-                    f"island_{k}_scale_{SIDE[side]}_{n}",
-                    (face - side * 0.45, y + 0.97, 0.18),
-                    (0.45, 0.4, 0.18),
-                    "rubber",
-                    cls="baggage_scale",
-                )
-                hall.box(
-                    f"island_{k}_screen_{SIDE[side]}_{n}",
-                    (face - side * 1.5, y, 1.25),
-                    (0.03, 0.25, 0.18),
-                    "screen",
-                    cls="monitor",
-                )
-                hall.box(
-                    f"island_{k}_display_{SIDE[side]}_{n}",
-                    (face - side * 0.05, y, 2.45),
-                    (0.04, 0.45, 0.25),
-                    "display",
-                    cls="display",
-                )
-            # A queue maze in front of each counter row: stanchion rows
-            # parallel to the counters, belts open at alternate ends.
-            posts = list(frange(island_y0 + 1, island_y0 + span - 0.9, 2.0))
-            for r, offset in enumerate(maze_rows(hall)):
-                qx = face + side * offset
-                for n, y in enumerate(posts):
-                    hall.cylinder(
-                        f"island_{k}_post_{SIDE[side]}_{r}_{n}",
-                        qx,
-                        y,
-                        0.035,
-                        1.0,
-                        "steel",
-                        cls="stanchion",
-                    )
-                # The front row opens at the landside end, where people enter.
-                y_a, y_b = posts[0], posts[-1]
-                if r % 2 == 0:
-                    y_a += 2.0
-                else:
-                    y_b -= 2.0
-                hall.box(
-                    f"island_{k}_tape_{SIDE[side]}_{r}",
-                    (qx, (y_a + y_b) / 2, 0.95),
-                    (0.01, (y_b - y_a) / 2, 0.03),
-                    "fabric",
-                    palette["accent"],
-                    cls="queue_belt",
-                )
+        letter = chr(ord("A") + k)
+        checkin_island(hall, k, Pose(cx, island_y0), spec, looks, letter)
 
     # Security checkpoint at the east end.
     sec_x = island_xs[-1] + bay + rng.uniform(-2, 2)
@@ -400,7 +277,7 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
     # Column grid on the island lines, every column_spacing along Y, leaving
     # the landside aisle and the security lanes clear.
     for i, x in enumerate(column_xs):
-        for j, y in enumerate(frange(hall.column_spacing, D, hall.column_spacing)):
+        for j, y in enumerate(frange(hall.column_spacing + shift, D, hall.column_spacing)):
             if abs(x - sec_x) < 9 and y < 14 + lanes * 5:
                 continue
             flower_column(hall, f"column_{i}_{j}", x, y)
@@ -408,7 +285,7 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
     # Seating zones along the landside aisle and an information desk.
     for z in range(rng.randint(2, 4)):
         zx = rng.uniform(x0 + 10, sec_x - 15)
-        zy = rng.uniform(48.0, 51.0)
+        zy = rng.uniform(48.0, 51.0) + shift
         for r in range(4):
             for c in range(8):
                 px, py = zx + c * 0.65, zy + r * 1.6
@@ -470,7 +347,7 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
         hall.cylinder(
             f"bin_{n}",
             rng.uniform(x0 + 4, -x0 - 4),
-            rng.choice([3.0, 52.0]),
+            rng.choice([3.0, 52.0 + shift]),
             0.25,
             0.9,
             "steel",
@@ -478,14 +355,14 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
             cls="bin",
         )
     for n in range(rng.randint(4, 8)):
-        x, y = rng.uniform(x0 + 6, -x0 - 6), rng.choice([2.5, 55.0])
+        x, y = rng.uniform(x0 + 6, -x0 - 6), rng.choice([2.5, 55.0 + shift])
         hall.cylinder(f"planter_{n}", x, y, 0.6, 0.6, "planter", cls="planter")
         hall.cylinder(f"plant_{n}", x, y, 0.5, 1.4, "leaf", z0=0.6, cls="plant")
 
     return {
         "island_xs": island_xs,
         "island_y0": island_y0,
-        "y_main": 8.0,
+        "y_main": Y_MAIN,
         "x_east": sec_x - 6,
         "route_end_x": sec_x - 8,
     }
@@ -496,7 +373,7 @@ class GeneratedScene:
     """A seeded hall: island count, dimensions, zones and colours vary."""
 
     length: float | None = None
-    depth: float = 60.0
+    depth: float = 60.0  # without a head pod; a pod adds its deeper head
     islands: int | None = None
     name: str = "terminal"
 
@@ -506,6 +383,9 @@ class GeneratedScene:
         hall.counter_pitch = round(rng.uniform(2.0, 2.4), 2)
         hall.queue_depth = round(rng.uniform(4.5, 7.0), 2)
         hall.aisle_width = round(rng.uniform(8.0, 9.5), 2)
+        hall.island = sample_island(hall, rng)
+        if hall.island.pod:
+            hall.depth += HEAD_POD_M - HEAD_M
         if self.length is None:
             hall.islands = self.islands or rng.randint(4, 6)
             hall.length = hall.length_for(hall.islands)

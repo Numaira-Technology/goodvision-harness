@@ -59,6 +59,9 @@ class Hall:
     counter_pitch: float = 2.2
     queue_depth: float = 5.5  # counter face to the front stanchion row
     aisle_width: float = 8.5  # between the front stanchion rows of two islands
+    # The check-in island every island of the hall is an instance of
+    # (assets.CheckinIsland), when the scene has decided it.
+    island: object | None = None
     objects: list[dict] = field(default_factory=list)
     # Luminaires a scene fits itself, besides the ceiling grid: (x, y, z) of
     # the lamp, its flux in lumens, its beam's half angle in degrees and the

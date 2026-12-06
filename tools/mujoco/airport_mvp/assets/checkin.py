@@ -88,6 +88,7 @@ class CheckinIsland:
     kiosks_per_side: int = 4  # either side of the pod
     kiosk_pitch: float = 1.0  # measured in photo 39
     oak_posts: bool = True  # light-oak posts between counter positions
+    head_sign: bool = False  # a sign board over the island's head
 
     def ring_ends(self) -> tuple[float, float, float]:
         """The ring's half width and the local y of its landside and far
@@ -157,6 +158,10 @@ def checkin_island(
     _kiosks(kit, spec, looks)
     if spec.ring is not None:
         _ring(kit, spec, looks, k, letter)
+    if spec.head_sign:
+        half = COUNTER_FACE_M + 1.2
+        kit.box("sign", (0, -0.2, 3.4), (half, 0.1, 0.6), ("sign", looks.letter),
+                cls="sign")  # fmt: skip
 
 
 def _counter(kit: Builder, spec, looks, side, n, face, y, label) -> None:

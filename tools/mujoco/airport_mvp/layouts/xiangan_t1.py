@@ -209,6 +209,7 @@ class XiangAnScene:
             counter_pitch=COUNTER_PITCH_M,
             queue_depth=QUEUE_DEPTH_M,
             aisle_width=AISLE_WIDTH_M,
+            island=ISLAND,
         )
 
     def ceiling_z(self, hall: Hall, x: float, y: float) -> float | None:
