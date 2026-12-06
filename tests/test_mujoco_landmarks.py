@@ -23,13 +23,9 @@ landmarks = importlib.import_module("landmarks")
 
 # The ring was sized from photo 36, which shows the information desk's ring,
 # not an island's (frames 0114, 0134 of BV16Y8C6eEWG; 2026-12-06).
-DESK_SIZED = "island rings still sized from the information desk's"
-NOT_YET = {
-    "ring_head_width_m": DESK_SIZED,
-    "ring_screen_bottom_m": DESK_SIZED,
-    "ring_screen_top_m": DESK_SIZED,
-    "ring_width_over_screen_bottom": DESK_SIZED,
-}
+# Landmarks the layout is known to miss, with why: each is a strict xfail,
+# so fixing the layout fails the test until its entry here is removed.
+NOT_YET: dict[str, str] = {}
 MEASURED = landmarks.load("xiangan-t1")
 
 

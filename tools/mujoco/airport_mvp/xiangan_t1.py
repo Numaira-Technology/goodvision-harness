@@ -101,14 +101,23 @@ RING_COLOURS = (
     "0.35 0.65 0.90 1",
     "0.55 0.45 0.75 1",
 )
-RING_Z = (4.0, 5.0)  # measured: about 2.3 and 0.6 adult heights in photo 284
+# The screen's bottom and top, measured on island F by structure from
+# motion (references/xiangan_t1/landmarks.json): 3.1 and 4.0 m.
+RING_Z = (3.1, 4.0)
 RING_FASCIA_M = 0.4  # white band above the screen
 RING_BACK_M = 0.08  # the ring's dark structure behind the screen
 RING_SCREEN_M = 0.02
-# Photo 36, at one depth with the pod's counter (about 6 m, 575 px): the
-# screen ring 780 px, about 8.1 m across, its white brim 915 px, 9.5 m; the
-# core 510 px, 5.3 m.
-RING_MARGIN_M = 1.25  # outside the counters' faces: 8.1 m across
+# The ring's head is 13.3 m across, measured on island F by structure
+# from motion (landmarks.json); photo 36, from which it was first taken
+# at 8.1 m, shows the information desk, a different element.
+RING_HEAD_WIDTH_M = 13.3
+RING_MARGIN_M = RING_HEAD_WIDTH_M / 2 - COUNTER_FACE_M  # outside the counters
+# Island F's letter cube, by structure from motion (23 points on its face
+# in reference view door4-0114): its face 4.6 m landside of the pod's
+# centre, on the island's axis, from 4.9 to 6.4 m up.
+LETTER_FACE_FROM_POD_M = 4.6
+LETTER_HALF_M = 0.75
+LETTER_Z_M = 5.65
 RING_END_SEGMENTS = 18  # the ends read round (photos 36, 47)
 POD_RADIUS_M = 3.0  # measured: about 6 m across in photos 36 and 47
 # The pod's white core rises from the counter to the ring's soffit, a dark
@@ -955,21 +964,27 @@ def ring(hall: Hall, k: int, cx: float) -> None:
             0.015,
             "steel",
         )
-    # The island's letter on a black cube above the landside arc.
+    # The island's letter on a black cube over the head, inside the ring.
+    face_y = ya - LETTER_FACE_FROM_POD_M
     hall.box(
         f"island_{k}_letter",
-        (cx, ya - half_w, 6.0),
-        (0.6, 0.6, 0.6),
+        (cx, face_y + LETTER_HALF_M, LETTER_Z_M),
+        (LETTER_HALF_M, LETTER_HALF_M, LETTER_HALF_M),
         "sign",
         SIGN_BLACK,
     )
     hall.box(
         f"island_{k}_letter_face",
-        (cx, ya - half_w - 0.62, 6.0),
-        (0.5, 0.02, 0.5),
+        (cx, face_y - 0.02, LETTER_Z_M),
+        (LETTER_HALF_M - 0.1, 0.02, LETTER_HALF_M - 0.1),
         "display",
         SIGN_GREEN,
-        screen={"content": "letter", "label": letter, "width_m": 1.0, "height_m": 1.0},
+        screen={
+            "content": "letter",
+            "label": letter,
+            "width_m": 2 * (LETTER_HALF_M - 0.1),
+            "height_m": 2 * (LETTER_HALF_M - 0.1),
+        },
     )
 
 
