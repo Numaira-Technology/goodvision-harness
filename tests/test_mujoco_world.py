@@ -1,7 +1,7 @@
 """The world recording must hold what the generator staged, and MuJoCo must see it.
 
 Round trip: generate a terminal, record it as world.usdc, compile that into
-MuJoCo with world_mjcf.py and pose it; every object, person and event must
+MuJoCo with mjcf and pose it; every object, person and event must
 match the generator's own description. Needs the `sim` extra (MuJoCo and
 usd-core) but no OpenGL.
 """
@@ -24,7 +24,7 @@ np = pytest.importorskip("numpy")
 TOOL = Path(__file__).resolve().parents[1] / "tools/mujoco/airport_mvp"
 sys.path.insert(0, str(TOOL))
 world = importlib.import_module("world")
-world_mjcf = importlib.import_module("world_mjcf")
+mjcf = importlib.import_module("mjcf")
 record_world = importlib.import_module("record_world")
 scenario = importlib.import_module("scenario")
 people = importlib.import_module("people")
@@ -48,7 +48,7 @@ def terminal(tmp_path_factory) -> Path:
 
 @pytest.fixture(scope="module")
 def compiled(terminal: Path):
-    return world_mjcf.load(terminal / "world.usdc")
+    return mjcf.load(terminal / "world.usdc")
 
 
 def test_world_is_valid_and_carries_its_provenance(terminal: Path) -> None:
@@ -97,7 +97,7 @@ def test_every_object_keeps_its_class_place_and_size(terminal: Path, compiled) -
         assert np.allclose(data.geom_xpos[geom.id], obj["pos"], atol=1e-4), obj["name"]
         assert np.allclose(geom.size[: len(obj["size"])], obj["size"], atol=1e-4), (
             f"{obj['name']}: MuJoCo size {geom.size} vs layout {obj['size']}; "
-            "check the shape conversion in world_mjcf._geom"
+            "check the shape conversion in mjcf.geometry.geom"
         )
     ids = [
         world.instance_id(p) for p in stage.GetPrimAtPath("/World/Layout").GetChildren()
@@ -135,7 +135,7 @@ def test_people_in_mujoco_move_as_the_motion_model_says(
         first = max(0, round(event["start_s"] * FPS) - 2)
         frames += [first + 3 * k for k in range(16)]
     times = [frame / FPS for frame in frames]
-    player = world_mjcf.Player(model, stage)
+    player = mjcf.Player(model, stage)
     data = mujoco.MjData(model)
     for t in times:
         player.pose(data, t)
@@ -160,9 +160,9 @@ def test_people_in_mujoco_move_as_the_motion_model_says(
 def test_camera_follows_the_route(terminal: Path, compiled) -> None:
     stage, model = compiled
     route = json.loads((terminal / "route.json").read_text())
-    player = world_mjcf.Player(model, stage)
+    player = mjcf.Player(model, stage)
     data = mujoco.MjData(model)
-    camera = model.body(world_mjcf.CAMERA_BODY).mocapid[0]
+    camera = model.body(mjcf.CAMERA_BODY).mocapid[0]
     for t, position, quat in camera_track.route_poses(route, 2)[::7]:
         player.pose(data, t)
         assert np.allclose(data.mocap_pos[camera], position, atol=1e-4), t
@@ -199,14 +199,14 @@ def test_an_aimed_luminaire_keeps_its_aim_in_mujoco(tmp_path: Path) -> None:
     writer.light("spot", "down", 1000.0, "candela", position=(4, 5, 6), cone_deg=30.0)
     lights = {
         line.split('pos="')[1].split('"')[0]: line.split('dir="')[1].split('"')[0]
-        for line in world_mjcf._lights(writer.stage)
+        for line in mjcf.lights.lights(writer.stage)
     }
     norm = math.hypot(*aim)
-    washer = [float(v) for v in lights[world_mjcf._fmt((1, 2, 3))].split()]
+    washer = [float(v) for v in lights[mjcf.geometry.fmt((1, 2, 3))].split()]
     assert washer == pytest.approx([a / norm for a in aim], abs=1e-3), (
-        "the spot lost its aim: world_mjcf must take dir from the light's orientation"
+        "the spot lost its aim: mjcf.lights must take dir from the light's orientation"
     )
-    down = [float(v) for v in lights[world_mjcf._fmt((4, 5, 6))].split()]
+    down = [float(v) for v in lights[mjcf.geometry.fmt((4, 5, 6))].split()]
     assert down == pytest.approx([0, 0, -1], abs=1e-6)
 
 
@@ -216,26 +216,26 @@ def test_lights_in_mujoco_reach_the_floor_in_their_colour(terminal: Path) -> Non
     import re
 
     stage = world.open_world(terminal / "world.usdc")
-    lines = world_mjcf._lights(stage)
+    lines = mjcf.lights.lights(stage)
     spots = [line for line in lines if 'type="spot"' in line]
     assert spots
     for line in spots:
         colour = [float(v) for v in re.search(r'diffuse="([^"]+)"', line)[1].split()]
         assert max(colour) > 0.5, (
             f"a luminaire's colour is {colour}: Filament draws it as no light; "
-            "give it its colour temperature's colour (world_mjcf._lights)"
+            "give it its colour temperature's colour (mjcf.lights.lights)"
         )
         height = float(re.search(r'pos="([^"]+)"', line)[1].split()[2])
         reach = float(re.search(r'range="([^"]+)"', line)[1])
         assert reach > height, (
             f"a luminaire {height:.1f} m up reaches {reach:.1f} m: its light "
-            "stops short of the floor; see world_mjcf.LIGHT_REACH_LUX"
+            "stops short of the floor; see mjcf.lights.LIGHT_REACH_LUX"
         )
     sun = next(line for line in lines if 'directional="true"' in line)
     assert 'castshadow="true"' in sun, (
         "an unshadowed sun lights the floor through the roof; keep its shadow"
     )
-    assert world_mjcf.EXPOSURE_EV == pytest.approx(8.64, abs=0.01), (
+    assert mjcf.filament.EXPOSURE_EV == pytest.approx(8.64, abs=0.01), (
         "Filament's default exposure is metered for 80,000 lx of sunlight; an "
         "indoor hall needs log2(80,000 / design lux) more"
     )
@@ -249,23 +249,23 @@ def test_an_ellipsoid_keeps_its_semi_axes_in_mujoco(tmp_path: Path) -> None:
         "/World/Layout", "rock", (1, 2, 0.5), (1.5, 0.8, 0.6), (0, 0, 30)
     )
     matrix = prim.ComputeLocalToWorldTransform(Usd.TimeCode.Default())
-    geom = world_mjcf._geom(prim.GetPrim(), "rock", matrix, "stone")
+    geom = mjcf.geometry.geom(prim.GetPrim(), "rock", matrix, "stone")
     assert 'type="ellipsoid"' in geom, geom
     size = [float(v) for v in geom.split('size="')[1].split('"')[0].split()]
     assert size == pytest.approx([1.5, 0.8, 0.6], abs=1e-5), (
-        "world_mjcf._geom must read an unevenly scaled sphere as an ellipsoid"
+        "mjcf.geometry.geom must read an unevenly scaled sphere as an ellipsoid"
     )
 
 
 def test_the_batched_layout_stops_rays_where_its_geoms_do(terminal: Path, compiled):
-    """Static batching (world_mjcf._batches) merges the layout into a mesh per
+    """Static batching (mjcf.geometry.batches) merges the layout into a mesh per
     look; the merged surface must stand where the geoms stood: rays from
     points along the route hit at the same distances."""
     stage, plain = compiled
-    batched = mujoco.MjModel.from_xml_string(world_mjcf.compile_mjcf(stage, batch=True))
+    batched = mujoco.MjModel.from_xml_string(mjcf.compile_mjcf(stage, batch=True))
     layout = json.loads((terminal / "layout.json").read_text())
     assert batched.ngeom - plain.ngeom < -0.8 * len(layout["objects"]), (
-        "batching left most layout geoms apart; check world_mjcf.MjMaterial.batchable"
+        "batching left most layout geoms apart; check mjcf.looks.MjMaterial.batchable"
     )
     rng = np.random.default_rng(0)
     route = json.loads((terminal / "route.json").read_text())
@@ -301,13 +301,13 @@ def test_the_batched_layout_stops_rays_where_its_geoms_do(terminal: Path, compil
 
 
 def test_glazing_glows_as_the_daylight_through_it(terminal: Path) -> None:
-    """Filament draws nothing outside the hall: world_mjcf gives a facade
+    """Filament draws nothing outside the hall: mjcf.looks gives a facade
     or skylight the outdoors' luminance through its glass, from the
     world's own sun and sky, so it follows the daylight's variation."""
     stage = world.open_world(terminal / "world.usdc")
     lighting = importlib.import_module("lighting")
     daylight = lighting.Daylight(*world.daylight(stage))
-    looks = world_mjcf.layout_looks(stage)
+    looks = mjcf.looks.layout_looks(stage)
     glazing = {
         prim.GetName(): world.semantic_class(prim)
         for prim in stage.GetPrimAtPath("/World/Layout").GetChildren()
@@ -317,4 +317,4 @@ def test_glazing_glows_as_the_daylight_through_it(terminal: Path) -> None:
     for name, cls in glazing.items():
         assert max(looks[name].glow) == pytest.approx(
             daylight.glazing_nits(cls), abs=1
-        ), f"{name} ({cls}) glows {looks[name].glow}; see world_mjcf.layout_looks"
+        ), f"{name} ({cls}) glows {looks[name].glow}; see mjcf.looks.layout_looks"

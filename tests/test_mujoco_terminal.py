@@ -333,7 +333,7 @@ def test_luminaires_light_the_floor_as_gb_50034_asks(tmp_path: Path, seed: str) 
 @pytest.mark.parametrize("seed", ["terminal-0", "xiangan-t1-0"])
 def test_glazing_is_glass_not_a_light(tmp_path: Path, seed: str) -> None:
     """A facade or skylight is described as glass; the daylight through it
-    is the renderer's to add (world_mjcf.layout_looks), or a path tracer
+    is the renderer's to add (mjcf.looks.layout_looks), or a path tracer
     would light the hall twice."""
     materials = importlib.import_module("materials")
     objects, _, _ = generate(tmp_path, seed)

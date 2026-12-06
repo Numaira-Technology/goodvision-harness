@@ -7,7 +7,7 @@
         --out outputs/mujoco/terminal-7/plan
 
 The world (world.usdc from record_world.py) holds the hall, the people, the
-robot camera's poses and the staged events; world_mjcf.py compiles it into a
+robot camera's poses and the staged events; mjcf compiles it into a
 MuJoCo scene and poses it at every frame. Frames are taken at --fps from the
 recording. A walk writes walk.mp4, camera-trace.csv, labels.json and
 event-visibility.csv (see labels.py); --labels-only skips the video.
@@ -30,11 +30,11 @@ from pathlib import Path
 
 import av
 import labels
+import mjcf
 import mujoco
 import numpy as np
 import sensor
 import world
-import world_mjcf
 from PIL import Image
 
 
@@ -49,7 +49,7 @@ class ClassicRenderer:
         self.renderer = mujoco.Renderer(model, height, width)
 
     def render(self, data: mujoco.MjData) -> np.ndarray:
-        self.renderer.update_scene(data, camera=world_mjcf.CAMERA_NAME)
+        self.renderer.update_scene(data, camera=mjcf.CAMERA_NAME)
         return self.renderer.render()
 
 
@@ -87,7 +87,7 @@ class FilamentRenderer:
         self.renderer.target("frame", self.pixels)
         self.camera = mujoco.MjvCamera()
         self.camera.type = mujoco.mjtCamera.mjCAMERA_FIXED
-        self.camera.fixedcamid = model.camera(world_mjcf.CAMERA_NAME).id
+        self.camera.fixedcamid = model.camera(mjcf.CAMERA_NAME).id
         self._view = filament.View
 
     def render(self, data: mujoco.MjData) -> np.ndarray:
@@ -121,7 +121,7 @@ def _git_commit() -> str | None:
 
 def render_plan(
     model: mujoco.MjModel,
-    player: world_mjcf.Player,
+    player: mjcf.Player,
     bounds: tuple[list, list],
     out: Path,
     size: int,
@@ -231,12 +231,12 @@ def render_route(
     """Render the walk; each frame passes through the camera model (sensor.py)
     before encoding. Labels come from rays and do not see it."""
     data = mujoco.MjData(model)
-    player = world_mjcf.Player(model, stage)
+    player = mjcf.Player(model, stage)
     events = world.events(stage)
     renderer = RENDERERS[renderer_name](model, width, height) if video else None
     labeler = labels.EventLabeler(model, events, width, height)
     times = frame_times(stage, fps)
-    camera = model.body(world_mjcf.CAMERA_BODY).mocapid[0]
+    camera = model.body(mjcf.CAMERA_BODY).mocapid[0]
     out.mkdir(parents=True, exist_ok=True)
 
     trace = ["t_s,x,y,z,qw,qx,qy,qz"]
@@ -335,14 +335,12 @@ def main() -> None:
     # The compiled scene is kept beside the output for inspection in MuJoCo's viewer.
     # The plan view cuts geoms by height, so it keeps them apart; walks draw
     # the layout batched into a mesh per look.
-    stage, model = world_mjcf.load(
-        args.world, args.out / "scene.xml", batch=not args.plan
-    )
+    stage, model = mjcf.load(args.world, args.out / "scene.xml", batch=not args.plan)
     if args.plan:
-        lower, upper = world_mjcf.layout_bounds(stage)
+        lower, upper = mjcf.geometry.layout_bounds(stage)
         render_plan(
             model,
-            world_mjcf.Player(model, stage),
+            mjcf.Player(model, stage),
             (list(lower), list(upper)),
             args.out,
             1080,

@@ -2,7 +2,7 @@
 
 Needs MuJoCo and usd-core (the `sim` extra) but no OpenGL: labels come from
 rays. Every scene goes the production way: written as a world recording, then
-compiled to MuJoCo by world_mjcf.py.
+compiled to MuJoCo by mjcf.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ pytest.importorskip("pxr")
 TOOL = Path(__file__).resolve().parents[1] / "tools/mujoco/airport_mvp"
 sys.path.insert(0, str(TOOL))
 world = importlib.import_module("world")
-world_mjcf = importlib.import_module("world_mjcf")
+mjcf = importlib.import_module("mjcf")
 record_world = importlib.import_module("record_world")
 camera_track = importlib.import_module("camera_track")
 scenario = importlib.import_module("scenario")
@@ -69,9 +69,9 @@ def label_once(
     )
     writer.event("event_0", event_type, 0.0, DURATION_S, [actor["name"]])
     assert world.validate(writer.stage) == []
-    model = mujoco.MjModel.from_xml_string(world_mjcf.compile_mjcf(writer.stage))
+    model = mujoco.MjModel.from_xml_string(mjcf.compile_mjcf(writer.stage))
     data = mujoco.MjData(model)
-    world_mjcf.Player(model, writer.stage).pose(data, t)
+    mjcf.Player(model, writer.stage).pose(data, t)
     mujoco.mj_forward(model, data)
     labeler = labels.EventLabeler(model, world.events(writer.stage), WIDTH, HEIGHT)
     labeler.frame(data, t)
@@ -131,7 +131,7 @@ def record(tmp_path: Path, seed: int) -> Path:
 
 @pytest.mark.parametrize("seed", range(6))
 def test_every_staged_event_is_seen_by_the_robot(tmp_path: Path, seed: int) -> None:
-    stage, model = world_mjcf.load(record(tmp_path, seed))
+    stage, model = mjcf.load(record(tmp_path, seed))
     run = tmp_path / "run"
     render.render_route(stage, model, run, WIDTH, HEIGHT, 5, video=False)
     staged = json.loads((run / "labels.json").read_text())["events"]
@@ -148,13 +148,13 @@ def test_camera_draws_from_the_floor_at_its_feet_to_the_far_wall(
     tmp_path: Path, seed: int
 ) -> None:
     """MuJoCo clip planes are fractions of the model extent, not metres."""
-    _, model = world_mjcf.load(record(tmp_path, seed))
+    _, model = mjcf.load(record(tmp_path, seed))
     near = model.vis.map.znear * model.stat.extent
     far = model.vis.map.zfar * model.stat.extent
     assert near <= 0.1, (
         f"the camera clips everything nearer than {near:.2f} m, hiding the "
         "floor and people close to the robot; record the camera with a near "
-        "distance of CAMERA_NEAR_M and keep world_mjcf's fixed <statistic extent>"
+        "distance of CAMERA_NEAR_M and keep mjcf.compile's fixed <statistic extent>"
     )
     hall = json.loads((tmp_path / f"terminal-{seed}" / "scene.json").read_text())
     diagonal = math.dist(hall["bounds_min_m"], hall["bounds_max_m"])

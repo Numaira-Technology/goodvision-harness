@@ -28,7 +28,7 @@ Image = pytest.importorskip("PIL.Image")
 TOOL = Path(__file__).resolve().parents[1] / "tools/mujoco/airport_mvp"
 sys.path.insert(0, str(TOOL))
 world = importlib.import_module("world")
-world_mjcf = importlib.import_module("world_mjcf")
+mjcf = importlib.import_module("mjcf")
 record_world = importlib.import_module("record_world")
 screen_content = importlib.import_module("screen_content")
 scenario = importlib.import_module("scenario")
@@ -167,7 +167,7 @@ def test_screens_pass_openusd_validators(recorded: Path) -> None:
 
 def test_mujoco_shows_a_screen_as_its_pictures_mean_colour(recorded: Path) -> None:
     stage = world.open_world(recorded)
-    look = world_mjcf.layout_looks(stage)["island_0_ring_0"]
+    look = mjcf.looks.layout_looks(stage)["island_0_ring_0"]
     linear = [((c / 255 + 0.055) / 1.055) ** 2.4 for c in RED]
     assert look.rgba[:3] == pytest.approx(linear, abs=1e-3)
     # It glows as its picture: its colour times the screen's glow_nits.

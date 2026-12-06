@@ -11,7 +11,7 @@ each layout part gathers what it misses, as illuminance in lux:
 
 A part keeps one value (GoodvisionBakedLightAPI), the mean over points on
 the faces a camera on the floor sees; the floor keeps its mean, for the
-image light. world_mjcf turns the rest into a glow on each part.
+image light. mjcf.looks turns the rest into a glow on each part.
 
 Radiometry is photometric and grey: albedo and glow are their luminance
 (world.Look), surfaces Lambertian, the sky uniform (L = E / pi).

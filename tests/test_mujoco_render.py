@@ -75,7 +75,8 @@ pytest.importorskip("av")
 pytest.importorskip("pxr")
 scenario = importlib.import_module("scenario")
 record_world = importlib.import_module("record_world")
-world_mjcf = importlib.import_module("world_mjcf")
+mjcf = importlib.import_module("mjcf")
+world = importlib.import_module("world")
 render = importlib.import_module("render_route")
 
 
@@ -93,9 +94,9 @@ def test_renderer_draws_the_floor_in_front_of_the_robot(
 ) -> None:
     out = tmp_path / "terminal-0"
     scenario.generate(out, seed=0)
-    stage, model = world_mjcf.load(record_world.record(out))
+    stage, model = mjcf.load(record_world.record(out))
     data = mujoco.MjData(model)
-    world_mjcf.Player(model, stage).pose(data, 0.0)
+    mjcf.Player(model, stage).pose(data, 0.0)
     mujoco.mj_forward(model, data)
     renderer = make_renderer(name, model, 320, 180)
     frame = renderer.render(data)
@@ -104,7 +105,7 @@ def test_renderer_draws_the_floor_in_front_of_the_robot(
     assert bottom.mean() > 60 and bottom.std() < 60, (
         f"{name}: the bottom of the frame (floor 0.4-1 m ahead) has mean "
         f"{bottom.mean():.0f}; the floor is missing, check the clip planes "
-        "and lights in world_mjcf.compile_mjcf"
+        "and lights in mjcf.compile_mjcf"
     )
 
 
@@ -117,18 +118,18 @@ def test_the_luminaires_alone_light_the_floor(tmp_path: Path) -> None:
     out = tmp_path / "terminal-0"
     scenario.generate(out, seed=0)
     # The luminaires alone: no baked daylight to meter the exposure for.
-    stage = world_mjcf.world.open_world(record_world.record(out, bake_light=False))
-    xml = world_mjcf.compile_mjcf(stage, True)
+    stage = world.open_world(record_world.record(out, bake_light=False))
+    xml = mjcf.compile_mjcf(stage, True)
     xml = re.sub(r'<light (directional="true"|type="image")[^>]*/>', "", xml)
     model = mujoco.MjModel.from_xml_string(xml)
     data = mujoco.MjData(model)
-    world_mjcf.Player(model, stage).pose(data, 0.0)
+    mjcf.Player(model, stage).pose(data, 0.0)
     mujoco.mj_forward(model, data)
     frame = make_renderer("filament", model, 320, 180).render(data)
     floor = frame[-60:].astype(float).mean()
     assert floor > 40, (
         f"the luminaires light the floor to {floor:.0f} of 255; check their "
-        "colour, range and the exposure in world_mjcf"
+        "colour, range and the exposure in mjcf.lights and mjcf.filament"
     )
 
 
@@ -145,7 +146,7 @@ def _roofed(alpha: float | None) -> str:
          castshadow="true"/>
   <geom type="box" size="20 20 0.05" pos="0 0 -0.05" rgba="0.7 0.7 0.7 1"/>
   {roof}
-  <camera name="{world_mjcf.CAMERA_NAME}" pos="0 0 3" xyaxes="1 0 0 0 1 0" fovy="60"/>
+  <camera name="{mjcf.CAMERA_NAME}" pos="0 0 3" xyaxes="1 0 0 0 1 0" fovy="60"/>
 </worldbody></mujoco>"""
 
 
@@ -171,16 +172,16 @@ def test_the_sun_comes_in_through_glass() -> None:
 def _plane(light_lux: float, look: str, extra: str = "") -> str:
     opts = "".join(
         f'<numeric name="filament.{k}" data="{v}"/>'
-        for k, v in world_mjcf.FILAMENT_OPTIONS.items()
+        for k, v in mjcf.filament.FILAMENT_OPTIONS.items()
     ) + "".join(
         f'<text name="filament.{k}" data="{v}"/>'
-        for k, v in world_mjcf.FILAMENT_TEXT_OPTIONS.items()
+        for k, v in mjcf.filament.FILAMENT_TEXT_OPTIONS.items()
     )
     return f"""<mujoco><custom>{opts}</custom><asset>{extra}{look}</asset><worldbody>
   <light directional="true" pos="0 0 10" dir="0 0 -1" intensity="{light_lux:g}"
          diffuse="1 1 1" castshadow="false"/>
   <geom type="box" size="20 20 0.05" pos="0 0 -0.05" material="m"/>
-  <camera name="{world_mjcf.CAMERA_NAME}" pos="0 0 3" xyaxes="1 0 0 0 1 0"/>
+  <camera name="{mjcf.CAMERA_NAME}" pos="0 0 3" xyaxes="1 0 0 0 1 0"/>
 </worldbody></mujoco>"""
 
 
@@ -201,20 +202,20 @@ def test_image_light_gives_its_calibrated_illuminance() -> None:
     lit = _mean_rgb(_plane(lux, look))
     image = (
         f'<light type="image" texture="environment" '
-        f'intensity="{lux / world_mjcf.FILAMENT_IBL_LUX:g}" castshadow="false"/>'
+        f'intensity="{lux / mjcf.filament.FILAMENT_IBL_LUX:g}" castshadow="false"/>'
     )
-    xml = _plane(1e-6, look, world_mjcf.ENVIRONMENT_TEXTURE).replace(
+    xml = _plane(1e-6, look, mjcf.filament.ENVIRONMENT_TEXTURE).replace(
         "<worldbody>", f"<worldbody>{image}"
     )
     ambient = _mean_rgb(xml)
     assert abs(ambient.mean() - lit.mean()) < 6, (
         f"image light {ambient.mean():.0f} against {lux:g} lx {lit.mean():.0f}: "
-        "re-measure world_mjcf.FILAMENT_IBL_LUX"
+        "re-measure mjcf.filament.FILAMENT_IBL_LUX"
     )
 
 
 def _glowing(rgb, nits: float, opacity: float = 1.0) -> str:
-    look = world_mjcf.MjMaterial(
+    look = mjcf.looks.MjMaterial(
         "m", (0.0, 0.0, 0.0, opacity), 1.0, 0.0, tuple(nits * c for c in rgb)
     )
     textures, material = look.xml()
@@ -224,7 +225,7 @@ def _glowing(rgb, nits: float, opacity: float = 1.0) -> str:
 def test_emission_shows_its_luminance_in_its_colour() -> None:
     """A surface glowing at L cd/m2 must look like a white one lit to the
     same luminance, keep its colour, and glass as bright as it says:
-    world_mjcf.MjMaterial.xml."""
+    mjcf.looks.MjMaterial.xml."""
     lux, albedo = 200.0, 0.5
     lit = _mean_rgb(
         _plane(lux, '<material name="m" rgba="0.5 0.5 0.5 1" roughness="1"/>')
@@ -233,7 +234,7 @@ def test_emission_shows_its_luminance_in_its_colour() -> None:
     glow = _glowing((1.0, 1.0, 1.0), nits)
     assert abs(glow.mean() - lit.mean()) < 6, (
         f"glow {glow.mean():.0f} against lit {lit.mean():.0f}: "
-        "re-measure world_mjcf.FILAMENT_EMISSION_NITS"
+        "re-measure mjcf.filament.FILAMENT_EMISSION_NITS"
     )
     orange = _glowing((1.0, 0.3, 0.1), nits)
     assert orange[0] > 2 * orange[1] > 0, f"an orange glow drew as {orange}"

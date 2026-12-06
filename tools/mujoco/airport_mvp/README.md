@@ -37,7 +37,7 @@ screen font, each at a pinned SHA-256, into `outputs/mujoco/assets/`.
 | Scenario | `scenario.py`, `people.py`, `variation.py`, `lighting.py` | `route.json`, `people.json`, `events.json`, `scene.json` (with the variation) |
 | Robot | `walk_robot.py` | `go1/robot-trace.csv`: camera pose every 20 ms |
 | World | `record_world.py`, `world.py`, `bake.py`, `usd_schema/` | `world.usdc`: OpenUSD recording of geometry, people, camera and events over time, with each part's baked indirect light |
-| Render | `render_route.py` (`world_mjcf.py`, `sensor.py`) | `walk.mp4` through the camera model, `result.json` |
+| Render | `render_route.py` (`mjcf/`, `sensor.py`) | `walk.mp4` through the camera model, `result.json` |
 | Labels | `labels.py` | `labels.json`, `event-visibility.csv` |
 
 Run the steps one by one for a single clip:
@@ -102,7 +102,7 @@ to their median as a camera would, and each reaches as far as it still puts
 comes in through the skylights, dimmed by the glazing's transmittance (0.5).
 `lighting.Daylight` is the one model of the outdoors: the sun, a CIE
 overcast sky and the paving. Materials describe glazing as glass only;
-since Filament draws nothing outside, `world_mjcf` makes facades and
+since Filament draws nothing outside, `mjcf/looks.py` makes facades and
 skylights glow as the outdoors through them (by day about 1000 and 3000
 cd/m2), so they follow the daylight's variation and never read black.
 
@@ -118,8 +118,9 @@ stop so parts still batch. The exposure is metered on the floor: Filament's
 default camera is set for 80,000 lx of sunlight, so the hall needs
 log2(80,000 / (200 lx + baked floor lux)) more. Emission is calibrated (1 =
 21,500 cd/m2, scaled by opacity), as is the image light (1 = 3.9 lx). Tone
-mapping is Khronos PBR Neutral. These choices live in `world_mjcf.py` and
-`bake.py`; `tests/test_mujoco_world.py`, `tests/test_mujoco_render.py` and
+mapping is Khronos PBR Neutral. These choices live in `mjcf/` (Filament's
+measured units in `mjcf/filament.py`, materials and glows in `mjcf/looks.py`,
+lights in `mjcf/lights.py`) and `bake.py`; `tests/test_mujoco_world.py`, `tests/test_mujoco_render.py` and
 `tests/test_mujoco_bake.py` hold them.
 
 `sensor.py` applies the sensor to each rendered frame before encoding:
