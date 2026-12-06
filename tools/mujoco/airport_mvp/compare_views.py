@@ -83,6 +83,39 @@ def scene_camera(
     }
 
 
+def walk_in_scene(doc: dict) -> np.ndarray:
+    """The walk's camera centres in the scene's frame."""
+    rotation, shift = registration(doc)
+    return np.array(doc["walk"]["camera_centres_m"]) @ rotation.T + shift
+
+
+def obstructions(
+    objects: list[dict], points: np.ndarray, band_m=(0.3, 1.7), margin_m=0.1
+) -> list[tuple[int, str]]:
+    """(point, object) pairs where a solid object stands within margin_m of a
+    point of the walk, at the heights of a walker's body (band_m).
+
+    Boxes turn by their yaw (or their euler's z; kiosks' tilt is ignored),
+    cylinders are discs, ellipsoids their bounding boxes.
+    """
+    hits = []
+    for obj in objects:
+        (x, y, z), size = obj["pos"], obj["size"]
+        half_z = size[1] if obj["shape"] == "cylinder" else size[2]
+        if z + half_z < band_m[0] or z - half_z > band_m[1]:
+            continue
+        dx, dy = points[:, 0] - x, points[:, 1] - y
+        if obj["shape"] == "cylinder":
+            inside = np.hypot(dx, dy) < size[0] + margin_m
+        else:
+            yaw = obj.get("yaw_deg") or (obj.get("euler_deg") or [0, 0, 0])[2]
+            c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+            u, v = c * dx + s * dy, -s * dx + c * dy
+            inside = (np.abs(u) < size[0] + margin_m) & (np.abs(v) < size[1] + margin_m)
+        hits += [(int(i), obj["name"]) for i in np.where(inside)[0]]
+    return hits
+
+
 def blender() -> str:
     return subprocess.run(
         [sys.executable, str(TOOL / "fetch_blender.py")],

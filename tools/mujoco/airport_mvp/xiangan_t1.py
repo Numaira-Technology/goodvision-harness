@@ -195,6 +195,13 @@ TREE_BRANCH_TIPS = ((6.5, 2.5), (2.5, 6.5))  # along x, in toward the axis
 # Plain columns on the island lines, 18 m apart, one through each pod (photos
 # 36, 47, 209).
 COLUMN_YS = tuple(POD_Y + 18.0 * k for k in (-2, -1, 0, 1))
+# Columns measured where the plan above has none, by structure from motion
+# on the door-4 walk (2026-12-06): SAM 3 masks of "column" in its 96
+# frames, each a bearing from its camera, where they agree across frames
+# and where the column's foot meets the floor. Placed in the scene by the
+# reference registration. The walk moves mostly toward what it films, so
+# most columns' distances stay unknown: only those both cues agree on.
+MEASURED_COLUMNS = ((70.0, 30.7),)
 
 E_GATES = 8
 E_GATE_PITCH_M = 3.0
@@ -996,6 +1003,10 @@ def columns(hall: Hall, island_xs: list[float]) -> None:
             hall.cylinder(f"column_{i}_{j}", x, y, 0.5, hall.height, "plaster", WHITE)
     lines = sorted(island_xs + [(a + b) / 2 for a, b in itertools.pairwise(island_xs)])
     lines = [lines[0] - ISLAND_PITCH_M / 2, *lines, lines[-1] + ISLAND_PITCH_M / 2]
+    first = len(island_xs) + len(lines)  # numbered after the gunwale's
+    for i, (x, y) in enumerate(MEASURED_COLUMNS):
+        name = f"column_{first + i}_0"
+        hall.cylinder(name, x, y, 0.5, hall.height, "plaster", WHITE)
     for i, x in enumerate(lines):
         for j, side in enumerate((-1, 1)):
             name = f"column_{len(island_xs) + i}_{j}"

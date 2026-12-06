@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import sys
 from pathlib import Path
 
@@ -13,6 +14,8 @@ sys.path.insert(0, str(TOOL))
 compare_views = importlib.import_module("compare_views")
 reference_views = importlib.import_module("reference_views")
 xiangan_t1 = importlib.import_module("xiangan_t1")
+
+generator = importlib.import_module("generate_terminal")
 
 DOC = reference_views.load("xiangan-t1")
 
@@ -52,3 +55,34 @@ def test_scores_leave_out_unlabelled_excluded_and_people() -> None:
     result = compare_views.scores(DOC, reference, render)
     assert result["column"]["iou"] == round(4 / 6, 3)
     assert result["floor"]["iou"] == 0.0
+
+
+def test_nothing_stands_where_the_walker_walked(tmp_path: Path) -> None:
+    """The walk's path is free floor: someone carried the camera there.
+
+    It refuted an 18 m column grid (2026-12-06): a column on the aisle line
+    at (72, 14) stood on the path, and frame 0067 rendered all column.
+    """
+    generator.generate(tmp_path, seed=0, scene=xiangan_t1.SCENE)
+    objects = json.loads((tmp_path / "layout.json").read_text())["objects"]
+    hits = compare_views.obstructions(objects, compare_views.walk_in_scene(DOC))
+    assert not hits, f"objects on the walk's path (frame index, name): {hits[:10]}"
+
+
+def test_an_object_on_the_path_is_found() -> None:
+    column = {
+        "name": "c",
+        "shape": "cylinder",
+        "pos": [1.0, 0.0, 9.0],
+        "size": [0.5, 9.0],
+    }
+    kiosk = {
+        "name": "k",
+        "shape": "box",
+        "pos": [5.0, 0.0, 0.8],
+        "size": [1.0, 0.2, 0.8],
+        "yaw_deg": 90.0,
+    }
+    points = np.array([[1.2, 0.3, 1.5], [5.0, 0.9, 1.5], [5.0, 1.5, 1.5]])
+    hits = compare_views.obstructions([column, kiosk], points)
+    assert hits == [(0, "c"), (1, "k")]
