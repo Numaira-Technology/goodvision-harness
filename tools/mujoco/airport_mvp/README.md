@@ -118,6 +118,25 @@ becomes a check before the model is fixed. The decision and the options
 rejected (FID on vlogs, Gaussian splats, MVS) are in
 [sim-realism-verification-20261206.md](../../../docs/architecture/sim-realism-verification-20261206.md).
 
+The reference lives in `references/xiangan_t1/`. `landmarks.json` holds
+dimensions measured on the hall, each with its source, method and
+uncertainty; `landmarks.py` reads the same quantities off a layout and
+`tests/test_mujoco_landmarks.py` requires agreement (a known miss is a strict
+xfail). `views.json` holds reference frames: where each comes from (video,
+ffmpeg recipe, the frame's SHA-256), its camera solved by structure from
+motion, and a label image naming the element under every pixel; 0 and
+`exclude` (people, watermarks) are left out of comparisons. The frames are
+not in the repo; extract and undistort them from a local copy:
+
+```sh
+python tools/mujoco/airport_mvp/reference_views.py \
+    --video BV16Y8C6eEWG=BV16Y8C6eEWG.mp4 --out outputs/mujoco/reference/xiangan_t1
+```
+
+`annotate_reference.py` (extra `reference`: SAM 2) remakes the labels from
+`sam_prompts.json`, and stops when a mask runs past its prompt box rather
+than cropping the element short.
+
 ## Generated halls
 
 [terminal-survey-20261204.md](terminal-survey-20261204.md) compares these halls with

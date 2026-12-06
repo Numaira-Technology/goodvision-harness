@@ -1,0 +1,251 @@
+{
+  "schema": "goodvision.reference_views",
+  "version": 1,
+  "scene": "xiangan-t1",
+  "note": "Real frames with solved cameras and element labels: the reference the verifier compares camera-matched renders with (docs/architecture/sim-realism-verification-20261206.md). The footage is internal reference only and stays out of the repo: reference_views.py extracts and undistorts each frame from a local copy and checks its SHA-256.",
+  "videos": {
+    "BV16Y8C6eEWG": {
+      "url": "https://www.bilibili.com/video/BV16Y8C6eEWG",
+      "title": "『高崎机场的继承者』厦门翔安国际机场参观Vlog",
+      "sha256": "9b7b6abcd6ba9787310af6c13e455da71654029fad989f8ce6cd59989c86d050",
+      "size": [
+        1920,
+        886
+      ],
+      "fps": 30,
+      "what": "Door 4 into the departure hall, then to island F (129-160 s)"
+    }
+  },
+  "extraction": {
+    "command": "ffmpeg -ss 115 -to 222 -i <video> -vf fps=3 <dir>/%04d.png",
+    "ffmpeg": "8.1.3",
+    "frame": "1-based index into that sequence",
+    "crop": [
+      195,
+      70,
+      1840,
+      760
+    ],
+    "crop_why": "the video's side bars, its watermark's band at the top and the presenter's captions below"
+  },
+  "camera": {
+    "solved_by": "COLMAP 4.2 incremental mapping, ALIKED + LightGlue matches, 96 frames 0042-0137, mean reprojection error 1.13 px",
+    "distorted": {
+      "model": "OPENCV",
+      "width": 1645,
+      "height": 690,
+      "params": [
+        1413.507404,
+        1404.870551,
+        822.5,
+        345.0,
+        0.018364,
+        -0.023136,
+        0.001272,
+        0.000129
+      ]
+    },
+    "undistorted": {
+      "model": "PINHOLE",
+      "width": 1645,
+      "height": 690,
+      "f_px": 1409.189,
+      "cx_px": 822.5,
+      "cy_px": 345.0
+    }
+  },
+  "frame_of_reference": {
+    "name": "door4_walk",
+    "axes": "x along the walk from frame 0042 to 0137, y to its left, z up; origin at the walk's mean, on the floor",
+    "units": "metres, from a 1.5 m camera height (assumed, +-10%; the walk's 1.4 m/s agrees)",
+    "up": "the cameras' mean up, levelled so the handheld walk keeps its height",
+    "to_model": "not yet registered: a similarity to the scene's coordinates follows from landmarks"
+  },
+  "classes": [
+    "unlabelled",
+    "ceiling",
+    "floor",
+    "wall",
+    "ceiling_slat",
+    "skylight",
+    "glass",
+    "column",
+    "led_screen",
+    "information_desk",
+    "monitor",
+    "sign",
+    "plant",
+    "exclude"
+  ],
+  "class_to_scene": {
+    "ceiling": [
+      "ceiling"
+    ],
+    "floor": [
+      "floor"
+    ],
+    "wall": [
+      "wall",
+      "partition"
+    ],
+    "ceiling_slat": [
+      "ceiling_slat"
+    ],
+    "skylight": [
+      "skylight"
+    ],
+    "glass": [
+      "glass_facade",
+      "elevator"
+    ],
+    "column": [
+      "column",
+      "pillar"
+    ],
+    "led_screen": [
+      "led_screen"
+    ],
+    "information_desk": [
+      "information_desk"
+    ],
+    "monitor": [
+      "monitor",
+      "display"
+    ],
+    "sign": [
+      "sign"
+    ],
+    "plant": [
+      "plant",
+      "planter"
+    ]
+  },
+  "label_rules": "Pixel values index classes. 0 (unlabelled) and exclude (people, the watermark) are left out of every comparison. A mask cut by its prompt box is a warning, not a silent crop (annotate_reference.py).",
+  "annotation": {
+    "tool": "SAM 2.1 hiera-small (Apache-2.0), box and point prompts",
+    "prompts": "sam_prompts.json",
+    "reviewed_by": "team lead, 2026-12-06 (v0.1 after the columns were re-prompted)"
+  },
+  "views": [
+    {
+      "name": "door4-0059",
+      "video": "BV16Y8C6eEWG",
+      "frame": 59,
+      "time_s": 134.333,
+      "raw_sha256": "16d9a82edfcb431709d363a42318e92f50f15b90ce01d2600d1e826622072e4b",
+      "camera_centre_m": [
+        -12.8509,
+        -0.2495,
+        1.4621
+      ],
+      "camera_from_frame_rotation": [
+        [
+          -0.303441,
+          -0.952786,
+          -0.011098
+        ],
+        [
+          0.006116,
+          0.0097,
+          -0.999934
+        ],
+        [
+          0.952831,
+          -0.303488,
+          0.002884
+        ]
+      ],
+      "label": "labels/door4-0059.png"
+    },
+    {
+      "name": "door4-0067",
+      "video": "BV16Y8C6eEWG",
+      "frame": 67,
+      "time_s": 137.0,
+      "raw_sha256": "0d1f63b138b8a8241648230be63a1ae9a87cfee35b45f1b1a85a878951bc9082",
+      "camera_centre_m": [
+        -8.8812,
+        0.1652,
+        1.5711
+      ],
+      "camera_from_frame_rotation": [
+        [
+          0.715648,
+          -0.69434,
+          -0.075758
+        ],
+        [
+          0.041933,
+          0.15098,
+          -0.987647
+        ],
+        [
+          0.697201,
+          0.703631,
+          0.137165
+        ]
+      ],
+      "label": "labels/door4-0067.png"
+    },
+    {
+      "name": "door4-0085",
+      "video": "BV16Y8C6eEWG",
+      "frame": 85,
+      "time_s": 143.0,
+      "raw_sha256": "1a42e8e175a5c47d96fbf5f13cc1ff94adf933399e34c66d46d5e19f4aed8ede",
+      "camera_centre_m": [
+        0.5716,
+        0.2549,
+        1.5615
+      ],
+      "camera_from_frame_rotation": [
+        [
+          0.237813,
+          -0.969381,
+          -0.06121
+        ],
+        [
+          0.180008,
+          0.105911,
+          -0.977947
+        ],
+        [
+          0.954485,
+          0.22155,
+          0.199684
+        ]
+      ],
+      "label": "labels/door4-0085.png"
+    },
+    {
+      "name": "door4-0114",
+      "video": "BV16Y8C6eEWG",
+      "frame": 114,
+      "time_s": 152.667,
+      "raw_sha256": "fa00299bfafa0d45782f554231e6d50671ec522bf3233969ee3e78db7fcc362e",
+      "camera_centre_m": [
+        9.2778,
+        -1.6044,
+        1.5406
+      ],
+      "camera_from_frame_rotation": [
+        [
+          0.073506,
+          -0.992022,
+          -0.102419
+        ],
+        [
+          0.162821,
+          0.113257,
+          -0.980134
+        ],
+        [
+          0.983914,
+          0.05537,
+          0.169847
+        ]
+      ],
+      "label": "labels/door4-0114.png"
+    }
+  ]
+}
