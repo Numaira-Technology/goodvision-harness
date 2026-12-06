@@ -167,16 +167,10 @@ def test_screens_pass_openusd_validators(recorded: Path) -> None:
 
 def test_mujoco_shows_a_screen_as_its_pictures_mean_colour(recorded: Path) -> None:
     stage = world.open_world(recorded)
-    mjcf = world_mjcf.compile_mjcf(stage)
-    geom = re.search(r'<geom name="island_0_ring_0"[^>]*material="([^"]+)"', mjcf)
-    assert geom, "the ring's first screen is not in the MJCF"
-    material = re.search(rf'<material name="{geom[1]}"[^>]*>', mjcf)[0]
-    rgba = [float(v) for v in re.search(r'rgba="([^"]+)"', material)[1].split()]
+    look = world_mjcf.layout_looks(stage)["island_0_ring_0"]
     linear = [((c / 255 + 0.055) / 1.055) ** 2.4 for c in RED]
-    assert rgba[:3] == pytest.approx(linear, abs=1e-3)
-    # It glows as its picture: its colour times the screen's glow_nits, in
-    # Filament's units (world_mjcf._glow), its hue in an emissive layer.
-    emission = float(re.search(r'emission="([^"]+)"', material)[1])
-    nits = max(linear) * materials.MATERIALS["led_screen"].glow_nits
-    expected = nits / world_mjcf.FILAMENT_EMISSION_NITS
-    assert emission == pytest.approx(expected, rel=1e-3)
+    assert look.rgba[:3] == pytest.approx(linear, abs=1e-3)
+    # It glows as its picture: its colour times the screen's glow_nits.
+    nits = materials.MATERIALS["led_screen"].glow_nits
+    expected = [c * nits for c in linear]
+    assert look.glow == pytest.approx(expected, abs=1e-3 * nits)

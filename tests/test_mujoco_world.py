@@ -265,7 +265,7 @@ def test_the_batched_layout_stops_rays_where_its_geoms_do(terminal: Path, compil
     batched = mujoco.MjModel.from_xml_string(world_mjcf.compile_mjcf(stage, batch=True))
     layout = json.loads((terminal / "layout.json").read_text())
     assert batched.ngeom - plain.ngeom < -0.8 * len(layout["objects"]), (
-        "batching left most layout geoms apart; check world_mjcf._batch_key"
+        "batching left most layout geoms apart; check world_mjcf.MjMaterial.batchable"
     )
     rng = np.random.default_rng(0)
     route = json.loads((terminal / "route.json").read_text())

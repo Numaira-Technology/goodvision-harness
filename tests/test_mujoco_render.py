@@ -213,42 +213,32 @@ def test_image_light_gives_its_calibrated_illuminance() -> None:
     )
 
 
+def _glowing(rgb, nits: float, opacity: float = 1.0) -> str:
+    look = world_mjcf.MjMaterial(
+        "m", (0.0, 0.0, 0.0, opacity), 1.0, 0.0, tuple(nits * c for c in rgb)
+    )
+    textures, material = look.xml()
+    return _mean_rgb(_plane(1e-6, material, "".join(textures)))
+
+
 def test_emission_shows_its_luminance_in_its_colour() -> None:
     """A surface glowing at L cd/m2 must look like a white one lit to the
-    same luminance, and keep its colour: world_mjcf._glow."""
+    same luminance, keep its colour, and glass as bright as it says:
+    world_mjcf.MjMaterial.xml."""
     lux, albedo = 200.0, 0.5
     lit = _mean_rgb(
         _plane(lux, '<material name="m" rgba="0.5 0.5 0.5 1" roughness="1"/>')
     )
-    textures: list[str] = []
-    layers: list[str] = []
-    radiance = albedo * lux / np.pi  # cd/m2
-    for rgb in ((1.0, 1.0, 1.0), (1.0, 0.3, 0.1)):
-        textures.clear()
-        layers.clear()
-        attr = world_mjcf._glow("m", [radiance * c for c in rgb], textures, layers)
-        look = (
-            f'<material name="m" rgba="0 0 0 1" roughness="1" {attr}>'
-            f"{layers[0]}</material>"
-        )
-        glow = _mean_rgb(_plane(1e-6, look, textures[0]))
-        if rgb[1] == 1.0:
-            assert abs(glow.mean() - lit.mean()) < 6, (
-                f"glow {glow.mean():.0f} against lit {lit.mean():.0f}: "
-                "re-measure world_mjcf.FILAMENT_EMISSION_NITS"
-            )
-        else:
-            assert glow[0] > 2 * glow[1] > 0, f"an orange glow drew as {glow}"
-    # Glass: Filament scales emission by opacity; _glow divides it out.
-    textures.clear()
-    layers.clear()
-    attr = world_mjcf._glow("m", [radiance] * 3, textures, layers, opacity=0.35)
-    look = (
-        f'<material name="m" rgba="0 0 0 0.35" roughness="1" {attr}>'
-        f"{layers[0]}</material>"
+    nits = albedo * lux / np.pi
+    glow = _glowing((1.0, 1.0, 1.0), nits)
+    assert abs(glow.mean() - lit.mean()) < 6, (
+        f"glow {glow.mean():.0f} against lit {lit.mean():.0f}: "
+        "re-measure world_mjcf.FILAMENT_EMISSION_NITS"
     )
-    glass = _mean_rgb(_plane(1e-6, look, textures[0]))
+    orange = _glowing((1.0, 0.3, 0.1), nits)
+    assert orange[0] > 2 * orange[1] > 0, f"an orange glow drew as {orange}"
+    glass = _glowing((1.0, 1.0, 1.0), nits, opacity=0.35)
     assert abs(glass.mean() - lit.mean()) < 6, (
         f"glowing glass {glass.mean():.0f} against lit {lit.mean():.0f}: "
-        "Filament's emission no longer scales with opacity? see world_mjcf._glow"
+        "Filament's emission no longer scales with opacity? see MjMaterial.xml"
     )

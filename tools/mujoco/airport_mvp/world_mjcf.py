@@ -15,7 +15,7 @@ far a light reaches, clip planes.
 from __future__ import annotations
 
 import math
-import re
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import lighting
@@ -123,60 +123,122 @@ def _fmt(values) -> str:
     return " ".join(f"{float(v):.6g}" for v in values)
 
 
-def _glow(
-    name: str, nits, textures: list[str], layers: list[str], opacity: float = 1.0
-) -> str:
-    """A self-luminous surface's emission, its luminance per channel in cd/m2.
-    Filament draws emission white, whatever the colour, unless an emissive
-    texture gives it: the colour becomes a flat texture and the level the
-    scalar. It also scales a see-through surface's emission by its opacity
-    (measured: 0.35 drew 37 %), so that is divided out: glass glows as bright
-    as its material says."""
-    rgb = _fmt([c / max(nits) for c in nits])
-    textures.append(
-        f'<texture name="{name}_glow" type="2d" builtin="flat" rgb1="{rgb}" '
-        'width="4" height="4"/>'
-    )
-    layers.append(f'<layer texture="{name}_glow" role="emissive"/>')
-    return f'emission="{max(nits) / opacity / FILAMENT_EMISSION_NITS:.6g}"'
+@dataclass(frozen=True)
+class MjMaterial:
+    """A MuJoCo material, kept as values until the MJCF is written.
 
+    glow is the emitted luminance per channel in cd/m2; maps are the texture
+    layers as (MuJoCo role, file, colour space) and texrepeat their tiling."""
 
-def _material(look: world.Look, textures: list[str]) -> str:
-    name = look.name
-    attrs = [f'name="{name}"']
-    layers = []
-    if "diffuseColor" in look.textures:
-        repeat = look.tiling
-        attrs.append('rgba="1 1 1 1" texuniform="true"')
-        attrs.append(f'texrepeat="{repeat[0]:.6g} {repeat[1]:.6g}"')
-        for role, mj_role, space in (
-            ("diffuseColor", "rgb", "sRGB"),
-            ("roughness", "roughness", "linear"),
-            ("normal", "normal", "linear"),
-        ):
-            if role not in look.textures:
-                continue
-            tex_name = f"{name}_{mj_role}"
-            textures.append(
-                f'<texture name="{tex_name}" type="2d" colorspace="{space}" '
-                f'file="{look.textures[role]}"/>'
+    name: str
+    rgba: tuple[float, float, float, float]
+    roughness: float
+    metallic: float
+    glow: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    reflectance: float = 0.0
+    maps: tuple[tuple[str, str, str], ...] = ()
+    texrepeat: tuple[float, float] | None = None
+
+    @classmethod
+    def of(cls, look: world.Look) -> MjMaterial:
+        if "diffuseColor" in look.textures:
+            spaces = {"diffuseColor": "sRGB", "roughness": "linear", "normal": "linear"}
+            roles = {
+                "diffuseColor": "rgb",
+                "roughness": "roughness",
+                "normal": "normal",
+            }
+            return cls(
+                look.name,
+                (1.0, 1.0, 1.0, 1.0),
+                look.roughness,
+                look.metallic,
+                look.glow,
+                look.reflectance,
+                tuple(
+                    (roles[r], look.textures[r], spaces[r])
+                    for r in ("diffuseColor", "roughness", "normal")
+                    if r in look.textures
+                ),
+                look.tiling,
             )
-            layers.append(f'<layer texture="{tex_name}" role="{mj_role}"/>')
-    elif "emissiveColor" in look.textures:
         # A screen's picture over a black panel: MuJoCo maps textures on
         # boxes its own way, so it shows the picture's mean colour, glowing.
-        mean = world.image_mean_linear(look.textures["emissiveColor"])
-        attrs.append(f'rgba="{_fmt(mean)} {look.opacity:.6g}"')
-    else:
-        attrs.append(f'rgba="{_fmt(look.rgb)} {look.opacity:.6g}"')
-    attrs.append(f'roughness="{look.roughness:.6g}" metallic="{look.metallic:.6g}"')
-    if max(look.glow) > 0:
-        attrs.append(_glow(name, look.glow, textures, layers, look.opacity))
-    if look.reflectance:
-        attrs.append(f'reflectance="{look.reflectance:.6g}"')
-    if layers:
-        return f"<material {' '.join(attrs)}>{''.join(layers)}</material>"
-    return f"<material {' '.join(attrs)}/>"
+        rgb = (
+            world.image_mean_linear(look.textures["emissiveColor"])
+            if "emissiveColor" in look.textures
+            else look.rgb
+        )
+        return cls(
+            look.name,
+            (*rgb, look.opacity),
+            look.roughness,
+            look.metallic,
+            look.glow,
+            look.reflectance,
+        )
+
+    @property
+    def batchable(self) -> bool:
+        """Textured looks need MuJoCo's box mapping and see-through ones are
+        sorted per renderable: those stay on their own geoms."""
+        return not self.maps and self.rgba[3] >= 1
+
+    def batch_key(self) -> MjMaterial:
+        """The look a batch draws with: colours rounded to BATCH_COLOUR_STEP,
+        so looks differing by a hair share a mesh."""
+        step = BATCH_COLOUR_STEP
+        rgb = tuple(round(c / step) * step for c in self.rgba[:3])
+        return replace(self, name="", rgba=(*rgb, 1.0))
+
+    def lit(self, lux: float) -> MjMaterial:
+        """This look glowing as if lit by lux more: its colour times lux / pi,
+        in steps of 1/GLOW_STEPS_PER_STOP stop so parts still batch. Textured,
+        see-through and self-luminous looks stay as they are."""
+        if lux < 1 or not self.batchable or max(self.glow) > 0:
+            return self
+        if max(self.rgba[:3]) <= 0:
+            return self
+        step = round(GLOW_STEPS_PER_STOP * math.log2(lux))
+        nits = 2 ** (step / GLOW_STEPS_PER_STOP) / math.pi
+        glow = tuple(c * nits for c in self.rgba[:3])
+        return replace(self, name=f"{self.name}_lit{step}", glow=glow)
+
+    def xml(self) -> tuple[list[str], str]:
+        """(its textures, its material) as MJCF."""
+        textures, layers = [], []
+        for role, file, space in self.maps:
+            texture = f"{self.name}_{role}"
+            textures.append(
+                f'<texture name="{texture}" type="2d" colorspace="{space}" '
+                f'file="{file}"/>'
+            )
+            layers.append(f'<layer texture="{texture}" role="{role}"/>')
+        attrs = [f'name="{self.name}"', f'rgba="{_fmt(self.rgba)}"']
+        if self.maps:
+            repeat = self.texrepeat or (1.0, 1.0)
+            attrs.append(f'texuniform="true" texrepeat="{_fmt(repeat)}"')
+        attrs.append(f'roughness="{self.roughness:.6g}" metallic="{self.metallic:.6g}"')
+        peak = max(self.glow)
+        if peak > 0:
+            # Filament draws emission white, whatever the colour, unless an
+            # emissive texture gives it: the hue becomes a flat texture and
+            # the level the scalar. It also scales a see-through surface's
+            # emission by its opacity (measured: 0.35 drew 37 %), so that is
+            # divided out.
+            texture = f"{self.name}_glow"
+            textures.append(
+                f'<texture name="{texture}" type="2d" builtin="flat" '
+                f'rgb1="{_fmt([c / peak for c in self.glow])}" width="4" height="4"/>'
+            )
+            layers.append(f'<layer texture="{texture}" role="emissive"/>')
+            level = peak / self.rgba[3] / FILAMENT_EMISSION_NITS
+            attrs.append(f'emission="{level:.6g}"')
+        if self.reflectance:
+            attrs.append(f'reflectance="{self.reflectance:.6g}"')
+        head = " ".join(attrs)
+        body = f"<material {head}>{''.join(layers)}</material>"
+        return textures, body if layers else f"<material {head}/>"
 
 
 def _pose(matrix: Gf.Matrix4d) -> tuple[Gf.Vec3d, Gf.Quatd, list[float]]:
@@ -239,46 +301,24 @@ def _geom(
     )
 
 
-def _batch_key(look_xml: str) -> str | None:
-    """Looks that batch together, or None for a look kept on its own geoms:
-    textured looks (their maps need MuJoCo's box mapping) and see-through
-    ones (sorted per renderable). A glow's flat texture maps the same on
-    any surface, so it batches."""
-    head, _, body = look_xml.partition(">")
-    layers = re.findall(r"<layer [^>]*/>", body)
-    if any("_glow" not in layer for layer in layers):
-        return None
-    attrs = dict(re.findall(r'(\w+)="([^"]*)"', head))
-    attrs.pop("name")
-    rgba = [float(v) for v in attrs["rgba"].split()]
-    if rgba[3] < 1:
-        return None
-    attrs["rgba"] = _fmt(
-        [round(c / BATCH_COLOUR_STEP) * BATCH_COLOUR_STEP for c in rgba[:3]] + [1]
-    )
-    key = " ".join(f'{k}="{v}"' for k, v in sorted(attrs.items()))
-    return f"{key}>{''.join(layers)}" if layers else key
-
-
 def _batches(
-    stage: Usd.Stage, looks: dict[str, str], look_of
-) -> tuple[list[str], list[str], list[str]]:
-    """The layout as merged meshes: (mesh and look assets, their geoms, the
-    geoms of prims kept apart)."""
+    stage: Usd.Stage, look_of
+) -> tuple[list[str], list[MjMaterial], list[str], list[tuple[Usd.Prim, MjMaterial]]]:
+    """The layout as merged meshes: (their mesh assets, their looks, their
+    geoms, and the prims kept apart with their looks)."""
     cache = UsdGeom.XformCache(Usd.TimeCode.Default())
-    groups: dict[str, list] = {}
+    groups: dict[MjMaterial, list] = {}
     apart = []
     for prim in stage.GetPrimAtPath("/World/Layout").GetChildren():
         look = look_of(prim)
-        matrix = cache.GetLocalToWorldTransform(prim)
-        key = _batch_key(looks[look])
-        if key is None:
-            apart.append(_geom(prim, prim.GetName(), matrix, look))
+        if not look.batchable:
+            apart.append((prim, look))
             continue
-        groups.setdefault(key, []).append(
+        matrix = cache.GetLocalToWorldTransform(prim)
+        groups.setdefault(look.batch_key(), []).append(
             world.world_surface(prim, matrix, BATCH_SLICES, BATCH_STACKS)
         )
-    assets, geoms = [], []
+    meshes, looks, geoms = [], [], []
     for k, (key, parts) in enumerate(groups.items()):
         offset, faces = 0, []
         for points, _, f in parts:
@@ -286,23 +326,18 @@ def _batches(
             offset += len(points)
         points = np.concatenate([p for p, _, _ in parts])
         normals = np.concatenate([n for _, n, _ in parts])
-        assets.append(
+        meshes.append(
             f'<mesh name="batch_{k}" inertia="shell" '
             f'vertex="{" ".join(f"{v:.4f}" for v in points.ravel())}" '
             f'normal="{" ".join(f"{v:.3f}" for v in normals.ravel())}" '
             f'face="{" ".join(map(str, np.concatenate(faces).ravel()))}"/>'
         )
-        attrs, _, layers = key.partition(">")
-        assets.append(
-            f'<material name="batch_{k}_look" {attrs}>{layers}</material>'
-            if layers
-            else f'<material name="batch_{k}_look" {attrs}/>'
-        )
+        looks.append(replace(key, name=f"batch_{k}_look"))
         geoms.append(
             f'<geom name="batch_{k}" type="mesh" mesh="batch_{k}" '
             f'material="batch_{k}_look"/>'
         )
-    return assets, geoms, apart
+    return meshes, looks, geoms, apart
 
 
 def _indirect_lux(prim: Usd.Prim) -> float | None:
@@ -328,31 +363,25 @@ def ambient_lux(stage: Usd.Stage) -> float:
     return lux
 
 
-def _lit(name: str, looks: dict[str, str], lux: float, textures: list[str]) -> str:
-    """The look name, or a variant of it glowing as lit by lux more: its own
-    colour times lux / pi, in steps of 1/GLOW_STEPS_PER_STOP stop. Textured,
-    see-through and self-luminous looks stay as they are."""
-    xml = looks[name]
-    if lux < 1 or "<layer" in xml or "emission=" in xml:
-        return name
-    attrs = dict(re.findall(r'(\w+)="([^"]*)"', xml.partition(">")[0]))
-    rgba = [float(v) for v in attrs["rgba"].split()]
-    if rgba[3] < 1 or max(rgba[:3]) <= 0:
-        return name
-    step = round(GLOW_STEPS_PER_STOP * math.log2(lux))
-    variant = f"{name}_lit{step}"
-    if variant not in looks:
-        level = 2 ** (step / GLOW_STEPS_PER_STOP) / math.pi  # cd/m2 per albedo
-        layers: list[str] = []
-        glow = _glow(variant, [c * level for c in rgba[:3]], textures, layers)
-        attrs["name"] = variant
-        head = " ".join(f'{k}="{v}"' for k, v in attrs.items())
-        looks[variant] = f"<material {head} {glow}>{''.join(layers)}</material>"
-    return variant
+def looks(stage: Usd.Stage) -> dict[str, MjMaterial]:
+    """Each /World/Looks material as MuJoCo draws it, by name."""
+    return {
+        p.GetName(): MjMaterial.of(world.read_look(UsdShade.Material(p)))
+        for p in stage.GetPrimAtPath("/World/Looks").GetChildren()
+    }
 
 
-def _bound_look(prim: Usd.Prim) -> str:
-    return world.bound_look(prim).GetPrim().GetName()
+def layout_looks(stage: Usd.Stage) -> dict[str, MjMaterial]:
+    """Each layout prim's look by prim name, with its baked light beyond the
+    floor's as a glow (MjMaterial.lit)."""
+    base = looks(stage)
+    ambient = ambient_lux(stage)
+    out = {}
+    for prim in stage.GetPrimAtPath("/World/Layout").GetChildren():
+        look = base[world.bound_look(prim).GetPrim().GetName()]
+        indirect = _indirect_lux(prim)
+        out[prim.GetName()] = look if indirect is None else look.lit(indirect - ambient)
+    return out
 
 
 def _lights(stage: Usd.Stage, ambient: float | None = None) -> list[str]:
@@ -422,7 +451,13 @@ def _person(root: Usd.Prim) -> str:
             UsdGeom.Xformable(prim).GetLocalTransformation() * bind[index].GetInverse()
         )
         geoms[index].append(
-            _geom(prim, f"{name}_{prim.GetName()}", local, _bound_look(prim), scale)
+            _geom(
+                prim,
+                f"{name}_{prim.GetName()}",
+                local,
+                world.bound_look(prim).GetPrim().GetName(),
+                scale,
+            )
         )
     children: dict[int, list[int]] = {i: [] for i in range(len(joints))}
     for i, joint in enumerate(joints[1:], start=1):
@@ -476,35 +511,33 @@ def compile_mjcf(stage: Usd.Stage, batch: bool = False) -> str:
     layout's geoms lose their names and their own shapes, so leave it off
     where they are needed (the plan view's cut, collisions).
     """
-    textures: list[str] = []
-    looks = {
-        p.GetName(): _material(world.read_look(UsdShade.Material(p)), textures)
-        for p in stage.GetPrimAtPath("/World/Looks").GetChildren()
-    }
-    ambient = ambient_lux(stage)
-
-    def look_of(prim: Usd.Prim) -> str:
-        base = _bound_look(prim)
-        indirect = _indirect_lux(prim)
-        if indirect is None:
-            return base
-        return _lit(base, looks, indirect - ambient, textures)
-
+    base = looks(stage)
+    per_prim = layout_looks(stage)
+    used = dict(base)
+    cache = UsdGeom.XformCache(Usd.TimeCode.Default())
     if batch:
-        meshes, layout, apart = _batches(stage, looks, look_of)
-        layout += apart
+        meshes, batch_looks, layout, apart = _batches(
+            stage, lambda prim: per_prim[prim.GetName()]
+        )
+        used.update((look.name, look) for look in batch_looks)
     else:
         meshes = []
-        cache = UsdGeom.XformCache(Usd.TimeCode.Default())
-        layout = [
-            _geom(
-                prim,
-                prim.GetName(),
-                cache.GetLocalToWorldTransform(prim),
-                look_of(prim),
-            )
+        layout = []
+        apart = [
+            (prim, per_prim[prim.GetName()])
             for prim in stage.GetPrimAtPath("/World/Layout").GetChildren()
         ]
+    for prim, look in apart:
+        used[look.name] = look
+        layout.append(
+            _geom(prim, prim.GetName(), cache.GetLocalToWorldTransform(prim), look.name)
+        )
+    textures, materials_xml = [], []
+    for look in used.values():
+        t, m = look.xml()
+        textures += t
+        materials_xml.append(m)
+    ambient = ambient_lux(stage)
     bodies = [_person(p) for p in stage.GetPrimAtPath("/World/People").GetChildren()]
     camera, near, far = _camera(stage)
     lower, upper = layout_bounds(stage)
@@ -538,7 +571,7 @@ def compile_mjcf(stage: Usd.Stage, batch: bool = False) -> str:
   <asset>
     {ENVIRONMENT_TEXTURE}
     {nl.join(textures)}
-    {nl.join(looks.values())}
+    {nl.join(materials_xml)}
     {nl.join(meshes)}
   </asset>
   <default><geom contype="0" conaffinity="0" group="1"/></default>
