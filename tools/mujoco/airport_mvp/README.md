@@ -137,6 +137,13 @@ python tools/mujoco/airport_mvp/reference_views.py \
 `sam_prompts.json`, and stops when a mask runs past its prompt box rather
 than cropping the element short.
 
+`compare_views.py` is layer 1 in pictures: it registers the views' frame to
+the scene (an island's head centre and axis, from `views.json`; everything
+else is held out), has `world_blender.py --camera ... --classes-only` render
+each view's class image from its solved camera, and scores every element
+class by intersection over union with the label, writing `layer1.json` and a
+sheet of photo, label, render and the label's outlines over the render.
+
 ## Generated halls
 
 [terminal-survey-20261204.md](terminal-survey-20261204.md) compares these halls with

@@ -16,6 +16,11 @@ adds what the importer leaves out, reading W with Blender's own pxr:
 - photometric light units (goodvision:photometric) as Blender's watts;
 - the camera's vertical field of view and the 50 Hz time codes.
 
+For the realism verifier it also renders from a solved camera (--camera:
+a pinhole K and pose, as structure from motion gives them) and writes a
+class image (--classes): each pixel the index of the semantic class of
+what it sees, from the world's UsdSemantics labels.
+
 Render settings (Cycles on the GPU, samples, denoising, AgX, exposure and
 white balance) are this observer's choices, not facts about the world.
 Standard library and Blender only: world.py needs usd-core 26.11, Blender
@@ -33,7 +38,8 @@ import time
 from pathlib import Path
 
 import bpy
-from pxr import Usd, UsdGeom, UsdShade, UsdSkel
+import mathutils
+from pxr import Usd, UsdGeom, UsdSemantics, UsdShade, UsdSkel
 
 # A watt of light at 555 nm is 683 lumens; Blender's light units are watts.
 LUMENS_PER_WATT = 683.0
@@ -271,6 +277,103 @@ def _fixed_view(view: list[float], hfov: float | None = None) -> None:
     scene.camera = camera
 
 
+def _solved_camera(spec: dict) -> tuple[int, int]:
+    """Look through a pinhole camera given as structure from motion gives it.
+
+    spec: width and height in pixels; f_px, cx_px, cy_px; centre, the camera
+    in world metres; camera_from_world, the 3x3 rotation taking world axes
+    to the camera's (OpenCV's: x right, y down, z forward). Pixel coordinates
+    start at the top-left pixel's top-left corner, as COLMAP's do.
+    """
+    width, height = spec["width"], spec["height"]
+    rows = spec["camera_from_world"]
+    scene = bpy.context.scene
+    camera = bpy.data.objects.new("solved_view", bpy.data.cameras.new("solved_view"))
+    scene.collection.objects.link(camera)
+    # Blender's camera has x right, y up and looks down -z: OpenCV's y and z
+    # negated. Its matrix's columns are its axes in the world.
+    axes = (rows[0], [-v for v in rows[1]], [-v for v in rows[2]])
+    centre = spec["centre"]
+    camera.matrix_world = mathutils.Matrix(
+        [[axes[0][i], axes[1][i], axes[2][i], centre[i]] for i in range(3)]
+        + [[0.0, 0.0, 0.0, 1.0]]
+    )
+    lens = camera.data
+    lens.sensor_fit = "HORIZONTAL"
+    lens.sensor_width = 36.0
+    lens.lens = spec["f_px"] * lens.sensor_width / width
+    # Shifts are in units of the image width with a horizontal fit.
+    lens.shift_x = (width / 2 - spec["cx_px"]) / width
+    lens.shift_y = (spec["cy_px"] - height / 2) / width
+    lens.clip_start = 0.05
+    lens.clip_end = 2000.0
+    scene.camera = camera
+    return width, height
+
+
+def _class_ids(stage: Usd.Stage, objects: dict) -> dict[int, str]:
+    """Give every object its semantic class's index as its pass index.
+
+    The class is the nearest UsdSemantics class label on the prim or an
+    ancestor (a person's proxies take the person's). Index 0 is no class:
+    the sky, and anything unlabelled.
+    """
+    names: dict[str, int] = {}
+    for path, obj in objects.items():
+        prim = stage.GetPrimAtPath(path)
+        label = None
+        while prim and label is None:
+            if prim.HasAPI(UsdSemantics.LabelsAPI, "class"):
+                values = UsdSemantics.LabelsAPI(prim, "class").GetLabelsAttr().Get()
+                label = values[0] if values else None
+            prim = prim.GetParent()
+        obj.pass_index = names.setdefault(label, len(names) + 1) if label else 0
+    return {index: name for name, index in names.items()}
+
+
+def _class_pass() -> None:
+    """Switch the scene to drawing each object flat in its pass index / 255.
+
+    One centred sample a pixel, no denoising, a Raw view and no dithering,
+    so every pixel of the 8-bit PNG is exactly one object's class.
+    """
+    scene = bpy.context.scene
+    material = bpy.data.materials.new("class_id")
+    material.use_nodes = True
+    nodes, links = material.node_tree.nodes, material.node_tree.links
+    nodes.clear()
+    info = nodes.new("ShaderNodeObjectInfo")
+    scale = nodes.new("ShaderNodeMath")
+    scale.operation = "DIVIDE"
+    scale.inputs[1].default_value = 255.0
+    emission = nodes.new("ShaderNodeEmission")
+    output = nodes.new("ShaderNodeOutputMaterial")
+    links.new(info.outputs["Object Index"], scale.inputs[0])
+    links.new(scale.outputs[0], emission.inputs["Color"])
+    links.new(emission.outputs[0], output.inputs["Surface"])
+    bpy.context.view_layer.material_override = material
+    for obj in bpy.data.objects:
+        if obj.type == "LIGHT":
+            obj.visible_camera = False
+    if scene.world is not None:
+        scene.world.use_nodes = True
+        background = scene.world.node_tree.nodes.get("Background")
+        if background is not None:
+            background.inputs["Strength"].default_value = 0.0
+    scene.cycles.samples = 1
+    scene.cycles.use_denoising = False
+    scene.cycles.max_bounces = 0
+    scene.cycles.filter_width = 0.01
+    scene.cycles.use_animated_seed = False
+    scene.render.dither_intensity = 0.0
+    scene.view_settings.view_transform = "Raw"
+    scene.view_settings.look = "None"
+    scene.view_settings.exposure = 0.0
+    scene.view_settings.use_white_balance = False
+    scene.render.image_settings.color_mode = "BW"
+    scene.render.image_settings.color_depth = "8"
+
+
 def _sky_lux() -> float | None:
     """What the world background gives a level floor under open sky, in lux."""
     world = bpy.context.scene.world
@@ -398,11 +501,17 @@ def render(
     save_blend: bool,
     view: list[float] | None = None,
     view_hfov: float | None = None,
+    camera: dict | None = None,
+    classes: bool = False,
+    classes_only: bool = False,
 ) -> dict:
     """Render stills at the given times; exposure_ev None meters each frame.
 
     view, (x, y, z, heading, pitch), renders from there instead of the robot,
-    with view_hfov degrees across if given.
+    with view_hfov degrees across if given; camera, a solved pinhole camera
+    (_solved_camera), sets the view and the image size. classes also writes
+    each time's class image, t<time>_classes.png, and its legend; with
+    classes_only, the class images alone.
     """
     began = time.perf_counter()
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -433,6 +542,11 @@ def render(
     _camera(stage, objects, width, height)
     if view is not None:
         _fixed_view(view, view_hfov)
+    if camera is not None:
+        width, height = _solved_camera(camera)
+        bpy.context.scene.render.resolution_x = width
+        bpy.context.scene.render.resolution_y = height
+    legend = _class_ids(stage, objects) if classes or classes_only else None
     _cycles(samples, exposure_ev)
     report["import_s"] = round(time.perf_counter() - began, 1)
     out.mkdir(parents=True, exist_ok=True)
@@ -440,7 +554,7 @@ def render(
         bpy.ops.wm.save_as_mainfile(filepath=str(out / "world.blend"))
     scene = bpy.context.scene
     frames = []
-    for t in times:
+    for t in [] if classes_only else times:
         code = t * rate
         frame = math.floor(code)
         scene.frame_set(frame, subframe=code - frame)
@@ -465,6 +579,19 @@ def render(
                 "render_s": round(time.perf_counter() - started, 1),
             }
         )
+    if legend is not None:
+        _class_pass()
+        for t in times:
+            code = t * rate
+            frame = math.floor(code)
+            scene.frame_set(frame, subframe=code - frame)
+            scene.render.filepath = str(out / f"t{t:08.3f}_classes.png")
+            bpy.ops.render.render(write_still=True)
+        (out / "classes.json").write_text(
+            json.dumps({"0": None} | {str(k): v for k, v in legend.items()}, indent=2)
+            + "\n"
+        )
+        report["classes"] = "classes.json"
     report |= {
         "frames": frames,
         "samples": samples,
@@ -472,6 +599,7 @@ def render(
         "exposure": "metered" if exposure_ev is None else "fixed",
         "view": view or "robot",
         "view_hfov_deg": view_hfov,
+        "camera": camera,
         "device": scene.cycles.device,
         "blender": bpy.app.version_string,
         "usd": ".".join(map(str, Usd.GetVersion())),
@@ -505,10 +633,23 @@ def main() -> None:
         metavar="DEG",
         help="with --view: horizontal field of view, to match a photograph",
     )
+    parser.add_argument(
+        "--camera",
+        type=Path,
+        help="JSON of a solved pinhole camera (K and pose); sets the image size",
+    )
+    parser.add_argument(
+        "--classes", action="store_true", help="also write class images and a legend"
+    )
+    parser.add_argument(
+        "--classes-only", action="store_true", help="write only the class images"
+    )
     parser.add_argument("--save-blend", action="store_true", help="keep world.blend")
     args = parser.parse_args(argv)
     if args.view_hfov is not None and args.view is None:
         parser.error("--view-hfov needs --view")
+    if args.camera is not None and args.view is not None:
+        parser.error("--camera and --view both set the view: give one")
     report = render(
         args.world.resolve(),
         args.out.resolve(),
@@ -520,6 +661,9 @@ def main() -> None:
         args.save_blend,
         args.view,
         args.view_hfov,
+        json.loads(args.camera.read_text()) if args.camera else None,
+        args.classes,
+        args.classes_only,
     )
     print(json.dumps(report, indent=2))
 

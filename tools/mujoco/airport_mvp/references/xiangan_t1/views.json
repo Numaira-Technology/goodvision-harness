@@ -59,7 +59,7 @@
     "axes": "x along the walk from frame 0042 to 0137, y to its left, z up; origin at the walk's mean, on the floor",
     "units": "metres, from a 1.5 m camera height (assumed, +-10%; the walk's 1.4 m/s agrees)",
     "up": "the cameras' mean up, levelled so the handheld walk keeps its height",
-    "to_model": "not yet registered: a similarity to the scene's coordinates follows from landmarks"
+    "to_model": "registration: a rotation about z and a shift in the floor's plane"
   },
   "classes": [
     "unlabelled",
@@ -247,5 +247,18 @@
       ],
       "label": "labels/door4-0114.png"
     }
-  ]
+  ],
+  "registration": {
+    "island": "F",
+    "head_centre_m": [
+      30.98,
+      -2.56
+    ],
+    "axis": [
+      0.9242,
+      0.3819
+    ],
+    "how": "The island's ring is a stadium. head_centre_m: the centre of a circle fitted to the ring's head (3D points at the screen's height, radius 6.67 m). axis: the direction of its long side, away from the facade, a RANSAC line through 77 points (rms 0.15 m off the line; bootstrap s.d. of the angle 0.08 deg). These anchors register only; columns, signs, skylights and the rest are held out to check the result.",
+    "uncertainty_m": 0.5
+  }
 }

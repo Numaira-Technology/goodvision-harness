@@ -45,7 +45,9 @@ BOAT_HALF_LENGTH_M = 125.0  # measured: about 250 m tip to tip
 BOAT_HALF_WIDTH_M = 16.5  # measured: about 33 m at mid-length
 SECURITY_Y = BOAT_AXIS_Y + 24.0  # beyond the boat (photos 51, 173); assumed
 HALL = {
-    "length": 180.0,  # the middle of the 300 m facade
+    # The facade is 300 m; the six islands and the aisles beside the end
+    # ones take 216 m of its middle.
+    "length": 216.0,
     "depth": SECURITY_Y + 10.0,
     "height": 18.0,  # measured roughly in photo 42
 }
@@ -69,8 +71,10 @@ OAR_LED_M = 0.08
 # 7 aisles make the 13 oars (inferred; photos 42, 51 and 284 show islands
 # running in from the facade under the strips).
 ISLAND_PITCH_M = 2 * OAR_PITCH_M
-ISLAND_LETTERS = "BCDE"  # of A-F, west to east; the order is assumed
-ISLANDS = len(ISLAND_LETTERS)  # modelled; 6 stated
+# All six, stated: the door-4 walk (BV16Y8C6eEWG) ends at F, so the
+# reference views need it. West to east; the order is assumed.
+ISLAND_LETTERS = "ABCDEF"
+ISLANDS = len(ISLAND_LETTERS)
 COUNTERS = 23  # per island, stated (138 in all); 12 on the west row, 11 east
 COUNTERS_WEST = 12  # numbered first: photo 284's F13-23 are the other row
 COUNTER_PITCH_M = 2.2  # survey of Chinese halls; consistent with photo 37
