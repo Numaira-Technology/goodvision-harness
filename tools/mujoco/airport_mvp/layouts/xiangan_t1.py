@@ -222,7 +222,9 @@ class XiangAnScene:
             return MEZZANINE_Z - MEZZANINE_SLAB_M
         return _roof_z(hall, x, y)
 
-    def build(self, hall: Hall, rng: random.Random) -> dict:
+    def build(self, hall: Hall, rng: random.Random, variation=None) -> dict:
+        """The hall as built; a variation changes nothing in it (its light
+        and people vary through lighting.py and scenario.py)."""
         island_xs = island_positions()
         shell(hall)
         boat(hall)

@@ -32,6 +32,7 @@ import av
 import labels
 import mujoco
 import numpy as np
+import sensor
 import world
 import world_mjcf
 from PIL import Image
@@ -207,7 +208,10 @@ def render_route(
     fps: int,
     video: bool = True,
     renderer_name: str = "filament",
+    camera_model: sensor.Sensor = sensor.IDEAL,
 ) -> dict:
+    """Render the walk; each frame passes through the camera model (sensor.py)
+    before encoding. Labels come from rays and do not see it."""
     data = mujoco.MjData(model)
     player = world_mjcf.Player(model, stage)
     events = world.events(stage)
@@ -225,13 +229,16 @@ def render_route(
     if container is not None:
         stream = container.add_stream("libx264", rate=fps)
         stream.width, stream.height, stream.pix_fmt = width, height, "yuv420p"
+        stream.options = {"crf": str(camera_model.crf)}
+    shutter = sensor.Camera(camera_model, seed=0)
     for t in times:
         frame_began = time.perf_counter()
         player.pose(data, t)
         mujoco.mj_forward(model, data)
         labeler.frame(data, t)
         if container is not None:
-            frame = av.VideoFrame.from_ndarray(renderer.render(data), format="rgb24")
+            pixels = shutter(renderer.render(data))
+            frame = av.VideoFrame.from_ndarray(pixels, format="rgb24")
             render_s += time.perf_counter() - frame_began
             container.mux(stream.encode(frame))
         pose = (*data.mocap_pos[camera], *data.mocap_quat[camera])
@@ -293,7 +300,19 @@ def main() -> None:
         action="store_true",
         help="compute labels.json and the camera trace without rendering video",
     )
+    parser.add_argument(
+        "--sensor",
+        type=Path,
+        help="the camera model as JSON (sensor.Sensor; scene.json's "
+        "variation.sensor); default: an ideal camera",
+    )
     args = parser.parse_args()
+    camera_model = sensor.IDEAL
+    if args.sensor is not None:
+        doc = json.loads(args.sensor.read_text())
+        camera_model = sensor.Sensor.from_json(
+            doc.get("variation", {}).get("sensor", doc)
+        )
 
     # The compiled scene is kept beside the output for inspection in MuJoCo's viewer.
     # The plan view cuts geoms by height, so it keeps them apart; walks draw
@@ -321,6 +340,7 @@ def main() -> None:
         args.fps,
         video=not args.labels_only,
         renderer_name=args.renderer,
+        camera_model=camera_model,
     )
     print(json.dumps(result, indent=2))
 

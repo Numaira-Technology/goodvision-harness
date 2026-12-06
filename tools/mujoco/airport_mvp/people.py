@@ -29,6 +29,7 @@ angle swings a hanging limb backward, so forward flexion is negative.
 from __future__ import annotations
 
 import math
+from typing import Protocol
 
 STANDARD_HEIGHT_M = 1.70
 BODY_RADIUS_M = 0.3
@@ -437,3 +438,83 @@ def heading_quat(yaw_deg: float, pitch_deg: float) -> tuple[float, float, float,
         math.sin(math.radians(pitch_deg) / 2),
     )
     return (cy * cp, -sy * sp, cy * sp, sy * cp)
+
+
+# The seam for better people. SKELETON is the contract: a body dresses it,
+# a motion source moves it, and record_world.py writes both into the world
+# recording (UsdSkel), which every renderer reads. Capsules and scripted
+# motion are the first of each; a skinned body or motion capture retargeted
+# onto SKELETON slots in without touching the scenario or the renderers.
+
+
+class Body(Protocol):
+    """How a person looks on SKELETON."""
+
+    def dress(
+        self, writer, root, actor: dict, bind: dict[str, list[float]], looks
+    ) -> None:
+        """Write the person's geometry under root, bound to its joints.
+
+        bind is each joint's position in the rest pose, by joint name;
+        looks(material, rgba) gives a material.
+        """
+        ...
+
+
+class Motion(Protocol):
+    """How SKELETON moves."""
+
+    def walk_cycle(self, cycles: float) -> tuple[list, tuple[float, float, float]]:
+        """Joint rotations and root translation at a point of the stride."""
+        ...
+
+    def stand(self, t: float, seed: float) -> list:
+        """Joint rotations of an idle stand at t."""
+        ...
+
+    def state(self, script: dict, t: float) -> dict:
+        """Where the person is and how it is posed at t: x, y, z, yaw_deg,
+        pitch_deg and rotations (one per joint), events included."""
+        ...
+
+
+class CapsuleBody:
+    """Rigid proxy shapes on the joints (PROXIES)."""
+
+    def dress(
+        self, writer, root, actor: dict, bind: dict[str, list[float]], looks
+    ) -> None:
+        parent = str(root.GetPath())
+        for joint, proxy, shape, centre, size, material, rgb in proxies(actor):
+            at = [b + c for b, c in zip(bind[joint], centre, strict=True)]
+            if shape == "capsule":
+                gprim = writer.capsule(parent, proxy, at, size[0], size[1])
+            elif shape == "sphere":
+                gprim = writer.sphere(parent, proxy, at, size[0])
+            elif shape == "ellipsoid":
+                gprim = writer.ellipsoid(parent, proxy, at, size)
+            elif shape == "box":
+                gprim = writer.box(parent, proxy, at, size)
+            else:
+                raise ValueError(f"{proxy}: no proxy shape {shape!r}; see PROXIES")
+            writer.proxy(
+                root, JOINT_NAMES.index(joint), gprim, looks(material, [*rgb, 1.0])
+            )
+
+
+class ScriptedMotion:
+    """Gaits and events written as joint-angle curves in this module."""
+
+    def walk_cycle(self, cycles: float) -> tuple[list, tuple[float, float, float]]:
+        return walk_cycle(cycles)
+
+    def stand(self, t: float, seed: float) -> list:
+        return joint_rotations(standing_joints(t, seed))
+
+    def state(self, script: dict, t: float) -> dict:
+        state = actor_state(script, t)
+        return {**state, "rotations": joint_rotations(state["joints"])}
+
+
+CAPSULES = CapsuleBody()
+SCRIPTED = ScriptedMotion()

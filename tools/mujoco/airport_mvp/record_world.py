@@ -181,7 +181,12 @@ def _joints() -> tuple[list[str], list]:
     return [j for j, _ in people.SKELETON], [t for _, t in people.SKELETON]
 
 
-def add_clips(writer: world.WorldWriter, actors: list[dict], duration_s: float) -> None:
+def add_clips(
+    writer: world.WorldWriter,
+    actors: list[dict],
+    duration_s: float,
+    motion: people.Motion = people.SCRIPTED,
+) -> None:
     """The shared walk and stand clips, long enough for every person."""
     joints, rest = _joints()
     codes_per_cycle = world.TIME_CODES_PER_SECOND  # one stride per clip second
@@ -198,7 +203,7 @@ def add_clips(writer: world.WorldWriter, actors: list[dict], duration_s: float) 
         joints,
         rest,
         (
-            (c, *people.walk_cycle(c / codes_per_cycle))
+            (c, *motion.walk_cycle(c / codes_per_cycle))
             for c in range(math.ceil(cycles * codes_per_cycle) + 1)
         ),
     )
@@ -210,11 +215,7 @@ def add_clips(writer: world.WorldWriter, actors: list[dict], duration_s: float) 
         joints,
         rest,
         (
-            (
-                c,
-                people.joint_rotations(people.standing_joints(world.seconds(c), 0.0)),
-                None,
-            )
+            (c, motion.stand(world.seconds(c), 0.0), None)
             for c in range(0, math.ceil(end) + step, step)
         ),
     )
@@ -250,33 +251,23 @@ def _continuous(q, previous):
 
 
 def add_person(
-    writer: world.WorldWriter, actor: dict, looks: Looks, duration_s: float
+    writer: world.WorldWriter,
+    actor: dict,
+    looks: Looks,
+    duration_s: float,
+    body: people.Body = people.CAPSULES,
+    motion: people.Motion = people.SCRIPTED,
 ) -> None:
     name, scale = actor["name"], actor["scale"]
     joints, rest = _joints()
     root, skel = writer.person(name, joints, rest, scale)
-    parent = str(root.GetPath())
     bind = {j.rsplit("/", 1)[-1]: [0.0, 0.0, 0.0] for j in joints}
     for joint, translation in people.SKELETON:
         name_j = joint.rsplit("/", 1)[-1]
         if "/" in joint:
             base = bind[joint.rsplit("/", 2)[-2]]
             bind[name_j] = [b + t for b, t in zip(base, translation, strict=True)]
-    for joint, proxy, shape, centre, size, material, rgb in people.proxies(actor):
-        at = [b + c for b, c in zip(bind[joint], centre, strict=True)]
-        if shape == "capsule":
-            gprim = writer.capsule(parent, proxy, at, size[0], size[1])
-        elif shape == "sphere":
-            gprim = writer.sphere(parent, proxy, at, size[0])
-        elif shape == "ellipsoid":
-            gprim = writer.ellipsoid(parent, proxy, at, size)
-        elif shape == "box":
-            gprim = writer.box(parent, proxy, at, size)
-        else:
-            raise ValueError(f"{proxy}: no proxy shape {shape!r}; see people.PROXIES")
-        writer.proxy(
-            root, people.JOINT_NAMES.index(joint), gprim, looks(material, [*rgb, 1.0])
-        )
+    body.dress(writer, root, actor, bind, looks)
 
     event = actor.get("event")
     if event is None and actor["kind"] == "loop":
@@ -290,8 +281,8 @@ def add_person(
         for t in [0.0, *corners, duration_s]:
             # A walker turns at once at a corner: the old heading up to it,
             # the new one from it on.
-            before = people.actor_state(actor, max(t - 1e-6, 0.0))
-            after = people.actor_state(actor, t + 1e-6)
+            before = motion.state(actor, max(t - 1e-6, 0.0))
+            after = motion.state(actor, t + 1e-6)
             position = (after["x"], after["y"], 0.0)
             if t in corners:
                 previous = _continuous(
@@ -307,7 +298,7 @@ def add_person(
         step = 1 / STAND_YAW_RATE_HZ
         for k in range(math.ceil(duration_s / step) + 1):
             t = k * step
-            state = people.actor_state(actor, t)
+            state = motion.state(actor, t)
             writer.person_pose(
                 root,
                 world.code(t),
@@ -333,14 +324,14 @@ def add_person(
     codes.add(math.ceil(world.code(duration_s)))
     samples = []
     for c in sorted(codes):
-        state = people.actor_state(actor, world.seconds(c))
+        state = motion.state(actor, world.seconds(c))
         writer.person_pose(
             root,
             c,
             (state["x"], state["y"], state["z"]),
             people.heading_quat(state["yaw_deg"], state["pitch_deg"]),
         )
-        samples.append((c, people.joint_rotations(state["joints"]), None))
+        samples.append((c, state["rotations"], None))
     writer.person_motion_baked(skel, joints, rest, samples)
 
 
@@ -350,11 +341,14 @@ def record(
     trace: Path | None = None,
     floor_textures: Path | None = None,
     screens: Path | None = None,
+    body: people.Body = people.CAPSULES,
+    motion: people.Motion = people.SCRIPTED,
 ) -> Path:
     """Write terminal/world.usdc (or out) and return its path.
 
     screens is where screen pictures and their font are kept; without it
-    screens show their flat colour.
+    screens show their flat colour. body and motion are how people look
+    and move (people.Body, people.Motion).
     """
     layout = json.loads((terminal / "layout.json").read_text())
     if layout.get("version") not in LAYOUT_VERSIONS:
@@ -388,9 +382,9 @@ def record(
     looks = Looks(writer, floor_textures, screens)
     _layout(writer, layout, looks)
     _lights(writer, layout["lights"])
-    add_clips(writer, actors, duration_s)
+    add_clips(writer, actors, duration_s, motion)
     for actor in actors:
-        add_person(writer, actor, looks, duration_s)
+        add_person(writer, actor, looks, duration_s, body, motion)
     far = 2 * math.hypot(hall["length"], hall["depth"], hall["height"]) / 2 + 10
     writer.camera(CAMERA_FOVY_DEG, CAMERA_ASPECT, CAMERA_NEAR_M, far, CAMERA_AXES)
     for t, position, quat in poses:

@@ -24,31 +24,40 @@ generated = importlib.import_module("layouts.generated")
 lighting = importlib.import_module("lighting")
 xiangan = importlib.import_module("layouts.xiangan_t1")
 people = importlib.import_module("people")
+variation = importlib.import_module("variation")
 
 ROBOT_HEIGHT_M = 1.2
 CLEARANCE_M = 0.5
 ROBOT_TO_PERSON_M = 1.2
 PERSON_TO_PERSON_M = 0.6
 # Each case is a scene and a seed: a dozen generated halls, and Xiang'an T1
-# with different people and events.
+# with different people and events; "-vary" cases draw a training clip's
+# variation (crowd, light, camera) from the seed, as produce.py --mode train.
 SCENES = {"terminal": generated.GeneratedScene(), "xiangan-t1": xiangan.SCENE}
-SEEDS = [f"terminal-{seed}" for seed in range(12)] + [
-    f"xiangan-t1-{seed}" for seed in range(4)
-]
+SEEDS = (
+    [f"terminal-{seed}" for seed in range(12)]
+    + [f"xiangan-t1-{seed}" for seed in range(4)]
+    + [f"terminal-vary-{seed}" for seed in range(4)]
+    + [f"xiangan-t1-vary-{seed}" for seed in range(2)]
+)
 
 
-def _case(seed: int | str) -> tuple[str, object, int]:
-    """'xiangan-t1-3' -> its directory name, scene and seed; an int is generated."""
+def _case(seed: int | str) -> tuple[str, object, int, object]:
+    """'xiangan-t1-3' -> its directory name, scene, seed and variation; an int
+    is a generated hall."""
     if isinstance(seed, int):
         seed = f"terminal-{seed}"
     scene, number = seed.rsplit("-", 1)
-    return seed, SCENES[scene], int(number)
+    varied = scene.endswith("-vary")
+    scene = scene.removesuffix("-vary")
+    vary = variation.sample(int(number)) if varied else variation.DEMO
+    return seed, SCENES[scene], int(number), vary
 
 
 def generate(tmp_path: Path, seed: int | str) -> tuple[list[dict], dict, list[dict]]:
-    name, scene, number = _case(seed)
+    name, scene, number, vary = _case(seed)
     out = tmp_path / name
-    scenario.generate(out, seed=number, scene=scene)
+    scenario.generate(out, seed=number, scene=scene, variation=vary)
     objects = json.loads((out / "layout.json").read_text())["objects"]
     route = json.loads((out / "route.json").read_text())
     actors = json.loads((out / "people.json").read_text())["actors"]
@@ -285,7 +294,12 @@ def test_islands_have_the_photographed_dimensions(tmp_path: Path, seed: str) -> 
         )
 
 
-@pytest.mark.parametrize("seed", SEEDS[:4] + SEEDS[-2:])
+# The standard holds the hall as designed; a training clip's variation
+# dims, brightens and tints it on purpose (variation.sample).
+DESIGN_SEEDS = [seed for seed in SEEDS if "-vary-" not in seed]
+
+
+@pytest.mark.parametrize("seed", DESIGN_SEEDS[:4] + DESIGN_SEEDS[-2:])
 def test_luminaires_light_the_floor_as_gb_50034_asks(tmp_path: Path, seed: str) -> None:
     """GB 50034-2013 table 5.3.10: departure hall 200 lx on the floor, U0 0.40.
 

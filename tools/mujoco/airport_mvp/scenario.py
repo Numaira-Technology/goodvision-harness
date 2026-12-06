@@ -22,6 +22,8 @@ from pathlib import Path
 from hall import COUNTER_FACE_M, SIDE, Hall, Scene, counter_ys, frange, maze_rows
 from layouts.generated import GeneratedScene
 from lighting import light_hall
+from variation import DEMO, Variation
+from variation import sample as sample_variation
 
 LAYOUT_SCHEMA = "goodvision.sim.layout"
 LAYOUT_VERSION = 5  # 2: every object has a semantic class; 3: lights; 4: screens;
@@ -116,7 +118,15 @@ def dresser(rng: random.Random):
     return dress
 
 
-def place_people(hall: Hall, layout: dict, rng: random.Random) -> list[dict]:
+def _crowd(n: int, scale: float, most: int | None = None) -> int:
+    """n people scaled by the crowd's density, at most most."""
+    n = round(n * scale)
+    return n if most is None else min(n, most)
+
+
+def place_people(
+    hall: Hall, layout: dict, rng: random.Random, crowd: float = 1.0
+) -> list[dict]:
     """Walkers loop beside each robot corridor; others queue at counters.
 
     Walkers keep to the landside side of the main aisle, the airside side of
@@ -131,15 +141,21 @@ def place_people(hall: Hall, layout: dict, rng: random.Random) -> list[dict]:
     y_c, y_d = lanes["y_far"] + 1.8, lanes["y_far"] + 2.7
     x_far = layout["island_xs"][0] - 4
     loops = [
-        ([[xw, y_a], [xe, y_a], [xe, y_b], [xw, y_b]], rng.randint(4, 8)),
-        ([[x_far, y_c], [xe, y_c], [xe, y_d], [x_far, y_d]], rng.randint(2, 5)),
+        (
+            [[xw, y_a], [xe, y_a], [xe, y_b], [xw, y_b]],
+            _crowd(rng.randint(4, 8), crowd),
+        ),
+        (
+            [[x_far, y_c], [xe, y_c], [xe, y_d], [x_far, y_d]],
+            _crowd(rng.randint(2, 5), crowd),
+        ),
     ]
     y0, y1 = layout["island_y0"] + 1.0, layout["island_y0"] + hall.island_length - 1
     for x in lanes["aisle_xs"]:
         loops.append(
             (
                 [[x - 3.2, y0], [x - 1.8, y0], [x - 1.8, y1], [x - 3.2, y1]],
-                rng.randint(1, 3),
+                _crowd(rng.randint(1, 3), crowd),
             )
         )
 
@@ -168,15 +184,17 @@ def place_people(hall: Hall, layout: dict, rng: random.Random) -> list[dict]:
         for side in (-1, 1):
             face = cx + side * COUNTER_FACE_M
             facing = 180.0 if side > 0 else 0.0
+            desks = counter_ys(hall, y0)
             # The served passenger stands 0.7 m from the desk.
             places = [
                 (face + side * 0.7, y, facing)
-                for y in rng.sample(counter_ys(hall, y0), rng.randint(1, 4))
+                for y in rng.sample(desks, _crowd(rng.randint(1, 4), crowd, len(desks)))
             ]
             # Others wait in the maze lanes, facing along the lane.
             for front, back in itertools.pairwise(rows):
                 lane_x = face + side * (front + back) / 2
-                for y in rng.sample(spots, rng.randint(0, 4)):
+                n = _crowd(rng.randint(0, 4), crowd, len(spots))
+                for y in rng.sample(spots, n):
                     places.append((lane_x, y, rng.choice([90.0, -90.0])))
             for n, (x, y, yaw) in enumerate(places):
                 actor = dress(f"queue_{k}_{SIDE[side]}_{n}")
@@ -304,22 +322,26 @@ def generate(
     speed: float = 1.2,
     max_seconds: float | None = None,
     events: tuple[str, ...] = EVENT_TYPES,
+    variation: Variation = DEMO,
 ) -> dict:
     """Write layout.json, route, people and events; return the report.
 
     The scene builds the hall (default: a seeded GeneratedScene); the seed
-    then places people and events in it.
+    then places people and events in it. The variation sets the colours,
+    light, crowd and camera (variation.DEMO: as the site looks).
     """
     scene = scene or GeneratedScene()
     rng = random.Random(seed)
     hall = scene.hall(rng)
-    layout = scene.build(hall, rng)
+    layout = scene.build(hall, rng, variation)
     waypoints = patrol_route(hall, layout, speed, turn_s=1.5)
     if max_seconds is not None:
         waypoints = [w for w in waypoints if w["t_s"] <= max_seconds]
     # People draw from their own stream, so adding them leaves the hall and
     # route of an existing seed unchanged.
-    actors = place_people(hall, layout, random.Random(f"{seed}-people"))
+    actors = place_people(
+        hall, layout, random.Random(f"{seed}-people"), variation.crowd_scale
+    )
     events_rng = random.Random(f"{seed}-events")
     staged, event_actors = place_events(
         hall, layout, waypoints, list(events), events_rng, dresser(events_rng)
@@ -334,14 +356,14 @@ def generate(
         "hall": {"length": hall.length, "depth": hall.depth, "height": hall.height},
         "objects": hall.objects,
         # Its own stream, so lighting leaves the hall, people and route alone.
-        "lights": light_hall(hall, random.Random(f"{seed}-lights"), scene),
+        "lights": light_hall(hall, random.Random(f"{seed}-lights"), scene, variation),
     }
     (out / "layout.json").write_text(json.dumps(layout_doc, indent=1) + "\n")
     (out / "people.json").write_text(json.dumps({"actors": actors}, indent=2) + "\n")
     (out / "events.json").write_text(json.dumps({"events": staged}, indent=2) + "\n")
     route = {
-        "camera_height_m": 0.66,
-        "camera_pitch_deg": 15,
+        "camera_height_m": variation.camera_height_m,
+        "camera_pitch_deg": variation.camera_pitch_deg,
         "speed_m_s": speed,
         "waypoints": waypoints,
     }
@@ -356,6 +378,7 @@ def generate(
         "objects": len(hall.objects),
         "people": len(actors),
         "events": [e["type"] for e in staged],
+        "variation": variation.to_json(),
         "route_s": waypoints[-1]["t_s"],
         "bounds_min_m": [-hall.length / 2 - 0.4, -0.2, -0.1],
         "bounds_max_m": [hall.length / 2 + 0.4, hall.depth + 0.2, hall.height + 0.2],
@@ -394,6 +417,12 @@ def main() -> None:
     )
     parser.add_argument("--speed", type=float, default=1.2, help="patrol speed (m/s)")
     parser.add_argument(
+        "--vary",
+        action="store_true",
+        help="draw colours, light, crowd and camera from the seed (training); "
+        "default: the site as it looks (demo)",
+    )
+    parser.add_argument(
         "--max-seconds", type=float, help="truncate the route to this duration"
     )
     parser.add_argument(
@@ -409,7 +438,10 @@ def main() -> None:
     scene = layouts()[args.layout] or GeneratedScene(
         args.length, args.depth, args.islands
     )
-    report = generate(args.out, args.seed, scene, args.speed, args.max_seconds, events)
+    variation = sample_variation(args.seed) if args.vary else DEMO
+    report = generate(
+        args.out, args.seed, scene, args.speed, args.max_seconds, events, variation
+    )
     print(json.dumps(report))
 
 

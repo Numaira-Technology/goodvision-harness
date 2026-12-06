@@ -1,6 +1,8 @@
 """A seeded departure hall: the placement rules of a generic Chinese
-terminal, from which a seed draws the island count, dimensions, zone
-positions and colours. The same seed always yields the same hall.
+terminal, from which a seed draws the island count, dimensions and zone
+positions. Islands are the check-in island asset (assets/checkin.py), its
+dimensions drawn per seed; colours come from the variation (variation.py).
+The same seed and variation always yield the same hall.
 """
 
 from __future__ import annotations
@@ -11,44 +13,9 @@ from dataclasses import dataclass
 
 from assets import CheckinIsland, IslandLooks, Pod, Pose, Ring, checkin_island
 from hall import COUNTER_FACE_M, Hall, counter_offsets, frange
+from variation import Variation
 
-# Xiamen Xiang'an T1 (2026 photos): white islands, dark wayfinding panels,
-# the orange-red of its wood-grain ceiling slats.
-XIANGAN_PALETTE = {
-    "island": "0.92 0.92 0.91 1",
-    "sign": "0.13 0.15 0.16 1",
-    "accent": "0.78 0.36 0.22 1",
-}
-PALETTES = [
-    XIANGAN_PALETTE,
-    {
-        "island": "0.20 0.36 0.62 1",
-        "sign": "0.95 0.75 0.10 1",
-        "accent": "0.10 0.55 0.45 1",
-    },
-    {
-        "island": "0.55 0.18 0.20 1",
-        "sign": "0.95 0.95 0.95 1",
-        "accent": "0.85 0.45 0.10 1",
-    },
-    {
-        "island": "0.25 0.25 0.28 1",
-        "sign": "0.20 0.70 0.95 1",
-        "accent": "0.90 0.80 0.20 1",
-    },
-    {
-        "island": "0.10 0.45 0.35 1",
-        "sign": "0.95 0.60 0.15 1",
-        "accent": "0.30 0.35 0.70 1",
-    },
-]
-
-
-# Xiamen Xiang'an T1, from photos published at its fit-out (2026-01) and
-# trial runs (2026-11): white tree columns ("开花柱") branching into the
-# ceiling, a band of orange-red wood-grain slats ("602 根木纹方通" shaping a
-# dragon boat), a 360-degree LED ring screen over every check-in island and
-# rows of white self-service kiosks.
+# Tree columns as Xiang'an's ("开花柱"): a white trunk branching into the ceiling.
 FLOWER_TRUNK_RADIUS_M = 0.55
 FLOWER_BRANCH_RADIUS_M = 0.32
 FLOWER_SPLIT = 0.62  # of the ceiling height, where the branches start
@@ -149,9 +116,8 @@ def sample_island(hall: Hall, rng: random.Random) -> CheckinIsland:
     )
 
 
-def build_hall(hall: Hall, rng: random.Random) -> dict:
-    # Half the halls take Xiang'an's colours, the customer's terminal.
-    palette = PALETTES[0] if rng.random() < 0.5 else rng.choice(PALETTES[1:])
+def build_hall(hall: Hall, rng: random.Random, variation: Variation) -> dict:
+    palette = variation.palette
     L, D, H = hall.length, hall.depth, hall.height
     x0 = -L / 2
 
@@ -277,7 +243,9 @@ def build_hall(hall: Hall, rng: random.Random) -> dict:
     # Column grid on the island lines, every column_spacing along Y, leaving
     # the landside aisle and the security lanes clear.
     for i, x in enumerate(column_xs):
-        for j, y in enumerate(frange(hall.column_spacing + shift, D, hall.column_spacing)):
+        for j, y in enumerate(
+            frange(hall.column_spacing + shift, D, hall.column_spacing)
+        ):
             if abs(x - sec_x) < 9 and y < 14 + lanes * 5:
                 continue
             flower_column(hall, f"column_{i}_{j}", x, y)
@@ -394,8 +362,8 @@ class GeneratedScene:
             hall.islands = self.islands or rng.randint(4, max(4, hall.max_islands()))
         return hall
 
-    def build(self, hall: Hall, rng: random.Random) -> dict:
-        return build_hall(hall, rng)
+    def build(self, hall: Hall, rng: random.Random, variation: Variation) -> dict:
+        return build_hall(hall, rng, variation)
 
     def ceiling_z(self, hall: Hall, x: float, y: float) -> float | None:
         return hall.height

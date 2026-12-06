@@ -12,6 +12,7 @@ import math
 import random
 
 from hall import DOWN, Hall, Scene, frange
+from variation import DEMO, Variation
 
 # Lighting by GB 50034-2013, table 5.3.10: a departure hall needs 200 lx on
 # the floor with uniformity U0 >= 0.40 (check-in 300 lx at 0.75 m, security
@@ -67,15 +68,18 @@ def floor_illuminance(lights: dict, x: float, y: float) -> float:
     return total
 
 
-def light_hall(hall: Hall, rng: random.Random, scene: Scene) -> dict:
+def light_hall(
+    hall: Hall, rng: random.Random, scene: Scene, variation: Variation = DEMO
+) -> dict:
     """Daylight and a grid of ceiling luminaires, as physical quantities.
 
     The grid skips where the scene's roof is open, and hangs each luminaire
     under the ceiling above it; the scene's own fittings (Hall.downlight)
     follow, with the grid's colour temperature.
     """
-    cct = round(rng.uniform(*LED_CCT_K), -1)
-    flux = round(luminaire_flux_lm(DEPARTURE_HALL_LUX, LUMINAIRE_SPACING_M))
+    cct = variation.led_cct_k or round(rng.uniform(*LED_CCT_K), -1)
+    scale = variation.luminaire_scale
+    flux = round(luminaire_flux_lm(DEPARTURE_HALL_LUX, LUMINAIRE_SPACING_M) * scale)
     half = LUMINAIRE_SPACING_M / 2
     grid = itertools.product(
         frange(-hall.length / 2 + half, hall.length / 2, LUMINAIRE_SPACING_M),
@@ -98,7 +102,7 @@ def light_hall(hall: Hall, rng: random.Random, scene: Scene) -> dict:
             {
                 "name": f"downlight_{len(luminaires)}",
                 "pos": [round(x, 3), round(y, 3), round(z, 3)],
-                "flux_lm": round(lumens),
+                "flux_lm": round(lumens * scale),
                 "beam_half_angle_deg": beam,
                 "aim": [round(a, 4) for a in aim],
                 "cct_k": cct,
@@ -106,9 +110,9 @@ def light_hall(hall: Hall, rng: random.Random, scene: Scene) -> dict:
         )
     return {
         "daylight": {
-            "sun_lux": SUN_LUX,
+            "sun_lux": SUN_LUX * variation.daylight_scale,
             "sun_direction": list(SUN_DIRECTION),
-            "sky_lux": SKY_LUX,
+            "sky_lux": SKY_LUX * variation.daylight_scale,
         },
         "luminaires": luminaires,
     }
