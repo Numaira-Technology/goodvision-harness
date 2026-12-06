@@ -188,20 +188,31 @@ def _colour(doc: dict, classes: np.ndarray) -> Image.Image:
     return Image.fromarray(image)
 
 
-def sheet(
-    doc: dict, rows: list[tuple[str, np.ndarray | None, np.ndarray, np.ndarray]]
-) -> Image.Image:
+TILES = (
+    "photo",
+    "reference labels (reviewed)",
+    "render: class per pixel",
+    "render, reference outlines in black",
+)
+
+
+def sheet(doc: dict, rows: list, report: dict) -> Image.Image:
     """Per view: the photo, its labels, the render's classes, and the
-    reference's outlines over the render's classes."""
+    reference's outlines over the render's classes; each tile titled, each
+    view with its IoU per class, and a colour legend at the foot."""
     h, w = rows[0][2].shape
     scale = 0.5
     tw, th = int(w * scale), int(h * scale)
-    out = Image.new("RGB", (2 * tw, len(rows) * (2 * th + 24)), (255, 255, 255))
+    title, caption, legend = 22, 18, 30
+    block = title + 2 * (caption + th)
+    out = Image.new("RGB", (2 * tw, len(rows) * block + legend), (255, 255, 255))
     draw = ImageDraw.Draw(out)
     for r, (name, photo, reference, render) in enumerate(rows):
-        y = r * (2 * th + 24)
-        draw.text((4, y + 4), name, fill=(0, 0, 0))
-        y += 24
+        y = r * block
+        ious = report["views"][name]["classes"]
+        line = "  ".join(f"{c} {v['iou']:.2f}" for c, v in ious.items())
+        draw.text((4, y + 4), f"{name}   IoU: {line}", fill=(0, 0, 0))
+        y += title
         edges = np.zeros_like(reference, bool)
         edges[:-1] |= reference[:-1] != reference[1:]
         edges[:, :-1] |= reference[:, :-1] != reference[:, 1:]
@@ -214,7 +225,16 @@ def sheet(
             Image.fromarray(overlay),
         ]
         for k, tile in enumerate(tiles):
-            out.paste(tile.resize((tw, th)), ((k % 2) * tw, y + (k // 2) * th))
+            x0, y0 = (k % 2) * tw, y + (k // 2) * (caption + th)
+            draw.text((x0 + 4, y0 + 3), TILES[k], fill=(0, 0, 0))
+            out.paste(tile.resize((tw, th)), (x0, y0 + caption))
+    x, y = 4, len(rows) * block + 8
+    keys = [*PALETTE.items(), ("not in the reference", (60, 60, 60))]
+    keys.append(("not compared", (255, 255, 255)))
+    for name, colour in keys:
+        draw.rectangle([x, y, x + 14, y + 14], fill=colour, outline=(0, 0, 0))
+        draw.text((x + 18, y + 2), name, fill=(0, 0, 0))
+        x += 18 + 7 * len(name) + 14
     return out
 
 
@@ -251,7 +271,7 @@ def main() -> None:
             photo = np.asarray(frame)
         rows.append((view["name"], photo, reference, render))
     (args.out / "layer1.json").write_text(json.dumps(report, indent=2) + "\n")
-    sheet(doc, rows).save(args.out / "layer1.jpg", quality=88)
+    sheet(doc, rows, report).save(args.out / "layer1.jpg", quality=88)
     print(json.dumps(report, indent=2))
 
 
