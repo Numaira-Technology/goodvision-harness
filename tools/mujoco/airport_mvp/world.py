@@ -685,6 +685,23 @@ def validate(stage: Usd.Stage) -> list[str]:
     return problems
 
 
+def daylight(stage: Usd.Stage) -> tuple[float, tuple[float, float, float], float]:
+    """(the sun's lux, the direction toward it, the sky's lux) from
+    /World/Lights; nothing for a world without them."""
+    sun, to_sun, sky = 0.0, (0.0, 0.0, 1.0), 0.0
+    for prim in stage.GetPrimAtPath("/World/Lights").GetChildren():
+        value = prim.GetAttribute("goodvision:photometric:intensity").Get()
+        if prim.IsA(UsdLux.DistantLight):
+            matrix = UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(
+                Usd.TimeCode.Default()
+            )
+            aim = matrix.TransformDir(Gf.Vec3d(0, 0, -1)).GetNormalized()
+            sun, to_sun = value, (-aim[0], -aim[1], -aim[2])
+        elif prim.IsA(UsdLux.DomeLight):
+            sky = value
+    return sun, to_sun, sky
+
+
 # -- looks and surfaces -------------------------------------------------------
 
 

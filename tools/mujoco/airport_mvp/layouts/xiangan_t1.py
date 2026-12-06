@@ -300,7 +300,7 @@ def shell(hall: Hall) -> None:
         "facade_landside",
         (0, -0.1, H / 2),
         (L / 2, 0.1, H / 2),
-        "facade_glass",
+        "glass",
         cls="glass_facade",
     )
     # Airside the hall goes on over the mezzanine: no sky is seen there

@@ -100,13 +100,17 @@ Filament renders the luminaires in their colour temperature, white-balanced
 to their median as a camera would, and each reaches as far as it still puts
 5 lx on a surface. The sun casts shadows, and glass casts none, so daylight
 comes in through the skylights, dimmed by the glazing's transmittance (0.5).
-Glass glows as what is seen through it: the skylights the sky, the facades
-the outdoors (about 700 cd/m2), so neither reads black.
+`lighting.Daylight` is the one model of the outdoors: the sun, a CIE
+overcast sky and the paving. Materials describe glazing as glass only;
+since Filament draws nothing outside, `world_mjcf` makes facades and
+skylights glow as the outdoors through them (by day about 1000 and 3000
+cd/m2), so they follow the daylight's variation and never read black.
 
 Filament draws no light between surfaces. `bake.py` gathers it when the
 world is recorded: Warp casts 64 rays from points on each part (and a 2 m
 grid on the floor) and follows three bounces of the luminaires' and the
-sun's light, plus the sky through the glazing, about 12 s for Xiang'an on
+sun's light, plus the same daylight model's sky and ground through the
+glazing, about 12 s for Xiang'an on
 a laptop CPU. Each part keeps its indirect illuminance in lux
 (`GoodvisionBakedLightAPI`). The floor's becomes a uniform image light, and
 each part's light beyond that a glow of its own colour, in steps of 1/8

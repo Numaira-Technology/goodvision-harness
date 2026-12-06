@@ -42,28 +42,19 @@ MATERIALS: dict[str, Material] = {
     # walk). 0.12 keeps the polish and softens that; Blender is unaffected.
     "stone_floor": Material("1 1 1 1", 1.0, reflectance=0.12),
     "ceiling": Material("0.92 0.92 0.90 1", 0.8),
-    # Overcast sky (about 4000 cd/m2) through glazing and louvres (about
-    # 0.5): 2000 cd/m2, so daylight, not downlights, lights the hall by day.
-    "skylight": Material("1 1 0.97 1", 1.0, glow_nits=2000.0),
+    # Glazing is described as glass, never as a light: how bright it looks
+    # from inside is the daylight through it, which a renderer that draws
+    # no outdoors adds by the part's class (lighting.Daylight.glazing_nits).
+    # A white diffuser under a skylight, as a generated hall's.
+    "skylight": Material("1 1 0.97 1", 1.0),
     # Facade glass lets daylight in: mostly transparent, faintly blue-green.
     # Glass is clear and smooth: what light it stops, it absorbs or reflects
     # specularly, so its opaque share is near black, not a pale diffuse
     # colour, which daylight would light into a white sheet. A facade box
     # has two faces: 0.65 each, about 0.42 through, as double glazing.
     "glass": Material("0.03 0.04 0.04 0.35", 0.05),
-    # The same glass in the facade, seen from inside: the outdoors through
-    # it. Looking out level, half the view is overcast sky near the horizon
-    # (about 1500 cd/m2) and half paving lit by it (albedo 0.2 under 20,000
-    # lx: about 1300 cd/m2), through GLAZING_TRANSMITTANCE: about 700 cd/m2,
-    # far above the hall, so it reads white (photo 286). Filament draws no
-    # outdoors behind it, only black. The glow multiplies the glass's own
-    # dark colour (luminance 0.038): 18,400 x 0.038 = 700 cd/m2.
-    "facade_glass": Material("0.03 0.04 0.04 0.35", 0.05, glow_nits=18_400.0),
-    # Fritted low-E skylight glazing (GLAZING_TRANSMITTANCE). Seen from
-    # below it is the sky through it, as bright as "skylight" (photos 58, 71).
-    "skylight_glass": Material(
-        f"0.92 0.92 0.92 {1 - GLAZING_TRANSMITTANCE}", 0.3, glow_nits=2000.0
-    ),
+    # Fritted low-E skylight glazing (GLAZING_TRANSMITTANCE; photos 58, 71).
+    "skylight_glass": Material(f"0.92 0.92 0.92 {1 - GLAZING_TRANSMITTANCE}", 0.3),
     "wall": Material("0.80 0.80 0.78 1", 0.6),
     "door": Material("0.20 0.22 0.25 1", 0.3, metallic=0.6),
     "asphalt": Material("0.07 0.07 0.07 1", 0.9),  # road surface, albedo ~0.07

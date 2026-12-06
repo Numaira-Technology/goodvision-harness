@@ -19,7 +19,6 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import lighting
-import materials
 import numpy as np
 import world  # registers our USD schemas before any other pxr use
 from pxr import Gf, Usd, UsdGeom, UsdLux, UsdShade, UsdSkel
@@ -372,15 +371,24 @@ def looks(stage: Usd.Stage) -> dict[str, MjMaterial]:
 
 
 def layout_looks(stage: Usd.Stage) -> dict[str, MjMaterial]:
-    """Each layout prim's look by prim name, with its baked light beyond the
-    floor's as a glow (MjMaterial.lit)."""
+    """Each layout prim's look by prim name. Its baked light beyond the
+    floor's becomes a glow (MjMaterial.lit). Filament draws nothing outside
+    the hall, so glazing glows as the daylit outdoors seen through it
+    (lighting.Daylight.glazing_nits); a path tracer would not need it."""
     base = looks(stage)
     ambient = ambient_lux(stage)
+    daylight = lighting.Daylight(*world.daylight(stage))
     out = {}
     for prim in stage.GetPrimAtPath("/World/Layout").GetChildren():
         look = base[world.bound_look(prim).GetPrim().GetName()]
+        glazing = daylight.glazing_nits(world.semantic_class(prim))
         indirect = _indirect_lux(prim)
-        out[prim.GetName()] = look if indirect is None else look.lit(indirect - ambient)
+        if glazing is not None:
+            nits = round(glazing)
+            look = replace(look, name=f"{look.name}_daylit{nits}", glow=(nits,) * 3)
+        elif indirect is not None:
+            look = look.lit(indirect - ambient)
+        out[prim.GetName()] = look
     return out
 
 
@@ -388,20 +396,17 @@ def _lights(stage: Usd.Stage, ambient: float | None = None) -> list[str]:
     """MJCF lights; the image light carries ambient lux (by default the
     stage's baked floor light, ambient_lux)."""
     ambient_lux_ = ambient_lux(stage) if ambient is None else ambient
+    daylight = lighting.Daylight(*world.daylight(stage))
     out = []
     white = _white_point(stage)
     for prim in stage.GetPrimAtPath("/World/Lights").GetChildren():
         intensity = prim.GetAttribute("goodvision:photometric:intensity").Get()
         if prim.IsA(UsdLux.DistantLight):
-            matrix = UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(
-                Usd.TimeCode.Default()
-            )
-            direction = matrix.TransformDir(Gf.Vec3d(0, 0, -1))
+            direction = [-c for c in daylight.to_sun]
             out.append(
                 f'<light directional="true" pos="0 0 40" dir="{_fmt(direction)}" '
                 f'diffuse="{_balanced(SUN_CCT_K, white, SUN_CLASSIC_DIFFUSE)}" '
-                f'intensity="{intensity * materials.GLAZING_TRANSMITTANCE:g}" '
-                'castshadow="true"/>'
+                f'intensity="{daylight.sun_indoors_lux:g}" castshadow="true"/>'
             )
         elif prim.IsA(UsdLux.DomeLight):
             fill = ambient_lux_ / FILAMENT_IBL_LUX

@@ -2,7 +2,8 @@
 
 Shared by every layout: the grid of downlights sized by the lumen method,
 hung under the scene's ceiling, plus the fittings a scene adds itself
-(Hall.downlight). Needs only the standard library.
+(Hall.downlight), and the daylight outside (Daylight). Needs only the
+standard library.
 """
 
 from __future__ import annotations
@@ -10,8 +11,10 @@ from __future__ import annotations
 import itertools
 import math
 import random
+from dataclasses import dataclass
 
 from hall import DOWN, Hall, Scene, frange
+from materials import GLAZING_TRANSMITTANCE
 from variation import DEMO, Variation
 
 # Lighting by GB 50034-2013, table 5.3.10: a departure hall needs 200 lx on
@@ -32,6 +35,51 @@ LED_CCT_K = (3500, 4000)
 SUN_LUX = 20000.0
 SUN_DIRECTION = (0.3, 0.4, -1.0)
 SKY_LUX = 15000.0
+GROUND_ALBEDO = 0.2  # paving outside the glazing (assumed, typical)
+# Parts whose glass shows the daylit outdoors, and which way one looks
+# through them from the floor: skylights up at the sky, facades level, at
+# the sky's horizon above and the ground below.
+GLAZING_VIEWS = {"skylight": "up", "glass_facade": "level"}
+
+
+@dataclass(frozen=True)
+class Daylight:
+    """The outdoors as the world records it (/World/Lights): the sun's
+    illuminance on a surface facing it and the direction toward it, and the
+    sky's on the horizontal. The sky is CIE overcast: its luminance at
+    elevation e is Lz (1 + 2 sin e) / 3, Lz = 9 E / (7 pi), so its zenith
+    is three times its horizon. Everything indoors comes through glazing of
+    GLAZING_TRANSMITTANCE."""
+
+    sun_lux: float
+    to_sun: tuple[float, float, float]
+    sky_lux: float
+
+    @property
+    def sun_indoors_lux(self) -> float:
+        return self.sun_lux * GLAZING_TRANSMITTANCE
+
+    def sky_nits(self, sin_elevation):
+        """The sky's luminance; works on arrays too."""
+        zenith = 9 * self.sky_lux / (7 * math.pi)
+        return zenith * (1 + 2 * sin_elevation) / 3
+
+    def ground_nits(self) -> float:
+        """The paving outside, lit by the sun and the sky (Lambertian)."""
+        sun = self.sun_lux * max(self.to_sun[2], 0.0)
+        return GROUND_ALBEDO * (sun + self.sky_lux) / math.pi
+
+    def glazing_nits(self, semantic_class: str | None) -> float | None:
+        """How bright a part's glass looks from inside, the outdoors through
+        it; None for a part that is not glazing (GLAZING_VIEWS)."""
+        view = GLAZING_VIEWS.get(semantic_class or "")
+        if view is None:
+            return None
+        if view == "up":
+            seen = self.sky_nits(1.0)
+        else:
+            seen = (self.sky_nits(0.0) + self.ground_nits()) / 2
+        return GLAZING_TRANSMITTANCE * seen
 
 
 def luminaire_flux_lm(target_lux: float, spacing_m: float) -> float:

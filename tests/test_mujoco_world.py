@@ -298,3 +298,23 @@ def test_the_batched_layout_stops_rays_where_its_geoms_do(terminal: Path, compil
         agree += abs(distances[0] - distances[1]) < 0.05 + 0.02 * distances[0]
     assert hits > 300
     assert agree >= 0.98 * hits, f"{hits - agree} of {hits} rays disagree"
+
+
+def test_glazing_glows_as_the_daylight_through_it(terminal: Path) -> None:
+    """Filament draws nothing outside the hall: world_mjcf gives a facade
+    or skylight the outdoors' luminance through its glass, from the
+    world's own sun and sky, so it follows the daylight's variation."""
+    stage = world.open_world(terminal / "world.usdc")
+    lighting = importlib.import_module("lighting")
+    daylight = lighting.Daylight(*world.daylight(stage))
+    looks = world_mjcf.layout_looks(stage)
+    glazing = {
+        prim.GetName(): world.semantic_class(prim)
+        for prim in stage.GetPrimAtPath("/World/Layout").GetChildren()
+        if world.semantic_class(prim) in lighting.GLAZING_VIEWS
+    }
+    assert glazing, "the hall has no facade or skylight to check"
+    for name, cls in glazing.items():
+        assert max(looks[name].glow) == pytest.approx(
+            daylight.glazing_nits(cls), abs=1
+        ), f"{name} ({cls}) glows {looks[name].glow}; see world_mjcf.layout_looks"

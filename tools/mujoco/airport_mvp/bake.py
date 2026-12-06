@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import math
 
-import materials
+import lighting
 import numpy as np
 import warp as wp
 import world
@@ -38,7 +38,6 @@ FLOOR_CELL_M = 2.0
 SEEN_FROM_BELOW_M = 3.0
 # Rays from a point buried in another part end within this: not a face.
 BURIED_M = 0.02
-GROUND_ALBEDO = 0.2  # paving outside the glazing (assumed, typical)
 
 
 @wp.kernel
@@ -62,7 +61,7 @@ def _cast(
 class Scene:
     """The layout's opaque parts as one triangle mesh, and what each is."""
 
-    def __init__(self, stage: Usd.Stage) -> None:
+    def __init__(self, stage: Usd.Stage, daylight: lighting.Daylight) -> None:
         cache = UsdGeom.XformCache(Usd.TimeCode.Default())
         self.prims, points, normals, faces, owner = [], [], [], [], []
         self.albedo, self.glow, self.floor = [], [], []
@@ -75,7 +74,9 @@ class Scene:
             p, n, f = world.world_surface(prim, matrix)
             self.prims.append(prim)
             self.albedo.append(look.albedo)
-            self.glow.append(look.glow_nits)
+            # Glazing that is opaque here (a diffuser) glows as the sky.
+            glazing = daylight.glazing_nits(world.semantic_class(prim))
+            self.glow.append(look.glow_nits if glazing is None else glazing)
             self.floor.append(world.semantic_class(prim) == "floor")
             points.append(p)
             normals.append(n)
@@ -193,32 +194,23 @@ def _hemisphere(normals: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     )
 
 
-def _lights(stage: Usd.Stage):
-    """(sun lux, direction toward the sun, sky lux, luminaires as arrays of
-    position, aim, cos of the cone's half angle, candela)."""
-    sun_lux, to_sun, sky_lux, spots = 0.0, np.array([0, 0, 1.0]), 0.0, []
+def _luminaire_array(stage: Usd.Stage) -> np.ndarray:
+    """The luminaires as arrays of position, aim, cos of the cone's half
+    angle and candela."""
+    spots = []
     for prim in stage.GetPrimAtPath("/World/Lights").GetChildren():
+        if not prim.IsA(UsdLux.SphereLight):
+            continue
         value = prim.GetAttribute("goodvision:photometric:intensity").Get()
         matrix = UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(
             Usd.TimeCode.Default()
         )
         aim = np.array(matrix.TransformDir(Gf.Vec3d(0, 0, -1)).GetNormalized())
-        if prim.IsA(UsdLux.DistantLight):
-            sun_lux, to_sun = value, -aim
-        elif prim.IsA(UsdLux.DomeLight):
-            sky_lux = value
-        elif prim.IsA(UsdLux.SphereLight):
-            cone = UsdLux.ShapingAPI(prim).GetShapingConeAngleAttr().Get()
-            spots.append(
-                (
-                    *matrix.ExtractTranslation(),
-                    *aim,
-                    math.cos(math.radians(cone)),
-                    value,
-                )
-            )
-    spots = np.array(spots).reshape(-1, 8)
-    return sun_lux, to_sun, sky_lux, spots
+        cone = UsdLux.ShapingAPI(prim).GetShapingConeAngleAttr().Get()
+        spots.append(
+            (*matrix.ExtractTranslation(), *aim, math.cos(math.radians(cone)), value)
+        )
+    return np.array(spots).reshape(-1, 8)
 
 
 def _luminaires(
@@ -242,17 +234,19 @@ def bake(stage: Usd.Stage, seed: int = 0) -> dict[str, float]:
     """Each layout part's indirect illuminance in lux, by prim path; set as
     goodvision:light:indirect on the parts too."""
     rng = np.random.default_rng(seed)
-    scene = Scene(stage)
+    daylight = lighting.Daylight(*world.daylight(stage))
+    scene = Scene(stage, daylight)
     points, normals, parts, cell, (nx, ny), lo = _samples(scene, rng)
-    sun_lux, to_sun, sky_lux, spots = _lights(stage)
-    tau = materials.GLAZING_TRANSMITTANCE
+    spots = _luminaire_array(stage)
+    to_sun = np.array(daylight.to_sun)
     origins = points + normals * 0.01
 
     # Direct light where each sample is.
     direct = _luminaires(points, normals, spots)
     facing_sun = normals @ to_sun
     hit, _ = scene.cast(origins, np.broadcast_to(to_sun, points.shape).copy())
-    direct += np.where((hit < 0) & (facing_sun > 0), sun_lux * tau * facing_sun, 0.0)
+    sun = daylight.sun_indoors_lux * facing_sun
+    direct += np.where((hit < 0) & (facing_sun > 0), sun, 0.0)
 
     # What each sample's rays see: a part, a floor cell, the sky or the ground.
     dirs = _hemisphere(normals, rng)
@@ -264,10 +258,12 @@ def bake(stage: Usd.Stage, seed: int = 0) -> dict[str, float]:
     iy = np.clip(((hit_xy[:, 1] - lo[1]) / FLOOR_CELL_M).astype(int), 0, ny - 1)
     on_floor = (seen >= 0) & scene.floor[np.maximum(seen, 0)]
     floor_cell = np.where(on_floor, (ix * ny + iy).reshape(-1, RAYS), -1)
-    up = dirs[..., 2] > 0
-    sky = tau * sky_lux / math.pi
-    ground = tau * GROUND_ALBEDO * (sun_lux * max(to_sun[2], 0) + sky_lux) / math.pi
-    escaped = np.where(up, sky, ground)
+    # What leaves the hall sees the outdoors through glazing.
+    up = dirs[..., 2]
+    outdoors = np.where(
+        up > 0, daylight.sky_nits(np.maximum(up, 0)), daylight.ground_nits()
+    )
+    escaped = lighting.GLAZING_TRANSMITTANCE * outdoors
     # Rays from a point buried in another part end at once; from an outer
     # face (a wall's outside, a canopy's top) most leave for the open sky.
     buried = (dist < BURIED_M).mean(axis=1) > 0.5

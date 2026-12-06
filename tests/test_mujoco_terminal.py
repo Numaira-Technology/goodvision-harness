@@ -331,19 +331,31 @@ def test_luminaires_light_the_floor_as_gb_50034_asks(tmp_path: Path, seed: str) 
 
 
 @pytest.mark.parametrize("seed", ["terminal-0", "xiangan-t1-0"])
-def test_facades_show_the_bright_outdoors(tmp_path: Path, seed: str) -> None:
-    """Renderers draw nothing outside the hall: a facade's glass must glow
-    as the outdoors seen through it, or it reads black (photo 286)."""
+def test_glazing_is_glass_not_a_light(tmp_path: Path, seed: str) -> None:
+    """A facade or skylight is described as glass; the daylight through it
+    is the renderer's to add (world_mjcf.layout_looks), or a path tracer
+    would light the hall twice."""
     materials = importlib.import_module("materials")
     objects, _, _ = generate(tmp_path, seed)
-    facades = [o for o in objects if o["class"] == "glass_facade"]
-    assert facades, f"seed {seed}: no glass_facade part"
-    for obj in facades:
-        look = materials.MATERIALS[obj["material"]]
-        rgb = [float(c) for c in look.rgba.split()[:3]]
-        nits = look.glow_nits * (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2])
-        assert nits > 300, (
-            f"seed {seed}: {obj['name']} ({obj['material']!r}) glows {nits:.0f} "
-            "cd/m2, the outdoors through glass about 700; a surface glows its "
-            "colour times glow_nits (materials.py 'facade_glass')"
+    glazing = [o for o in objects if o["class"] in lighting.GLAZING_VIEWS]
+    assert {o["class"] for o in glazing} == set(lighting.GLAZING_VIEWS), (
+        f"seed {seed}: no facade or no skylight to check"
+    )
+    for obj in glazing:
+        assert materials.MATERIALS[obj["material"]].glow_nits == 0, (
+            f"seed {seed}: {obj['name']} ({obj['material']!r}) glows by its "
+            "material; glazing glows by the daylight (lighting.Daylight)"
         )
+
+
+def test_glazing_follows_the_daylight() -> None:
+    day = lighting.Daylight(lighting.SUN_LUX, (0.0, 0.0, 1.0), lighting.SKY_LUX)
+    dusk = lighting.Daylight(
+        0.05 * lighting.SUN_LUX, (0.0, 0.0, 1.0), 0.05 * day.sky_lux
+    )
+    for cls in lighting.GLAZING_VIEWS:
+        assert dusk.glazing_nits(cls) == pytest.approx(0.05 * day.glazing_nits(cls))
+    # Seen from inside by day, glass reads far above the hall (photo 286).
+    assert day.glazing_nits("glass_facade") > 300
+    assert day.glazing_nits("skylight") > day.glazing_nits("glass_facade")
+    assert day.glazing_nits("wall") is None
