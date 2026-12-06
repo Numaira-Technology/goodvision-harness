@@ -470,3 +470,83 @@ def test_fixed_threshold_nonfinite_does_not_create_report(tmp_path, value):
             ]
         )
     assert not output.exists()
+
+
+def test_pipeline_crop_box_pads_and_clamps():
+    from tools.detector_benchmark import pipeline
+
+    # 20x20 box padded by its size on each side -> 60x60, kept inside the image.
+    assert pipeline.crop_box((40, 40, 60, 60), 200, 100, 1.0, 10) == (20, 20, 80, 80)
+    # Near the corner the window shifts inward instead of shrinking.
+    assert pipeline.crop_box((0, 0, 10, 10), 200, 100, 1.0, 64) == (0, 0, 64, 64)
+    # Never larger than the image.
+    assert pipeline.crop_box((0, 0, 190, 90), 200, 100, 1.0, 10) == (0, 0, 200, 100)
+
+
+def test_vlm1_proposer_parses_boxes_and_retries(monkeypatch, tmp_path):
+    from tools.detector_benchmark import pipeline
+
+    env = tmp_path / ".env"
+    env.write_text("ULTRALYTICS_API_KEY=ul_test\n", encoding="utf-8")
+    calls = []
+
+    class _Response:
+        def __init__(self, status, payload=None):
+            self.status_code, self._payload, self.headers = status, payload, {}
+
+        def raise_for_status(self):
+            assert self.status_code == 200
+
+        def json(self):
+            return self._payload
+
+    replies = [
+        _Response(429),
+        _Response(
+            200,
+            {
+                "images": [
+                    {
+                        "results": [
+                            {
+                                "name": "knife",
+                                "class": 0,
+                                "box": {"x1": 1.0, "y1": 2.0, "x2": 3.0, "y2": 4.0},
+                            }
+                        ]
+                    }
+                ]
+            },
+        ),
+    ]
+
+    def post(url, headers, data, files, timeout, allow_redirects):
+        assert allow_redirects is False
+        calls.append((url, headers["Authorization"], data))
+        return replies.pop(0)
+
+    monkeypatch.setitem(
+        sys.modules,
+        "requests",
+        types.SimpleNamespace(post=post, RequestException=OSError),
+    )
+    monkeypatch.setattr(pipeline.time, "sleep", lambda s: None)
+    args = types.SimpleNamespace(detector="vlm1-2b", env_file=env)
+    proposer = pipeline.Vlm1Proposer(args, {"knife", "alcohol bottle"})
+    boxes = proposer.boxes(np.zeros((8, 8, 3), dtype=np.uint8))
+    assert boxes == [("knife", 1.0, [1.0, 2.0, 3.0, 4.0])]
+    assert len(calls) == 2
+    assert calls[0][1] == "Bearer ul_test"
+    assert calls[0][2] == {"model": "vlm-2b", "classes": ["alcohol bottle", "knife"]}
+
+
+def test_videojev_crop_window_and_decision():
+    from tools.detector_benchmark import videojev_crop as vc
+
+    assert vc.window_times(2.0) == [0.8, 1.2, 1.6, 2.0]
+    assert vc.window_times(0.5) == [0.1, 0.5]
+    with pytest.raises(ValueError):
+        vc.window_times(0.2)
+    assert vc.decide([{"v": False}, {"v": True}], "v") == "yes"
+    assert vc.decide([{"v": None}, {"v": None}], "v") == "unknown"
+    assert vc.decide([{"v": None}, {"v": False}], "v") == "no"
