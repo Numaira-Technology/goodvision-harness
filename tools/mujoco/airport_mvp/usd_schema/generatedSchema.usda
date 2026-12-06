@@ -43,6 +43,13 @@ class "GoodvisionPhotometricAPI" (
     token goodvision:photometric:unit = "lux" (allowedTokens = ["lux", "candela"])
 }
 
+class "GoodvisionBakedLightAPI" (
+    doc = "Light a surface receives besides the direct light of the scene's lights, baked by ray casting (bake.py)."
+)
+{
+    float goodvision:light:indirect = 0 (doc = "Illuminance in lux from the sky through glazing and from other surfaces.")
+}
+
 class "GoodvisionMujocoMaterialAPI" (
     doc = "MuJoCo-only material hints with no UsdPreviewSurface input."
 )

@@ -1,23 +1,27 @@
 """UsdPreviewSurface looks as MuJoCo materials, with the light Filament
-cannot draw added: the indirect light as the image light's level, and the
-daylit outdoors through glazing as glow.
+cannot draw added as glow: each part's baked indirect light beyond the
+floor's (bake.py), and the daylit outdoors through glazing.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 
 import lighting
 import world
-from pxr import Usd, UsdShade
+from pxr import Usd, UsdGeom, UsdShade
 
 from .filament import FILAMENT_EMISSION_NITS
 from .geometry import fmt
 
-# Indirect light. Filament draws no light between surfaces; its image light,
-# the same on every surface, stands in for it: a share of the design
-# illuminance (assumed).
-INDIRECT_LUX = 0.3 * lighting.DEPARTURE_HALL_LUX
+# Indirect light. Filament draws no light between surfaces and its image
+# light is the same on every surface. The image light carries the hall
+# floor's baked light; each part's beyond that becomes a glow of its own
+# colour, in steps of 1/GLOW_STEPS_PER_STOP stop so that parts still batch.
+GLOW_STEPS_PER_STOP = 8
+# A world recorded without a bake: indirect light as a share of the design.
+UNBAKED_INDIRECT_LUX = 0.3 * lighting.DEPARTURE_HALL_LUX
 # Batched looks round their colours to this (linear), so looks differing
 # only by a hair share a mesh (geometry.batches).
 BATCH_COLOUR_STEP = 1 / 64
@@ -91,6 +95,19 @@ class MjMaterial:
         rgb = tuple(round(c / step) * step for c in self.rgba[:3])
         return replace(self, name="", rgba=(*rgb, 1.0))
 
+    def lit(self, lux: float) -> MjMaterial:
+        """This look glowing as if lit by lux more: its colour times lux / pi,
+        in steps of 1/GLOW_STEPS_PER_STOP stop so parts still batch. Textured,
+        see-through and self-luminous looks stay as they are."""
+        if lux < 1 or not self.batchable or max(self.glow) > 0:
+            return self
+        if max(self.rgba[:3]) <= 0:
+            return self
+        step = round(GLOW_STEPS_PER_STOP * math.log2(lux))
+        nits = 2 ** (step / GLOW_STEPS_PER_STOP) / math.pi
+        glow = tuple(c * nits for c in self.rgba[:3])
+        return replace(self, name=f"{self.name}_lit{step}", glow=glow)
+
     def xml(self) -> tuple[list[str], str]:
         """(its textures, its material) as MJCF."""
         textures, layers = [], []
@@ -128,10 +145,27 @@ class MjMaterial:
         return textures, body if layers else f"<material {head}/>"
 
 
+def _indirect_lux(prim: Usd.Prim) -> float | None:
+    value = prim.GetAttribute("goodvision:light:indirect")
+    return value.Get() if value and value.HasAuthoredValue() else None
+
+
 def ambient_lux(stage: Usd.Stage) -> float:
-    """The indirect light on the hall's floor, which the image light carries
-    and the camera meters (assumed: INDIRECT_LUX for every world)."""
-    return INDIRECT_LUX
+    """The hall floor's baked indirect light: the largest floor's."""
+    best, lux = 0.0, UNBAKED_INDIRECT_LUX
+    for prim in stage.GetPrimAtPath("/World/Layout").GetChildren():
+        value = _indirect_lux(prim)
+        if value is None or world.semantic_class(prim) != "floor":
+            continue
+        size = (
+            UsdGeom.Imageable(prim)
+            .ComputeWorldBound(Usd.TimeCode.Default(), UsdGeom.Tokens.default_)
+            .ComputeAlignedRange()
+            .GetSize()
+        )
+        if size[0] * size[1] > best:
+            best, lux = size[0] * size[1], value
+    return lux
 
 
 def looks(stage: Usd.Stage) -> dict[str, MjMaterial]:
@@ -143,17 +177,22 @@ def looks(stage: Usd.Stage) -> dict[str, MjMaterial]:
 
 
 def layout_looks(stage: Usd.Stage) -> dict[str, MjMaterial]:
-    """Each layout prim's look by prim name. Filament draws nothing outside
+    """Each layout prim's look by prim name. Its baked light beyond the
+    floor's becomes a glow (MjMaterial.lit). Filament draws nothing outside
     the hall, so glazing glows as the daylit outdoors seen through it
     (lighting.Daylight.glazing_nits); a path tracer would not need it."""
     base = looks(stage)
+    ambient = ambient_lux(stage)
     daylight = lighting.Daylight(*world.daylight(stage))
     out = {}
     for prim in stage.GetPrimAtPath("/World/Layout").GetChildren():
         look = base[world.bound_look(prim).GetPrim().GetName()]
         glazing = daylight.glazing_nits(world.semantic_class(prim))
+        indirect = _indirect_lux(prim)
         if glazing is not None:
             nits = round(glazing)
             look = replace(look, name=f"{look.name}_daylit{nits}", glow=(nits,) * 3)
+        elif indirect is not None:
+            look = look.lit(indirect - ambient)
         out[prim.GetName()] = look
     return out

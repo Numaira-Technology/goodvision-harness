@@ -50,7 +50,7 @@ def _balanced(kelvin: float, white, scale: float = 1.0) -> str:
 
 def lights(stage: Usd.Stage, ambient: float | None = None) -> list[str]:
     """MJCF lights; the image light carries ambient lux (by default the
-    floor's indirect light, ambient_lux)."""
+    stage's baked floor light, ambient_lux)."""
     ambient_lux_ = ambient_lux(stage) if ambient is None else ambient
     daylight = lighting.Daylight(*world.daylight(stage))
     out = []

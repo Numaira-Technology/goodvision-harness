@@ -716,7 +716,7 @@ def daylight(stage: Usd.Stage) -> tuple[float, tuple[float, float, float], float
 
 @dataclass(frozen=True)
 class Look:
-    """A material as renderers need it.
+    """A material as renderers and the light bake need it.
 
     rgb is the diffuse colour, linear (a texture's mean); glow the emitted
     luminance per channel in cd/m2 (a screen picture's mean); textures maps
