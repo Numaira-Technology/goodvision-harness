@@ -42,6 +42,10 @@ class ClassicRenderer:
     """MuJoCo's OpenGL renderer (Phong shading, at most 8 lights)."""
 
     def __init__(self, model: mujoco.MjModel, width: int, height: int) -> None:
+        # Only the sun and the headlight: the luminaires are hundreds.
+        model.light_active[:] = (
+            model.light_type == mujoco.mjtLightType.mjLIGHT_DIRECTIONAL
+        )
         self.renderer = mujoco.Renderer(model, height, width)
 
     def render(self, data: mujoco.MjData) -> np.ndarray:
@@ -69,6 +73,17 @@ class FilamentRenderer:
         self.scene = model_scene.ModelScene(
             self.context, model, self.renderer.scene("scene")
         )
+        # Glass lets daylight through: translucent geoms cast no shadow, or the
+        # glazed roof and skylights would keep the sun out of the hall.
+        rgba = np.where(
+            (model.geom_matid >= 0)[:, None],
+            model.mat_rgba[np.maximum(model.geom_matid, 0)],
+            model.geom_rgba,
+        )
+        for geom in np.flatnonzero(rgba[:, 3] < 1.0):
+            renderable = self.scene.get_renderable(mujoco.mjtObj.mjOBJ_GEOM, geom)
+            if renderable is not None:
+                renderable.set_cast_shadow(False)
         self.pixels = np.empty((height, width, 3), dtype=np.uint8)
         self.renderer.target("frame", self.pixels)
         self.camera = mujoco.MjvCamera()

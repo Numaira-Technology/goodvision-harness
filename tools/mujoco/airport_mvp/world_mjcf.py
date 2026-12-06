@@ -8,7 +8,8 @@ proxy shapes as geoms, and the robot camera on a mocap body. Player then poses
 the people and the camera at any time from the recording.
 
 Rendering choices that are not facts about the world live here: the classic
-renderer's light colours and headlight, Filament's options, clip planes.
+renderer's light colours and headlight, Filament's options and exposure, how
+far a light reaches, clip planes.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import math
 import re
 from pathlib import Path
 
+import lighting
 import numpy as np
 import screen_content
 import world  # registers our USD schemas before any other pxr use
@@ -24,19 +26,59 @@ from pxr import Gf, Usd, UsdGeom, UsdLux, UsdShade, UsdSkel
 
 # Filament switches to photometric lighting because lights have an intensity;
 # the classic renderer uses the sun's diffuse colour and the headlight.
-SUN_CLASSIC_DIFFUSE = "0.55 0.55 0.52"
+SUN_CLASSIC_DIFFUSE = 0.55
 HEADLIGHT = 'ambient="0.42 0.42 0.42" diffuse="0.30 0.30 0.30" specular="0 0 0"'
+# Exposure. Filament's default camera (f/16, 1/125 s, ISO 100: EV100 15) is
+# metered for sunlight: an incident-light meter (EV = log2(E S / C), C = 250)
+# puts mid grey at 80,000 lx. A hall lit to its design illuminance needs
+# log2(80,000 / E) more, +8.6 EV at GB 50034's 200 lx; the camera model
+# (sensor.py) varies it per clip from there.
+FILAMENT_DEFAULT_LUX = 2 ** math.log2(16**2 * 125) * 250 / 100
+EXPOSURE_EV = math.log2(FILAMENT_DEFAULT_LUX / lighting.DEPARTURE_HALL_LUX)
+# Filament's image light is never shadowed: as the sky it would light every
+# surface indoors as if outdoors, flat and without shade. It stands in for
+# the hall's indirect light instead, a share of the design illuminance; the
+# sun (shadowed) and the luminaires give the direct light and its shape.
+INDIRECT_SHARE = 0.3
+# A light reaches as far as it puts this much on a surface facing it;
+# MuJoCo's default range, 10 m, leaves an 18 m ceiling's light off the floor.
+LIGHT_REACH_LUX = 5.0
+# White balance. A camera balances for the light it sees most, here the
+# luminaires: light colours are divided by that white (the median of their
+# colour temperatures), which in a linear renderer is the camera's white
+# balance. Daylight then reads a little blue, as it does indoors.
+SUN_CCT_K = 5700.0
+
+
+def _white_point(stage: Usd.Stage) -> tuple[float, float, float]:
+    kelvins = sorted(
+        UsdLux.LightAPI(prim).GetColorTemperatureAttr().Get() or 6500.0
+        for prim in stage.GetPrimAtPath("/World/Lights").GetChildren()
+        if prim.IsA(UsdLux.SphereLight)
+    )
+    return lighting.cct_rgb(kelvins[len(kelvins) // 2] if kelvins else 6500.0)
+
+
+def _balanced(kelvin: float, white, scale: float = 1.0) -> str:
+    rgb = [c / w for c, w in zip(lighting.cct_rgb(kelvin), white, strict=True)]
+    top = max(rgb)
+    return _fmt([scale * c / top for c in rgb])
+
+
 FILAMENT_OPTIONS = {
+    "cg.exposure": EXPOSURE_EV,
     "ao.enabled": 1,
     "bloom.enabled": 1,
     "bloom.strength": 0.05,
     "vignette.enabled": 1,
     "vignette.midpoint": 0.8,
 }
-FILAMENT_TEXT_OPTIONS = {"cg.tone_mapping": "aces", "ao.quality": "high"}
-# Photometric lights add nothing to the classic renderer, which the sun and
-# the headlight light.
-DARK_LIGHT = 'diffuse="0 0 0" specular="0 0 0" castshadow="false"'
+# Khronos PBR Neutral keeps a material's hue through the tone curve; ACES
+# turned the hall's near-greys magenta (floor RGB 127/100/110 against
+# 120/111/109) at an indoor exposure.
+FILAMENT_TEXT_OPTIONS = {"cg.tone_mapping": "pbr_neutral", "ao.quality": "high"}
+# The classic renderer draws at most 8 lights; render_route.ClassicRenderer
+# switches off all but the sun, and the headlight fills in.
 ENVIRONMENT_TEXTURE = (
     '<texture name="environment" type="cube" builtin="gradient" '
     'rgb1="1 0.98 0.95" rgb2="0.35 0.34 0.32" width="256" height="256"/>'
@@ -331,6 +373,7 @@ def _bound_look(prim: Usd.Prim) -> str:
 
 def _lights(stage: Usd.Stage) -> list[str]:
     out = []
+    white = _white_point(stage)
     for prim in stage.GetPrimAtPath("/World/Lights").GetChildren():
         intensity = prim.GetAttribute("goodvision:photometric:intensity").Get()
         if prim.IsA(UsdLux.DistantLight):
@@ -340,13 +383,15 @@ def _lights(stage: Usd.Stage) -> list[str]:
             direction = matrix.TransformDir(Gf.Vec3d(0, 0, -1))
             out.append(
                 f'<light directional="true" pos="0 0 40" dir="{_fmt(direction)}" '
-                f'diffuse="{SUN_CLASSIC_DIFFUSE}" intensity="{intensity:g}" '
-                'castshadow="false"/>'
+                f'diffuse="{_balanced(SUN_CCT_K, white, SUN_CLASSIC_DIFFUSE)}" '
+                f'intensity="{intensity:g}" '
+                'castshadow="true"/>'
             )
         elif prim.IsA(UsdLux.DomeLight):
+            fill = INDIRECT_SHARE * lighting.DEPARTURE_HALL_LUX
             out.append(
-                f'<light type="image" texture="environment" '
-                f'intensity="{intensity:g}" {DARK_LIGHT}/>'
+                f'<light type="image" texture="environment" intensity="{fill:g}" '
+                'castshadow="false"/>'
             )
         elif prim.IsA(UsdLux.SphereLight):
             matrix = UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(
@@ -355,10 +400,15 @@ def _lights(stage: Usd.Stage) -> list[str]:
             position = matrix.ExtractTranslation()
             direction = matrix.TransformDir(Gf.Vec3d(0, 0, -1)).GetNormalized()
             cone = UsdLux.ShapingAPI(prim).GetShapingConeAngleAttr().Get()
+            light = UsdLux.LightAPI(prim)
+            kelvin = light.GetColorTemperatureAttr().Get() or 6500.0
+            colour = _balanced(kelvin, white)
+            reach = math.sqrt(intensity / LIGHT_REACH_LUX)
             out.append(
                 f'<light type="spot" pos="{_fmt(position)}" dir="{_fmt(direction)}" '
                 f'cutoff="{cone:g}" exponent="1" intensity="{intensity:g}" '
-                f"{DARK_LIGHT}/>"
+                f'range="{reach:.1f}" diffuse="{colour}" specular="{colour}" '
+                'castshadow="false"/>'
             )
         else:
             raise ValueError(

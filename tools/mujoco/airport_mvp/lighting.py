@@ -47,6 +47,31 @@ def beam_half_angle_deg(mount_z: float) -> float:
     return round(max(LUMINAIRE_BEAM_HALF_ANGLE_DEG, reach), 2)
 
 
+def cct_rgb(kelvin: float) -> tuple[float, float, float]:
+    """Linear sRGB of a Planckian (black-body) light at kelvin, brightest
+    channel 1: the Planckian locus in CIE 1931 xy (Kim et al. 2002 cubic
+    approximation, 1667-25000 K), then XYZ to linear sRGB (IEC 61966-2-1)."""
+    t = min(max(kelvin, 1667.0), 25000.0)
+    if t <= 4000:
+        x = -0.2661239e9 / t**3 - 0.2343589e6 / t**2 + 0.8776956e3 / t + 0.179910
+    else:
+        x = -3.0258469e9 / t**3 + 2.1070379e6 / t**2 + 0.2226347e3 / t + 0.240390
+    if t <= 2222:
+        y = -1.1063814 * x**3 - 1.34811020 * x**2 + 2.18555832 * x - 0.20219683
+    elif t <= 4000:
+        y = -0.9549476 * x**3 - 1.37418593 * x**2 + 2.09137015 * x - 0.16748867
+    else:
+        y = 3.0817580 * x**3 - 5.87338670 * x**2 + 3.75112997 * x - 0.37001483
+    big_x, big_z = x / y, (1 - x - y) / y
+    rgb = (
+        3.2406 * big_x - 1.5372 - 0.4986 * big_z,
+        -0.9689 * big_x + 1.8758 + 0.0415 * big_z,
+        0.0557 * big_x - 0.2040 + 1.0570 * big_z,
+    )
+    top = max(rgb)
+    return tuple(max(c, 0.0) / top for c in rgb)
+
+
 def spot_candela(flux_lm: float, beam_half_angle_deg: float) -> float:
     """Intensity of a luminaire spreading its flux evenly over its beam cone."""
     solid_angle = 2 * math.pi * (1 - math.cos(math.radians(beam_half_angle_deg)))

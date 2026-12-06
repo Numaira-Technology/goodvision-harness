@@ -95,6 +95,16 @@ repo and out of training data.
 luminaires so the hall as designed meets GB 50034-2013: 200 lx on a departure
 hall's floor, uniformity of at least 0.40.
 
+Filament renders the luminaires in their colour temperature, white-balanced
+to their median as a camera would, and each reaches as far as it still puts
+5 lx on a surface. The exposure is set for the design illuminance:
+Filament's default camera is metered for 80,000 lx of sunlight, so the hall
+needs +8.6 EV. The sun casts shadows, and glass casts none. The image light
+stands in for indirect light, at 30 % of the design illuminance, because it
+is never shadowed. Tone mapping is Khronos PBR Neutral. These choices live in
+`world_mjcf.py`, and `tests/test_mujoco_world.py` and
+`tests/test_mujoco_render.py` hold them.
+
 `sensor.py` applies the sensor to each rendered frame before encoding:
 - exposure, white balance and vignetting;
 - defocus and motion blur;

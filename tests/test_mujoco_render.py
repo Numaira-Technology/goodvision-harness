@@ -106,3 +106,26 @@ def test_renderer_draws_the_floor_in_front_of_the_robot(
         f"{bottom.mean():.0f}; the floor is missing, check the clip planes "
         "and lights in world_mjcf.compile_mjcf"
     )
+
+
+def test_the_luminaires_alone_light_the_floor(tmp_path: Path) -> None:
+    """With the image light and the sun off, the floor is lit by the
+    luminaires: if they emit nothing (a black colour, a short range) it
+    stays black and the hall is lit only flat."""
+    import re
+
+    out = tmp_path / "terminal-0"
+    scenario.generate(out, seed=0)
+    stage = world_mjcf.world.open_world(record_world.record(out))
+    xml = world_mjcf.compile_mjcf(stage, True)
+    xml = re.sub(r'<light (directional="true"|type="image")[^>]*/>', "", xml)
+    model = mujoco.MjModel.from_xml_string(xml)
+    data = mujoco.MjData(model)
+    world_mjcf.Player(model, stage).pose(data, 0.0)
+    mujoco.mj_forward(model, data)
+    frame = make_renderer("filament", model, 320, 180).render(data)
+    floor = frame[-60:].astype(float).mean()
+    assert floor > 40, (
+        f"the luminaires light the floor to {floor:.0f} of 255; check their "
+        "colour, range and the exposure in world_mjcf"
+    )

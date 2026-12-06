@@ -210,6 +210,37 @@ def test_an_aimed_luminaire_keeps_its_aim_in_mujoco(tmp_path: Path) -> None:
     assert down == pytest.approx([0, 0, -1], abs=1e-6)
 
 
+def test_lights_in_mujoco_reach_the_floor_in_their_colour(terminal: Path) -> None:
+    """Filament takes a light's colour from diffuse and stops it at range: a
+    black or short light leaves the hall to the uniform image light, flat."""
+    import re
+
+    stage = world.open_world(terminal / "world.usdc")
+    lines = world_mjcf._lights(stage)
+    spots = [line for line in lines if 'type="spot"' in line]
+    assert spots
+    for line in spots:
+        colour = [float(v) for v in re.search(r'diffuse="([^"]+)"', line)[1].split()]
+        assert max(colour) > 0.5, (
+            f"a luminaire's colour is {colour}: Filament draws it as no light; "
+            "give it its colour temperature's colour (world_mjcf._lights)"
+        )
+        height = float(re.search(r'pos="([^"]+)"', line)[1].split()[2])
+        reach = float(re.search(r'range="([^"]+)"', line)[1])
+        assert reach > height, (
+            f"a luminaire {height:.1f} m up reaches {reach:.1f} m: its light "
+            "stops short of the floor; see world_mjcf.LIGHT_REACH_LUX"
+        )
+    sun = next(line for line in lines if 'directional="true"' in line)
+    assert 'castshadow="true"' in sun, (
+        "an unshadowed sun lights the floor through the roof; keep its shadow"
+    )
+    assert world_mjcf.EXPOSURE_EV == pytest.approx(8.64, abs=0.01), (
+        "Filament's default exposure is metered for 80,000 lx of sunlight; an "
+        "indoor hall needs log2(80,000 / design lux) more"
+    )
+
+
 def test_an_ellipsoid_keeps_its_semi_axes_in_mujoco(tmp_path: Path) -> None:
     writer = world.WorldWriter(
         tmp_path / "w.usdc", 1.0, {"goodvision:seed": 0, "goodvision:gitCommit": "x"}
