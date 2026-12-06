@@ -524,7 +524,11 @@ def test_vlm1_proposer_parses_boxes_and_retries(monkeypatch, tmp_path):
         calls.append((url, headers["Authorization"], data))
         return replies.pop(0)
 
-    monkeypatch.setitem(sys.modules, "requests", types.SimpleNamespace(post=post))
+    monkeypatch.setitem(
+        sys.modules,
+        "requests",
+        types.SimpleNamespace(post=post, RequestException=OSError),
+    )
     monkeypatch.setattr(pipeline.time, "sleep", lambda s: None)
     args = types.SimpleNamespace(detector="vlm1-2b", env_file=env)
     proposer = pipeline.Vlm1Proposer(args, {"knife", "alcohol bottle"})

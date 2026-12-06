@@ -161,46 +161,67 @@ def score_body(body, key, attempts):
 
 
 def plan_frames(args, samples, media, detector, event_classes):
-    """Decode + detect once per (video, time); build crops per event."""
+    """Decode + detect once per (video, time); build crops per event.
+
+    Frames run on --proposer-workers threads (hosted proposers only; a local
+    model runs one frame at a time). Crops are built only for the events the
+    video is actually asked about.
+    """
     crops_dir = args.output / "crops"
     crops_dir.mkdir(parents=True)
-    frames = {}
+    asked = {}
+    for sample in samples:
+        asked.setdefault(sample["filename"], set()).add(sample["event"])
+    tasks = []
     for name, info in media.items():
         path = Path(info["path"])
-        times = rv.frame_times(rv.probe_duration(path), 1.0)
-        for t in times:
-            image = decode_full(path, t)
-            h, w = image.shape[:2]
-            started = time.perf_counter()
-            boxes = detector.boxes(image)
-            detect_s = time.perf_counter() - started
-            whole_uri = rv.frame_uri(path, t)
-            per_event = {}
-            for event, names in event_classes.items():
-                cands = [
-                    b for b in boxes if b[0] in names and b[1] >= args.proposal_conf
-                ]
-                if not cands:
-                    per_event[event] = None
-                    continue
-                label, conf, xyxy = max(cands, key=lambda b: b[1])
-                box = crop_box(xyxy, w, h, args.pad, args.min_crop)
-                uri, buf = jpeg_uri(image[box[1] : box[3], box[0] : box[2]])
-                file = crops_dir / f"{Path(name).stem}_{event}_{t:.2f}.jpg"
-                file.write_bytes(buf.tobytes())
-                per_event[event] = {
-                    "label": label,
-                    "conf": conf,
-                    "box": list(xyxy),
-                    "crop": list(box),
-                    "uri": uri,
-                    "file": file.name,
-                }
-            frames[(name, t)] = {
-                "whole_uri": whole_uri,
-                "events": per_event,
-                "detect_s": detect_s,
+        for t in rv.frame_times(rv.probe_duration(path), 1.0):
+            tasks.append((name, path, t))
+
+    def job(task):
+        name, path, t = task
+        image = decode_full(path, t)
+        h, w = image.shape[:2]
+        started = time.perf_counter()
+        boxes = detector.boxes(image)
+        detect_s = time.perf_counter() - started
+        whole_uri = rv.frame_uri(path, t)
+        per_event = {}
+        for event, names in event_classes.items():
+            if event not in asked.get(name, ()):
+                continue
+            cands = [b for b in boxes if b[0] in names and b[1] >= args.proposal_conf]
+            if not cands:
+                per_event[event] = None
+                continue
+            label, conf, xyxy = max(cands, key=lambda b: b[1])
+            box = crop_box(xyxy, w, h, args.pad, args.min_crop)
+            uri, buf = jpeg_uri(image[box[1] : box[3], box[0] : box[2]])
+            file = crops_dir / f"{Path(name).stem}_{event}_{t:.2f}.jpg"
+            file.write_bytes(buf.tobytes())
+            per_event[event] = {
+                "label": label,
+                "conf": conf,
+                "box": list(xyxy),
+                "crop": list(box),
+                "uri": uri,
+                "file": file.name,
             }
+        return (name, t), {
+            "whole_uri": whole_uri,
+            "events": per_event,
+            "detect_s": detect_s,
+            "boxes": [[b[0], b[1]] for b in boxes],
+        }
+
+    frames = {}
+    done = 0
+    with ThreadPoolExecutor(max_workers=args.proposer_workers) as pool:
+        for key, value in pool.map(job, tasks):
+            frames[key] = value
+            done += 1
+            if done % 50 == 0 or done == len(tasks):
+                print(f"proposals {done}/{len(tasks)}", file=sys.stderr, flush=True)
     return frames
 
 
@@ -258,13 +279,19 @@ class Vlm1Proposer:
             raise ValueError("jpeg encode failed")
         for attempt in range(5):
             started = time.perf_counter()
-            response = requests.post(
-                VLM1_URL,
-                headers={"Authorization": "Bearer " + self.key},
-                data={"model": self.model, "classes": self.classes},
-                files={"file": ("frame.jpg", buf.tobytes(), "image/jpeg")},
-                timeout=150,
-            )
+            try:
+                response = requests.post(
+                    VLM1_URL,
+                    headers={"Authorization": "Bearer " + self.key},
+                    data={"model": self.model, "classes": self.classes},
+                    files={"file": ("frame.jpg", buf.tobytes(), "image/jpeg")},
+                    timeout=(10, 15),
+                )
+            except requests.RequestException:
+                if attempt == 4:
+                    raise
+                time.sleep(2**attempt)
+                continue
             if response.status_code in (429, 503) and attempt < 4:
                 time.sleep(float(response.headers.get("Retry-After", 2**attempt)))
                 continue
@@ -358,7 +385,13 @@ def main(argv=None) -> int:
     p.add_argument("--min-crop", type=int, default=256)
     p.add_argument("--model", default=rv.CANDIDATES["qwen"][0])
     p.add_argument("--env-file", type=Path, default=ROOT / ".env")
-    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--workers", type=int, default=4, help="parallel VLM questions")
+    p.add_argument(
+        "--proposer-workers",
+        type=int,
+        default=1,
+        help="parallel frames for a hosted proposer (VLM1); local models use 1",
+    )
     p.add_argument("--output", type=Path, required=True)
     args = p.parse_args(argv)
     if args.output.exists():
@@ -378,6 +411,8 @@ def main(argv=None) -> int:
     else:
         if args.weights is None:
             p.error("--weights is required for local detectors")
+        if args.proposer_workers != 1:
+            p.error("--proposer-workers applies to hosted proposers only")
         detector = Proposer(args)
     frames = plan_frames(args, samples, media, detector, event_classes)
     times_by_video = {}
