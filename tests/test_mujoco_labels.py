@@ -25,7 +25,7 @@ world = importlib.import_module("world")
 world_mjcf = importlib.import_module("world_mjcf")
 record_world = importlib.import_module("record_world")
 camera_track = importlib.import_module("camera_track")
-generator = importlib.import_module("generate_terminal")
+scenario = importlib.import_module("scenario")
 labels = importlib.import_module("labels")
 people = importlib.import_module("people")
 render = importlib.import_module("render_route")
@@ -125,7 +125,7 @@ def test_knife_held_sideways_is_seen(tmp_path: Path) -> None:
 
 def record(tmp_path: Path, seed: int) -> Path:
     out = tmp_path / f"terminal-{seed}"
-    generator.generate(out, seed=seed)
+    scenario.generate(out, seed=seed)
     return record_world.record(out)
 
 

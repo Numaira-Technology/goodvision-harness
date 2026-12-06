@@ -1,0 +1,114 @@
+"""Daylight and the ceiling luminaires, as physical quantities.
+
+Shared by every layout: the grid of downlights sized by the lumen method,
+hung under the scene's ceiling, plus the fittings a scene adds itself
+(Hall.downlight). Needs only the standard library.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+import random
+
+from hall import DOWN, Hall, Scene, frange
+
+# Lighting by GB 50034-2013, table 5.3.10: a departure hall needs 200 lx on
+# the floor with uniformity U0 >= 0.40 (check-in 300 lx at 0.75 m, security
+# 300 lx). Luminaires are sized by the lumen method, E = N * flux * UF * MF / A,
+# for a maintained 200 lx: maintenance factor 0.8 and a utilisation factor of
+# 0.75 for direct downlights in a hall this large. Section 4.4.4 caps LED
+# colour temperature at 4000 K where people stay; 3300-5300 K is the neutral
+# range of table 4.4.1.
+DEPARTURE_HALL_LUX = 200.0
+MAINTENANCE_FACTOR = 0.8
+UTILISATION_FACTOR = 0.75
+LUMINAIRE_SPACING_M = 6.0
+LUMINAIRE_BEAM_HALF_ANGLE_DEG = 30.0
+LUMINAIRE_DROP_M = 0.3  # below the ceiling
+LED_CCT_K = (3500, 4000)
+# Daylight through the facades: a bright overcast to hazy sunny day.
+SUN_LUX = 20000.0
+SUN_DIRECTION = (0.3, 0.4, -1.0)
+SKY_LUX = 15000.0
+
+
+def luminaire_flux_lm(target_lux: float, spacing_m: float) -> float:
+    """Lumens per luminaire on a square grid for a maintained illuminance."""
+    return target_lux * spacing_m**2 / (UTILISATION_FACTOR * MAINTENANCE_FACTOR)
+
+
+def beam_half_angle_deg(mount_z: float) -> float:
+    """The luminaire's beam for its mounting height: LUMINAIRE_BEAM_HALF_ANGLE_DEG
+    high up, widened low down until the pool reaches the next luminaire, so
+    the grid stays even (spacing-to-height ratio above 1 needs a wide beam)."""
+    reach = math.degrees(math.atan2(LUMINAIRE_SPACING_M, mount_z))
+    return round(max(LUMINAIRE_BEAM_HALF_ANGLE_DEG, reach), 2)
+
+
+def spot_candela(flux_lm: float, beam_half_angle_deg: float) -> float:
+    """Intensity of a luminaire spreading its flux evenly over its beam cone."""
+    solid_angle = 2 * math.pi * (1 - math.cos(math.radians(beam_half_angle_deg)))
+    return flux_lm / solid_angle
+
+
+def floor_illuminance(lights: dict, x: float, y: float) -> float:
+    """Direct illuminance in lux on the floor at (x, y) from the luminaires."""
+    total = 0.0
+    for lum in lights["luminaires"]:
+        dx, dy, dz = x - lum["pos"][0], y - lum["pos"][1], -lum["pos"][2]
+        distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+        ax, ay, az = lum["aim"]
+        off_axis = (dx * ax + dy * ay + dz * az) / distance
+        if off_axis < math.cos(math.radians(lum["beam_half_angle_deg"])):
+            continue
+        intensity = spot_candela(lum["flux_lm"], lum["beam_half_angle_deg"])
+        total += intensity * (-dz / distance) / distance**2  # cosine law, floor
+    return total
+
+
+def light_hall(hall: Hall, rng: random.Random, scene: Scene) -> dict:
+    """Daylight and a grid of ceiling luminaires, as physical quantities.
+
+    The grid skips where the scene's roof is open, and hangs each luminaire
+    under the ceiling above it; the scene's own fittings (Hall.downlight)
+    follow, with the grid's colour temperature.
+    """
+    cct = round(rng.uniform(*LED_CCT_K), -1)
+    flux = round(luminaire_flux_lm(DEPARTURE_HALL_LUX, LUMINAIRE_SPACING_M))
+    half = LUMINAIRE_SPACING_M / 2
+    grid = itertools.product(
+        frange(-hall.length / 2 + half, hall.length / 2, LUMINAIRE_SPACING_M),
+        frange(half, hall.depth, LUMINAIRE_SPACING_M),
+    )
+    mounts = [(x, y, scene.ceiling_z(hall, x, y)) for x, y in grid]
+    luminaires = [
+        {
+            "name": f"downlight_{n}",
+            "pos": [round(x, 3), round(y, 3), round(z - LUMINAIRE_DROP_M, 3)],
+            "flux_lm": flux,
+            "beam_half_angle_deg": beam_half_angle_deg(z - LUMINAIRE_DROP_M),
+            "aim": list(DOWN),
+            "cct_k": cct,
+        }
+        for n, (x, y, z) in enumerate(m for m in mounts if m[2] is not None)
+    ]
+    for (x, y, z), lumens, beam, aim in hall.fittings:
+        luminaires.append(
+            {
+                "name": f"downlight_{len(luminaires)}",
+                "pos": [round(x, 3), round(y, 3), round(z, 3)],
+                "flux_lm": round(lumens),
+                "beam_half_angle_deg": beam,
+                "aim": [round(a, 4) for a in aim],
+                "cct_k": cct,
+            }
+        )
+    return {
+        "daylight": {
+            "sun_lux": SUN_LUX,
+            "sun_direction": list(SUN_DIRECTION),
+            "sky_lux": SKY_LUX,
+        },
+        "luminaires": luminaires,
+    }

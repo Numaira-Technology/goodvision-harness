@@ -12,30 +12,29 @@ Everything here comes from xiangan-t1-survey-20261205.md, where each figure
 is marked stated, measured (from photos or satellite imagery) or assumed;
 replace them with the drawings when we get them. The geometry is fixed; the
 seed only places people and events and picks the lights' colour temperature.
+scenario.py --layout xiangan-t1 plays a scenario in it.
 
-    python tools/mujoco/airport_mvp/xiangan_t1.py --seed 7 \
-        --out outputs/mujoco/xiangan-7
-
-Writes the same files as generate_terminal.py, which plays the scenario.
-Axes as there: +X along the facade, +Y from the landside facade (y = 0)
+Axes as hall.py's: +X along the facade, +Y from the landside facade (y = 0)
 toward airside, +Z up, metres. x = 0 is the middle of the boat and of the
 building.
 """
 
 from __future__ import annotations
 
-import argparse
 import itertools
-import json
 import math
 import random
 from dataclasses import dataclass
-from pathlib import Path
 
 import assets
-import generate_terminal as terminal
+import lighting
 import materials
-from generate_terminal import COUNTER_FACE_M, SIDE, Hall
+from hall import COUNTER_FACE_M, SIDE, Hall, counter_ys, frange, maze_rows
+
+from layouts.generated import (
+    FLOWER_BRANCH_RADIUS_M,
+    FLOWER_TRUNK_RADIUS_M,
+)
 
 # Plan, measured on satellite imagery (survey, "Site plan"). The landside
 # roof edge is 129 m from the boat's axis, but its last 22 m is a canopy over
@@ -368,12 +367,12 @@ def landside(hall: Hall) -> None:
     """The curtain wall's frame, and outside it the canopy, pavement and road."""
     L, H = hall.length, hall.height
     n = 0
-    for x in terminal._frange(-L / 2, L / 2 + 1e-6, MULLION_PITCH_FACADE_M):
+    for x in frange(-L / 2, L / 2 + 1e-6, MULLION_PITCH_FACADE_M):
         hall.box(
             f"facade_mullion_{n}", (x, 0.1, H / 2), (0.05, 0.15, H / 2), "steel", WHITE
         )
         n += 1
-    for z in terminal._frange(TRANSOM_PITCH_M, H, TRANSOM_PITCH_M):
+    for z in frange(TRANSOM_PITCH_M, H, TRANSOM_PITCH_M):
         hall.box(
             f"facade_mullion_{n}", (0, 0.1, z), (L / 2, 0.12, 0.05), "steel", WHITE
         )
@@ -531,7 +530,7 @@ def boat(hall: Hall) -> None:
     # The glazing's grid, white against the sky.
     n = 0
     W = BOAT_HALF_WIDTH_M
-    for d in terminal._frange(-W, W + 1e-6, MULLION_PITCH_M):
+    for d in frange(-W, W + 1e-6, MULLION_PITCH_M):
         # where the lens is d wide: the mullion's half length
         reach = BOAT_HALF_LENGTH_M * math.sqrt(max(0.0, 1 - (d / W) ** 2))
         reach = min(reach - 2, L / 2)
@@ -605,7 +604,7 @@ def oars(hall: Hall) -> None:
                 WHITE,
             )
             n += 1
-        for y in terminal._frange(y0, y1 + 1e-6, GRILLE_CROSS_PITCH_M):
+        for y in frange(y0, y1 + 1e-6, GRILLE_CROSS_PITCH_M):
             hall.box(
                 f"ceiling_slat_{n}",
                 ((x0 + x1) / 2, y, H + 0.1),
@@ -651,7 +650,7 @@ def island(hall: Hall, k: int, cx: float) -> None:
             "panel",
             WHITE,
         )
-        ys = terminal.counter_ys(hall, y0)
+        ys = counter_ys(hall, y0)
         if side > 0:
             ys = ys[: COUNTERS - len(ys)]
         for n, y in enumerate(ys):
@@ -827,8 +826,8 @@ def _counter(hall: Hall, k: int, side: int, n: int, face: float, y: float) -> No
 def _queue(hall: Hall, k: int, side: int, face: float) -> None:
     s = SIDE[side]
     y0, span = ISLAND_Y0, ISLAND_LENGTH_M
-    posts = list(terminal._frange(y0 + 1, y0 + span - 0.9, 2.0))
-    for r, offset in enumerate(terminal.maze_rows(hall)):
+    posts = list(frange(y0 + 1, y0 + span - 0.9, 2.0))
+    for r, offset in enumerate(maze_rows(hall)):
         qx = face + side * offset
         for n, y in enumerate(posts):
             hall.cylinder(f"island_{k}_post_{s}_{r}_{n}", qx, y, 0.035, 1.0, "steel")
@@ -962,7 +961,7 @@ def ring(hall: Hall, k: int, cx: float) -> None:
     r = half_w + RING_BRIM_M / 2 - 0.2
     z = soffit_z - 0.02
     for side in (-1, 1):
-        for y in terminal._frange(ya, yb, RING_DOWNLIGHT_PITCH_M):
+        for y in frange(ya, yb, RING_DOWNLIGHT_PITCH_M):
             hall.downlight(
                 (cx + side * r, y, z), RING_DOWNLIGHT_LM, RING_DOWNLIGHT_BEAM_DEG
             )
@@ -1036,7 +1035,7 @@ def _boat_tree(hall: Hall, name: str, x: float, side: int) -> None:
     along the boat and in toward its axis to meet the louvres (photo 172)."""
     d = TREE_COLUMN_DY
     y = BOAT_AXIS_Y + side * d
-    radius = terminal.FLOWER_TRUNK_RADIUS_M
+    radius = FLOWER_TRUNK_RADIUS_M
     hall.cylinder(name, x, y, radius, TREE_FORK_Z_M, "plaster", WHITE)
     b = 0
     for along, inward in TREE_BRANCH_TIPS:
@@ -1046,7 +1045,7 @@ def _boat_tree(hall: Hall, name: str, x: float, side: int) -> None:
                 f"{name}_branch_{b}",
                 (x, y, TREE_FORK_Z_M - 0.3),
                 (tip_x, BOAT_AXIS_Y + side * tip_d, _hull_z(hall, tip_d, tip_x)),
-                terminal.FLOWER_BRANCH_RADIUS_M,
+                FLOWER_BRANCH_RADIUS_M,
                 "plaster",
                 WHITE,
             )
@@ -1175,7 +1174,7 @@ def dock_wall(hall: Hall) -> None:
             ((x1 - x0) / 2, 0.03, 0.03),
             "steel",
         )
-        for i, x in enumerate(terminal._frange(x0, x1 + 1e-6, BALUSTRADE_POST_PITCH_M)):
+        for i, x in enumerate(frange(x0, x1 + 1e-6, BALUSTRADE_POST_PITCH_M)):
             hall.box(
                 f"mezzanine_rail_{(k + 1) * 1000 + i}",
                 (x, DOCK_Y + 0.1, MEZZANINE_Z + BALUSTRADE_M / 2),
@@ -1184,17 +1183,17 @@ def dock_wall(hall: Hall) -> None:
             )
     # The mezzanine is lit as the hall is, from the roof (photo 31): the
     # hall's grid, which hangs under the slab there, repeated over it.
-    flux = terminal.luminaire_flux_lm(
-        terminal.DEPARTURE_HALL_LUX, terminal.LUMINAIRE_SPACING_M
+    flux = lighting.luminaire_flux_lm(
+        lighting.DEPARTURE_HALL_LUX, lighting.LUMINAIRE_SPACING_M
     )
-    half = terminal.LUMINAIRE_SPACING_M / 2
-    for x in terminal._frange(-L / 2 + half, L / 2, terminal.LUMINAIRE_SPACING_M):
-        for y in terminal._frange(half, D, terminal.LUMINAIRE_SPACING_M):
+    half = lighting.LUMINAIRE_SPACING_M / 2
+    for x in frange(-L / 2 + half, L / 2, lighting.LUMINAIRE_SPACING_M):
+        for y in frange(half, D, lighting.LUMINAIRE_SPACING_M):
             if y <= DOCK_Y + 0.5:
                 continue
-            z = _roof_z(hall, x, y) - terminal.LUMINAIRE_DROP_M
+            z = _roof_z(hall, x, y) - lighting.LUMINAIRE_DROP_M
             hall.downlight(
-                (x, y, z), flux, terminal.beam_half_angle_deg(z - MEZZANINE_Z)
+                (x, y, z), flux, lighting.beam_half_angle_deg(z - MEZZANINE_Z)
             )
     for k, x in enumerate(PAVILION_XS):
         _pavilion(hall, k, x, DOCK_Y + 1.5 + PAVILION_SIZE_M[1] / 2)
@@ -1271,7 +1270,7 @@ def _pavilion(hall: Hall, k: int, cx: float, cy: float) -> None:
     length, depth = PAVILION_SIZE_M
     z0, eave = MEZZANINE_Z, MEZZANINE_Z + PAVILION_EAVE_M
     n = 0
-    for x in terminal._frange(cx - length / 2, cx + length / 2 + 1e-6, length / 4):
+    for x in frange(cx - length / 2, cx + length / 2 + 1e-6, length / 4):
         for y in (cy - depth / 2, cy + depth / 2):
             hall.box(
                 f"pavilion_{k}_post_{n}",
@@ -1312,9 +1311,7 @@ def _pavilion(hall: Hall, k: int, cx: float, cy: float) -> None:
             euler_deg=(round(-side * PAVILION_PITCH_DEG, 3), 0.0, 0.0),
         )
         for i, x in enumerate(
-            terminal._frange(
-                cx - length / 2 - 0.9, cx + length / 2 + 1.0, RAFTER_PITCH_M
-            )
+            frange(cx - length / 2 - 0.9, cx + length / 2 + 1.0, RAFTER_PITCH_M)
         ):
             hall.box(
                 f"pavilion_{k}_rafter_{j * 1000 + i}",
@@ -1420,7 +1417,7 @@ def entrance_zone(hall: Hall) -> None:
         ((x1 - x0) / 2, (y1 - y0) / 2, 0.3),
         "panel",
     )
-    for n, x in enumerate(terminal._frange(x0 + 0.15, x1, ENTRANCE_SLAT_PITCH_M)):
+    for n, x in enumerate(frange(x0 + 0.15, x1, ENTRANCE_SLAT_PITCH_M)):
         hall.box(
             f"entrance_mezzanine_slat_{n}",
             (x, (y0 + y1) / 2, z - 0.1),
@@ -1527,28 +1524,3 @@ def signs_and_bins(hall: Hall, island_xs: list[float]) -> None:
             "steel",
             "0.35 0.35 0.37 1",
         )
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--speed", type=float, default=1.2, help="patrol speed (m/s)")
-    parser.add_argument(
-        "--max-seconds", type=float, help="truncate the route to this duration"
-    )
-    parser.add_argument(
-        "--events",
-        default=",".join(terminal.EVENT_TYPES),
-        help="comma-separated events to stage (fall, fight, weapon), or none",
-    )
-    args = parser.parse_args()
-    events = () if args.events == "none" else tuple(args.events.split(","))
-    report = terminal.generate(
-        args.out, args.seed, SCENE, args.speed, args.max_seconds, events
-    )
-    print(json.dumps(report))
-
-
-if __name__ == "__main__":
-    main()

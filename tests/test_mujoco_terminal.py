@@ -18,8 +18,11 @@ import pytest
 
 TOOL = Path(__file__).resolve().parents[1] / "tools/mujoco/airport_mvp"
 sys.path.insert(0, str(TOOL))
-generator = importlib.import_module("generate_terminal")
-xiangan = importlib.import_module("xiangan_t1")
+scenario = importlib.import_module("scenario")
+hall = importlib.import_module("hall")
+generated = importlib.import_module("layouts.generated")
+lighting = importlib.import_module("lighting")
+xiangan = importlib.import_module("layouts.xiangan_t1")
 people = importlib.import_module("people")
 
 ROBOT_HEIGHT_M = 1.2
@@ -28,7 +31,7 @@ ROBOT_TO_PERSON_M = 1.2
 PERSON_TO_PERSON_M = 0.6
 # Each case is a scene and a seed: a dozen generated halls, and Xiang'an T1
 # with different people and events.
-SCENES = {"terminal": generator.GeneratedScene(), "xiangan-t1": xiangan.SCENE}
+SCENES = {"terminal": generated.GeneratedScene(), "xiangan-t1": xiangan.SCENE}
 SEEDS = [f"terminal-{seed}" for seed in range(12)] + [
     f"xiangan-t1-{seed}" for seed in range(4)
 ]
@@ -45,7 +48,7 @@ def _case(seed: int | str) -> tuple[str, object, int]:
 def generate(tmp_path: Path, seed: int | str) -> tuple[list[dict], dict, list[dict]]:
     name, scene, number = _case(seed)
     out = tmp_path / name
-    generator.generate(out, seed=number, scene=scene)
+    scenario.generate(out, seed=number, scene=scene)
     objects = json.loads((out / "layout.json").read_text())["objects"]
     route = json.loads((out / "route.json").read_text())
     actors = json.loads((out / "people.json").read_text())["actors"]
@@ -117,7 +120,7 @@ def test_patrol_route_keeps_clear_of_obstacles(tmp_path: Path, seed: str) -> Non
             assert distance >= CLEARANCE_M, (
                 f"seed {seed}: route point ({x:.2f}, {y:.2f}) is {distance:.2f} m "
                 f"from {name}; move the obstacle or the aisle in "
-                f"generate_terminal.py so the robot keeps {CLEARANCE_M} m"
+                f"the layouts so the robot keeps {CLEARANCE_M} m"
             )
 
 
@@ -176,7 +179,7 @@ def test_people_never_meet_the_robot_or_each_other(tmp_path: Path, seed: str) ->
 def test_every_event_is_staged_ahead_of_the_robot(tmp_path: Path, seed: str) -> None:
     _, route, actors = generate(tmp_path, seed)
     events = staged_events(tmp_path, seed)
-    assert sorted(e["type"] for e in events) == sorted(generator.EVENT_TYPES)
+    assert sorted(e["type"] for e in events) == sorted(scenario.EVENT_TYPES)
     names = {a["name"] for a in actors}
     for event in events:
         assert set(event["actors"]) <= names
@@ -221,7 +224,7 @@ def test_fallen_body_lies_clear(tmp_path: Path, seed: str) -> None:
 
 
 def test_events_can_be_turned_off(tmp_path: Path) -> None:
-    report = generator.generate(tmp_path / "quiet", seed=3, events=())
+    report = scenario.generate(tmp_path / "quiet", seed=3, events=())
     assert report["events"] == []
     actors = json.loads((tmp_path / "quiet" / "people.json").read_text())["actors"]
     assert not any("event" in a for a in actors)
@@ -258,7 +261,7 @@ def test_islands_have_the_photographed_dimensions(tmp_path: Path, seed: str) -> 
             desks = [
                 o
                 for n, o in by_name.items()
-                if n.startswith(f"island_{k}_desk_{generator.SIDE[side]}_")
+                if n.startswith(f"island_{k}_desk_{hall.SIDE[side]}_")
             ]
             ys = sorted(o["pos"][1] for o in desks)
             pitches = [b - a for a, b in itertools.pairwise(ys)]
@@ -267,7 +270,7 @@ def test_islands_have_the_photographed_dimensions(tmp_path: Path, seed: str) -> 
                 "photographed halls have 1.8-2.5 m (Hall.counter_pitch)"
             )
             face = desks[0]["pos"][0] + side * desks[0]["size"][0]
-            front = by_name[f"island_{k}_post_{generator.SIDE[side]}_0_0"]["pos"][0]
+            front = by_name[f"island_{k}_post_{hall.SIDE[side]}_0_0"]["pos"][0]
             depth = abs(front - face)
             assert 4.5 <= depth <= 7.6, (
                 f"seed {seed}: island {k} queue is {depth:.2f} m deep; ACRP 25 "
@@ -299,7 +302,7 @@ def test_luminaires_light_the_floor_as_gb_50034_asks(tmp_path: Path, seed: str) 
         for i in range(int((hall["length"] - 2 * margin) / 1.5) + 1)
     ]
     ys = [margin + j * 1.5 for j in range(int((hall["depth"] - 2 * margin) / 1.5) + 1)]
-    lux = [generator.floor_illuminance(layout["lights"], x, y) for x in xs for y in ys]
+    lux = [lighting.floor_illuminance(layout["lights"], x, y) for x in xs for y in ys]
     mean = sum(lux) / len(lux)
     assert 200 <= mean <= 400, (
         f"seed {seed}: luminaires give {mean:.0f} lx on the floor; GB 50034 asks a "

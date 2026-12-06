@@ -26,7 +26,7 @@ sys.path.insert(0, str(TOOL))
 world = importlib.import_module("world")
 world_mjcf = importlib.import_module("world_mjcf")
 record_world = importlib.import_module("record_world")
-generator = importlib.import_module("generate_terminal")
+scenario = importlib.import_module("scenario")
 people = importlib.import_module("people")
 camera_track = importlib.import_module("camera_track")
 
@@ -41,7 +41,7 @@ FPS = 25
 @pytest.fixture(scope="module")
 def terminal(tmp_path_factory) -> Path:
     out = tmp_path_factory.mktemp("world") / "terminal-3"
-    generator.generate(out, seed=3)
+    scenario.generate(out, seed=3)
     record_world.record(out)
     return out
 
@@ -73,7 +73,7 @@ def test_openusd_validators_find_no_errors(tmp_path: Path) -> None:
     for role in ("rgb", "roughness", "normal"):
         Image.new("RGB", (1, 1)).save(textures / f"floor_{role}.png")
     out = tmp_path / "terminal-2"
-    generator.generate(out, seed=2, max_seconds=5.0, events=())
+    scenario.generate(out, seed=2, max_seconds=5.0, events=())
     stage = world.open_world(record_world.record(out, floor_textures=textures))
     registry = UsdValidation.ValidationRegistry()
     context = UsdValidation.ValidationContext(registry.GetOrLoadAllValidators())

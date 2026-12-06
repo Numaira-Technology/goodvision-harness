@@ -4,7 +4,7 @@
         --trace outputs/mujoco/terminal-7/go1/robot-trace.csv
 
 Reads layout.json, people.json, events.json and route.json from
-generate_terminal.py and, with --trace, the camera poses walk_robot.py
+scenario.py and, with --trace, the camera poses walk_robot.py
 simulated; without it the camera glides along the route. Writes world.usdc,
 the OpenUSD recording that render_route.py and every other observer reads
 (docs/architecture/sim-world-format-20261205.md).
@@ -24,7 +24,7 @@ import subprocess
 from pathlib import Path
 
 import camera_track
-import generate_terminal
+import lighting
 import materials
 import people
 import screen_content
@@ -168,7 +168,7 @@ def _lights(writer: world.WorldWriter, lights: dict) -> None:
         writer.light(
             "spot",
             lum["name"],
-            generate_terminal.spot_candela(lum["flux_lm"], lum["beam_half_angle_deg"]),
+            lighting.spot_candela(lum["flux_lm"], lum["beam_half_angle_deg"]),
             "candela",
             position=lum["pos"],
             direction=lum.get("aim"),
@@ -360,7 +360,7 @@ def record(
     if layout.get("version") not in LAYOUT_VERSIONS:
         raise ValueError(
             f"{terminal}/layout.json is v{layout.get('version')}; this recorder reads "
-            f"{LAYOUT_VERSIONS}. Generate the terminal again with generate_terminal.py"
+            f"{LAYOUT_VERSIONS}. Generate the terminal again with scenario.py"
         )
     actors = json.loads((terminal / "people.json").read_text())["actors"]
     staged = json.loads((terminal / "events.json").read_text())["events"]
@@ -419,9 +419,7 @@ def _fetch_textures(out: Path) -> Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument(
-        "terminal", type=Path, help="folder written by generate_terminal.py"
-    )
+    parser.add_argument("terminal", type=Path, help="folder written by scenario.py")
     parser.add_argument("--trace", type=Path, help="robot-trace.csv from walk_robot.py")
     parser.add_argument("--out", type=Path, help="default: <terminal>/world.usdc")
     parser.add_argument(

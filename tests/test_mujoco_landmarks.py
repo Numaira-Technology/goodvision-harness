@@ -17,8 +17,8 @@ import pytest
 
 TOOL = Path(__file__).resolve().parents[1] / "tools/mujoco/airport_mvp"
 sys.path.insert(0, str(TOOL))
-generator = importlib.import_module("generate_terminal")
-xiangan = importlib.import_module("xiangan_t1")
+scenario = importlib.import_module("scenario")
+xiangan = importlib.import_module("layouts.xiangan_t1")
 landmarks = importlib.import_module("landmarks")
 
 # The ring was sized from photo 36, which shows the information desk's ring,
@@ -38,7 +38,7 @@ def _known_gap(name: str) -> list:
 @pytest.fixture(scope="module")
 def objects(tmp_path_factory: pytest.TempPathFactory) -> list[dict]:
     out = tmp_path_factory.mktemp("xiangan-t1")
-    generator.generate(out, seed=0, scene=xiangan.SCENE)
+    scenario.generate(out, seed=0, scene=xiangan.SCENE)
     return json.loads((out / "layout.json").read_text())["objects"]
 
 

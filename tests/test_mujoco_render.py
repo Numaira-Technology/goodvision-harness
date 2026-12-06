@@ -73,7 +73,7 @@ def test_floor_atlas_is_flat_and_near_grey() -> None:
 mujoco = pytest.importorskip("mujoco")
 pytest.importorskip("av")
 pytest.importorskip("pxr")
-generator = importlib.import_module("generate_terminal")
+scenario = importlib.import_module("scenario")
 record_world = importlib.import_module("record_world")
 world_mjcf = importlib.import_module("world_mjcf")
 render = importlib.import_module("render_route")
@@ -92,7 +92,7 @@ def test_renderer_draws_the_floor_in_front_of_the_robot(
     tmp_path: Path, name: str
 ) -> None:
     out = tmp_path / "terminal-0"
-    generator.generate(out, seed=0)
+    scenario.generate(out, seed=0)
     stage, model = world_mjcf.load(record_world.record(out))
     data = mujoco.MjData(model)
     world_mjcf.Player(model, stage).pose(data, 0.0)

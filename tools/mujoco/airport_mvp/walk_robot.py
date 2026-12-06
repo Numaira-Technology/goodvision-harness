@@ -237,7 +237,7 @@ def walk(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("route", type=Path, help="route.json from generate_terminal.py")
+    parser.add_argument("route", type=Path, help="route.json from scenario.py")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
         "--assets",

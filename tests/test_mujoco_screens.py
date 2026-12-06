@@ -30,9 +30,9 @@ world = importlib.import_module("world")
 world_mjcf = importlib.import_module("world_mjcf")
 record_world = importlib.import_module("record_world")
 screen_content = importlib.import_module("screen_content")
-generator = importlib.import_module("generate_terminal")
+scenario = importlib.import_module("scenario")
 materials = importlib.import_module("materials")
-xiangan = importlib.import_module("xiangan_t1")
+xiangan = importlib.import_module("layouts.xiangan_t1")
 
 from pxr import Gf, UsdGeom, UsdValidation  # noqa: E402
 
@@ -137,7 +137,7 @@ def recorded(tmp_path_factory) -> Path:
     out = tmp / "xiangan"
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(xiangan, "RING_LIT", True)
-        generator.generate(out, 0, xiangan.SCENE, max_seconds=5.0, events=())
+        scenario.generate(out, 0, xiangan.SCENE, max_seconds=5.0, events=())
     picture = tmp / "red.png"
     Image.new("RGB", (8, 4), RED).save(picture)
     with pytest.MonkeyPatch.context() as patch:

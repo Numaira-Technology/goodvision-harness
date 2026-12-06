@@ -19,7 +19,7 @@ import itertools
 import math
 from dataclasses import dataclass
 
-from generate_terminal import Hall
+from hall import Hall
 
 LIFT_FRAME = "0.19 0.40 0.35 1"  # teal-painted steel (0059: sRGB ~120,170,160)
 LIFT_GLASS = "0.04 0.09 0.08 0.25"  # thick, green-edged laminated glass

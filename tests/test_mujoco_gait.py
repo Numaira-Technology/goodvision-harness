@@ -24,7 +24,7 @@ pytest.importorskip("pxr")
 TOOL = Path(__file__).resolve().parents[1] / "tools/mujoco/airport_mvp"
 sys.path.insert(0, str(TOOL))
 fetch_go1 = importlib.import_module("fetch_go1")
-generator = importlib.import_module("generate_terminal")
+scenario = importlib.import_module("scenario")
 camera_track = importlib.import_module("camera_track")
 record_world = importlib.import_module("record_world")
 walk_robot = importlib.import_module("walk_robot")
@@ -50,7 +50,7 @@ def test_go1_keeps_to_the_route_and_its_clock(
     tmp_path: Path, assets: Path, seed: int
 ) -> None:
     out = tmp_path / f"terminal-{seed}"
-    generator.generate(out, seed=seed)
+    scenario.generate(out, seed=seed)
     route = json.loads((out / "route.json").read_text())
     summary = walk_robot.walk(route, assets, out / "go1", max_seconds=WALK_S)
 
@@ -81,7 +81,7 @@ def test_go1_keeps_to_the_route_and_its_clock(
 def test_trace_drives_the_recorded_camera(tmp_path: Path, assets: Path) -> None:
     world = importlib.import_module("world")
     out = tmp_path / "terminal-1"
-    generator.generate(out, seed=1)
+    scenario.generate(out, seed=1)
     route = json.loads((out / "route.json").read_text())
     walk_robot.walk(route, assets, out / "go1", max_seconds=4.0)
     trace = out / "go1" / "robot-trace.csv"

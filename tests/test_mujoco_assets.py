@@ -10,8 +10,9 @@ from pathlib import Path
 TOOL = Path(__file__).resolve().parents[1] / "tools" / "mujoco" / "airport_mvp"
 sys.path.insert(0, str(TOOL))
 assets = importlib.import_module("assets")
-generator = importlib.import_module("generate_terminal")
-xiangan_t1 = importlib.import_module("xiangan_t1")
+scenario = importlib.import_module("scenario")
+hall_mod = importlib.import_module("hall")
+xiangan_t1 = importlib.import_module("layouts.xiangan_t1")
 
 
 def test_a_placement_turns_the_front_to_its_heading():
@@ -26,7 +27,7 @@ def test_a_placement_turns_the_front_to_its_heading():
 
 
 def test_the_entrance_lift_stays_in_its_footprint_and_names_its_classes():
-    hall = generator.Hall()
+    hall = hall_mod.Hall()
     x0, x1, y0, y1 = xiangan_t1.ENTRANCE_LIFT
     assets.glass_lift(
         hall,
