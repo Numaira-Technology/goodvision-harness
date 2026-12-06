@@ -129,3 +129,39 @@ def test_the_luminaires_alone_light_the_floor(tmp_path: Path) -> None:
         f"the luminaires light the floor to {floor:.0f} of 255; check their "
         "colour, range and the exposure in world_mjcf"
     )
+
+
+def _roofed(alpha: float | None) -> str:
+    """A floor in the sun under a roof of the given opacity (None: no roof)."""
+    roof = ""
+    if alpha is not None:
+        roof = (
+            f'<geom type="box" size="20 20 0.02" pos="0 0 6" rgba=".9 .9 .9 {alpha}"/>'
+        )
+
+    return f"""<mujoco><worldbody>
+  <light directional="true" pos="0 0 40" dir="0.3 0.4 -1" intensity="20000"
+         castshadow="true"/>
+  <geom type="box" size="20 20 0.05" pos="0 0 -0.05" rgba="0.7 0.7 0.7 1"/>
+  {roof}
+  <camera name="{world_mjcf.CAMERA_NAME}" pos="0 0 3" xyaxes="1 0 0 0 1 0" fovy="60"/>
+</worldbody></mujoco>"""
+
+
+def test_the_sun_comes_in_through_glass() -> None:
+    """A glazed roof is translucent: it must cast no shadow, every frame,
+    or the sun never reaches the floor under a skylight."""
+    floor = {}
+    for name, alpha in (("open", None), ("glass", 0.5), ("solid", 1.0)):
+        model = mujoco.MjModel.from_xml_string(_roofed(alpha))
+        data = mujoco.MjData(model)
+        mujoco.mj_forward(model, data)
+        renderer = make_renderer("filament", model, 160, 90)
+        renderer.render(data)
+        floor[name] = renderer.render(data).astype(float).mean()
+    assert floor["solid"] < 0.5 * floor["open"], f"the sun casts no shadow: {floor}"
+    assert floor["glass"] > 0.9 * floor["open"], (
+        f"floor under glass {floor['glass']:.0f}, in the open {floor['open']:.0f}: "
+        "the glass shadows it; FilamentRenderer.render must turn the translucent "
+        "geoms' shadows off after every scene.update"
+    )

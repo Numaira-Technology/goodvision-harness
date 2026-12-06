@@ -20,6 +20,10 @@ from pathlib import Path
 REFERENCES = Path(__file__).resolve().parent / "references"
 # The LED band of an island's ring, without its fascia or back.
 RING_SCREEN = re.compile(r"island_(\d+)_ring_\d+")
+# An oar skylight is open where its grille's cross slats are; its blade is
+# where they are wider than the shaft (1 m).
+OAR_PART = re.compile(r"ceiling_oar_\d+")
+SHAFT_HALF_M = 0.55
 
 
 def _corners(obj: dict) -> list[tuple[float, float, float]]:
@@ -74,12 +78,51 @@ def facade_to_ring_front(objects: list[dict]) -> float:
     return min(c[1] for c in _ring_corners(objects))
 
 
+def _oar_blades(objects: list[dict]) -> dict[float, list[dict]]:
+    """The blades' cross slats, by the oar's x."""
+    blades: dict[float, list[dict]] = {}
+    for obj in objects:
+        across = obj["shape"] == "box" and obj["size"][0] > obj["size"][1]
+        if (
+            OAR_PART.fullmatch(obj["name"])
+            and obj["class"] == "ceiling_slat"
+            and across
+            and obj["size"][0] > SHAFT_HALF_M
+        ):
+            blades.setdefault(round(obj["pos"][0], 1), []).append(obj)
+    if not blades:
+        raise ValueError("no oar skylight in this layout")
+    return blades
+
+
+def _blade_length(slats: list[dict]) -> float:
+    ys = [s["pos"][1] for s in slats]
+    return max(ys) - min(ys)
+
+
+def oar_blade_width(objects: list[dict]) -> float:
+    return max(2 * s["size"][0] for b in _oar_blades(objects).values() for s in b)
+
+
+def middle_oar_blade_length(objects: list[dict]) -> float:
+    blades = _oar_blades(objects)
+    return _blade_length(blades[min(blades, key=abs)])
+
+
+def end_oar_blade_length(objects: list[dict]) -> float:
+    blades = _oar_blades(objects)
+    return _blade_length(blades[max(blades, key=abs)])
+
+
 MEASURES: dict[str, Callable[[list[dict]], float]] = {
     "ring_head_width": ring_head_width,
     "ring_screen_bottom": ring_screen_bottom,
     "ring_screen_top": ring_screen_top,
     "ring_width_over_screen_bottom": ring_width_over_screen_bottom,
     "facade_to_ring_front": facade_to_ring_front,
+    "oar_blade_width": oar_blade_width,
+    "middle_oar_blade_length": middle_oar_blade_length,
+    "end_oar_blade_length": end_oar_blade_length,
 }
 
 

@@ -48,8 +48,9 @@ MATERIALS: dict[str, Material] = {
     # has two faces: 0.65 each, about 0.42 through, as double glazing.
     "glass": Material("0.03 0.04 0.04 0.35", 0.05),
     # Fritted low-E skylight glazing: half the daylight through (opacity 0.5;
-    # such glazing transmits 0.4-0.6 of visible light; assumed).
-    "skylight_glass": Material("0.92 0.92 0.92 0.5", 0.3),
+    # such glazing transmits 0.4-0.6 of visible light; assumed). Seen from
+    # below it is the sky through it, as bright as "skylight" (photos 58, 71).
+    "skylight_glass": Material("0.92 0.92 0.92 0.5", 0.3, emission=2.9),
     "wall": Material("0.80 0.80 0.78 1", 0.6),
     "door": Material("0.20 0.22 0.25 1", 0.3, metallic=0.6),
     "asphalt": Material("0.07 0.07 0.07 1", 0.9),  # road surface, albedo ~0.07

@@ -99,9 +99,10 @@ Filament renders the luminaires in their colour temperature, white-balanced
 to their median as a camera would, and each reaches as far as it still puts
 5 lx on a surface. The exposure is set for the design illuminance:
 Filament's default camera is metered for 80,000 lx of sunlight, so the hall
-needs +8.6 EV. The sun casts shadows, and glass casts none. The image light
-stands in for indirect light, at 30 % of the design illuminance, because it
-is never shadowed. Tone mapping is Khronos PBR Neutral. These choices live in
+needs +8.6 EV. The sun casts shadows, and glass casts none, so daylight
+comes in through the skylights, whose glazing glows as the sky seen through
+it. The image light stands in for indirect light, at 30 % of the design
+illuminance, because it is never shadowed. Tone mapping is Khronos PBR Neutral. These choices live in
 `world_mjcf.py`, and `tests/test_mujoco_world.py` and
 `tests/test_mujoco_render.py` hold them.
 

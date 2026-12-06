@@ -57,7 +57,7 @@ parapets are not sharp at this resolution.
 | Terminal plan | X: a main building with four piers leaving its corners diagonally | measured |
 | Boat axis | bearing about 148°/328°, perpendicular to the runways; landside faces about 238° | measured |
 | Boat skylight | about 250 m long (x −125 to +127), about 33 m wide at mid-length, a lens tapering to points | measured |
-| Oar skylights | 13 a side (stated) at about 18 m pitch (x −108 to +108); the wide blades 40-80 m either side of the axis, longest in the middle | measured |
+| Oar skylights | 13 a side (stated) at about 18 m pitch (x −108 to +108). Each is a shaft about 1 m wide from the boat out to a blade about 3.3 m wide. Landside blades, metres from the axis, middle oar to outermost: 45-85, 45-83, 42-78, 41-72, 39-62, 36-56, 30-41 (±3 m; the middle ones partly under a label). In photos 58, 286 and 331 a blade flares out of its shaft and has a round end | measured |
 | Main building roof | about 300 m along x; about 270 m deep (y −140 to +129) | measured |
 | Landside roof edge | y +129, over the curb road to the GTC; a glazed band at y +100 to +106 and a 22 m strip of roof beyond it, likely a canopy | measured |
 | Piers | four, about 40 m wide, leaving at about 45° from the main building's corners | measured |

@@ -75,15 +75,14 @@ class FilamentRenderer:
         )
         # Glass lets daylight through: translucent geoms cast no shadow, or the
         # glazed roof and skylights would keep the sun out of the hall.
-        rgba = np.where(
-            (model.geom_matid >= 0)[:, None],
-            model.mat_rgba[np.maximum(model.geom_matid, 0)],
-            model.geom_rgba,
-        )
-        for geom in np.flatnonzero(rgba[:, 3] < 1.0):
-            renderable = self.scene.get_renderable(mujoco.mjtObj.mjOBJ_GEOM, geom)
-            if renderable is not None:
-                renderable.set_cast_shadow(False)
+        rgba = model.geom_rgba.copy()
+        textured = model.geom_matid >= 0
+        rgba[textured] = model.mat_rgba[model.geom_matid[textured]]
+        self.glass = [
+            r
+            for geom in np.flatnonzero(rgba[:, 3] < 1.0)
+            if (r := self.scene.get_renderable(mujoco.mjtObj.mjOBJ_GEOM, geom))
+        ]
         self.pixels = np.empty((height, width, 3), dtype=np.uint8)
         self.renderer.target("frame", self.pixels)
         self.camera = mujoco.MjvCamera()
@@ -93,6 +92,10 @@ class FilamentRenderer:
 
     def render(self, data: mujoco.MjData) -> np.ndarray:
         self.scene.update(data)
+        # update() sets every renderable's shadow from the model again
+        # (MuJoCo 4.1), so the glass is cleared after it, every frame.
+        for renderable in self.glass:
+            renderable.set_cast_shadow(False)
         gl_camera = mujoco.mjv_camera2GLCamera(self.model, data, self.camera)
         self.renderer.render(
             [self._view(scene="scene", target="frame", camera=gl_camera)]

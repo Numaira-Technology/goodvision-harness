@@ -58,6 +58,39 @@
       "source": "as ring_head_width_m",
       "method": "First camera (just inside door 4, 0-3 m from the facade; assumed) to the fitted circle's centre is 52.9 m, less its 6.67 m radius, plus the camera's 0-3 m from the facade; +-10% scale.",
       "date": "2026-12-06"
+    },
+    {
+      "name": "oar_blade_width_m",
+      "measure": "oar_blade_width",
+      "value": 3.3,
+      "uncertainty": 0.6,
+      "unit": "m",
+      "what": "Width of an oar skylight's blade, the wide glazed part over the islands' zone.",
+      "source": "Esri World Imagery, zoom 18 (0.543 m a pixel), stitched and turned onto the boat's axis (xiangan-t1-survey-20261205.md, site plan)",
+      "method": "Width across the dark glazed blades read off the image at 5x with a 5 m ruler; about 6 pixels.",
+      "date": "2026-12-06"
+    },
+    {
+      "name": "middle_oar_blade_length_m",
+      "measure": "middle_oar_blade_length",
+      "value": 40.0,
+      "uncertainty": 5.0,
+      "unit": "m",
+      "what": "Length of the middle landside oar's blade, from where it widens out of the shaft to its far end.",
+      "source": "Esri World Imagery, zoom 18 (0.543 m a pixel), stitched and turned onto the boat's axis (xiangan-t1-survey-20261205.md, site plan)",
+      "method": "The blade's ends read 45 and 85 m from the boat's axis (+-3 m each); its far end is partly under a label on the measuring sheet.",
+      "date": "2026-12-06"
+    },
+    {
+      "name": "end_oar_blade_length_m",
+      "measure": "end_oar_blade_length",
+      "value": 11.0,
+      "uncertainty": 3.0,
+      "unit": "m",
+      "what": "Length of the outermost landside oar's blade (x +-108 m): the blades shorten toward the roof's ends.",
+      "source": "Esri World Imagery, zoom 18 (0.543 m a pixel), stitched and turned onto the boat's axis (xiangan-t1-survey-20261205.md, site plan)",
+      "method": "The blade's ends read 30 and 41 m from the boat's axis on both sides (+-1.5 m each).",
+      "date": "2026-12-06"
     }
   ]
 }

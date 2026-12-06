@@ -52,14 +52,25 @@ HALL = {
     "height": 18.0,  # measured roughly in photo 42
 }
 OAR_PITCH_M = 18.0  # measured: 13 strip skylights a side, x -108 to +108
-OAR_BLADE_Y = (BOAT_AXIS_Y - 80.0, BOAT_AXIS_Y - 40.0)  # measured: the wide part
-OAR_BLADE_WIDTH_M = 3.0  # measured, roughly
-OAR_SHAFT_WIDTH_M = 1.0  # the narrow part on to the boat; assumed
-# The openings' white grilles (photo 51): slats along each oar and cross
-# members; spacing and depth assumed from the photo's proportions.
-GRILLE_PITCH_M = 0.25
-GRILLE_CROSS_PITCH_M = 1.2
+# Each oar is a narrow shaft from the boat's cove out to a blade. Landside,
+# where each blade starts and ends, metres from the boat's axis, from the
+# middle oar (0) to the outermost (6): measured, about +-3 m (the middle
+# ones partly under a label on the sheet). The roof narrows toward its
+# ends and the blades shorten and draw in with it.
+OAR_BLADES_M = ((45, 85), (45, 83), (42, 78), (41, 72), (39, 62), (36, 56), (30, 41))
+OAR_BLADE_WIDTH_M = 3.3  # measured
+OAR_SHAFT_WIDTH_M = 1.0  # measured roughly: a dark line on the sheet
+# In plan a blade is an oar's (photos 58, 286, 331): it flares out of the
+# shaft over the first part of its length and its far end is round.
+OAR_NECK_SHARE = 0.3  # assumed from the photos' proportions
+OAR_STEP_M = 0.5  # the outline's resolution
+# The openings' white grilles (photos 58, 286): slats across each oar and
+# one member along it; spacing and depth assumed from the photos.
+GRILLE_PITCH_M = 0.5
 GRILLE_DEPTH_M = 0.4
+# The ceiling meets a curved edge in OAR_STEP_M steps; a white flange this
+# wide, just under the ceiling, follows the true outline and hides them.
+OAR_FLANGE_M = 0.35
 # Each opening is a light well: white sides rising to the glazing, lit by
 # the daylight coming down them (photos 31, 36); depth assumed.
 OAR_WELL_M = 1.2
@@ -217,6 +228,8 @@ class XiangAnScene:
             return ISLAND.ring.z[0] - ISLAND.ring.soffit_m
         if y > DOCK_Y:  # under the mezzanine; dock_wall lights its top
             return MEZZANINE_Z - MEZZANINE_SLAB_M
+        if _in_oar(hall, x, y):  # a skylight: no luminaire hangs in it
+            return None
         return _roof_z(hall, x, y)
 
     def build(self, hall: Hall, rng: random.Random, variation=None) -> dict:
@@ -418,15 +431,16 @@ def ceiling(hall: Hall) -> None:
 
 
 def _subtract(y0: float, y1: float, holes: list[tuple[float, float]]):
-    """[y0, y1] less the sorted holes, as a list of intervals."""
+    """[y0, y1] less the sorted holes, as a list of intervals; slivers under
+    a centimetre, where a hole meets the cove, are dropped."""
     parts, start = [], y0
     for h0, h1 in holes:
         if h1 <= start or h0 >= y1:
             continue
-        if h0 > start:
+        if h0 > start + 0.01:
             parts.append((start, h0))
         start = max(start, h1)
-    if start < y1:
+    if start < y1 - 0.01:
         parts.append((start, y1))
     return parts
 
@@ -532,70 +546,169 @@ def _oar_xs(hall: Hall) -> list[float]:
     return [x for x in xs if abs(x) < hall.length / 2 - 2]
 
 
-def _oar_openings(hall: Hall) -> list[tuple[float, float, float, float]]:
-    """(x0, x1, y0, y1) of each oar's opening in the roof: landside a wide
-    blade over the islands' zone and a narrow shaft on to the boat's cove;
-    airside only the shaft, on to security."""
+@dataclass(frozen=True)
+class Oar:
+    """One oar skylight: a shaft from root to blade, then a blade to tip,
+    along y at x (hall metres; the blade's length is 0 for a bare shaft)."""
+
+    x: float
+    root: float
+    blade: float
+    tip: float
+
+    @property
+    def way(self) -> int:
+        return 1 if self.tip > self.root else -1
+
+    def half(self, y: float) -> float:
+        """Half the opening's width at y: OAR_SHAFT_WIDTH_M along the shaft,
+        then a neck flaring to OAR_BLADE_WIDTH_M, then a round end."""
+        u, length = (y - self.blade) * self.way, abs(self.tip - self.blade)
+        if u <= 0:
+            return OAR_SHAFT_WIDTH_M / 2 if (y - self.root) * self.way >= 0 else 0.0
+        if u >= length:
+            return 0.0
+        t = min(1.0, u / OAR_NECK_SHARE * length)
+        flare = t * t * (3 - 2 * t)
+        half = (OAR_SHAFT_WIDTH_M + (OAR_BLADE_WIDTH_M - OAR_SHAFT_WIDTH_M) * flare) / 2
+        r = OAR_BLADE_WIDTH_M / 2
+        if length - u < r:
+            half = min(half, math.sqrt(max(0.0, r * r - (u - length + r) ** 2)))
+        return half
+
+    def stations(self) -> list[float]:
+        """Ys along the oar where its outline turns, root to tip."""
+        ys = [self.root, self.blade]
+        length = abs(self.tip - self.blade)
+        steps = frange(OAR_STEP_M, length, OAR_STEP_M)
+        ys += [self.blade + self.way * u for u in steps]
+        ys.append(self.tip)
+        return sorted(set(ys), key=lambda y: (y - self.root) * self.way)
+
+    def widest(self) -> float:
+        return max(self.half(y) for y in self.stations()[:-1])
+
+
+def _oars(hall: Hall) -> list[Oar]:
+    """Landside each oar's shaft runs from the boat's cove to its blade over
+    the islands' zone; airside only the shaft is in the hall, on to
+    security."""
     A, W = BOAT_AXIS_Y, COVE_WIDTH_M
     out = []
     for x in _oar_xs(hall):
-        edge = _boat_half(x)
-        blade_y0, blade_y1 = OAR_BLADE_Y
-        for y0, y1, width in (
-            (blade_y0, blade_y1, OAR_BLADE_WIDTH_M),
-            (blade_y1, A - edge - W, OAR_SHAFT_WIDTH_M),
-            (A + edge + W, SECURITY_Y - 2, OAR_SHAFT_WIDTH_M),
-        ):
-            out.append((x - width / 2, x + width / 2, y0, y1))
+        edge = _boat_half(x) + W
+        start, end = OAR_BLADES_M[round(abs(x) / OAR_PITCH_M)]
+        out.append(Oar(x, A - edge, A - start, A - end))
+        out.append(Oar(x, A + edge, SECURITY_Y - 2, SECURITY_Y - 2))
     return out
 
 
+def _oar_openings(hall: Hall) -> list[tuple[float, float, float, float]]:
+    """(x0, x1, y0, y1): the box round each oar that the ceiling leaves to
+    oars() to fill round the outline."""
+    out = []
+    for oar in _oars(hall):
+        w = oar.widest()
+        out.append((oar.x - w, oar.x + w, *sorted((oar.root, oar.tip))))
+    return out
+
+
+def _in_oar(hall: Hall, x: float, y: float) -> bool:
+    return any(
+        min(o.root, o.tip) < y < max(o.root, o.tip) and abs(x - o.x) < o.half(y)
+        for o in _oars(hall)
+    )
+
+
 def oars(hall: Hall) -> None:
-    """The 13 strip skylights a side, the boat's oars (photos 36, 51, 285):
-    openings in the roof, each filled with a white grille of slats along it
-    and cross members, through which the daylight comes (photo 51)."""
+    """The 13 oar skylights a side (photos 36, 51, 58, 286, 331): openings
+    in the roof shaped as oars, each a white well up to the glazing with a
+    grille of slats across it, through which the daylight comes."""
     H = hall.height
-    n = w = 0
     zc, hz = H + OAR_WELL_M / 2, OAR_WELL_M / 2
-    for x0, x1, y0, y1 in _oar_openings(hall):
-        width = x1 - x0
-        for centre, half in (
-            ((x0 - 0.05, (y0 + y1) / 2, zc), (0.05, (y1 - y0) / 2, hz)),
-            ((x1 + 0.05, (y0 + y1) / 2, zc), (0.05, (y1 - y0) / 2, hz)),
-            (((x0 + x1) / 2, y0 - 0.05, zc), (width / 2 + 0.1, 0.05, hz)),
-            (((x0 + x1) / 2, y1 + 0.05, zc), (width / 2 + 0.1, 0.05, hz)),
+    n = 0
+
+    def part(centre, half, material, color=None, yaw=0.0, cls="ceiling"):
+        nonlocal n
+        hall.box(f"ceiling_oar_{n}", centre, half, material, color, yaw, cls=cls)
+        n += 1
+
+    for oar in _oars(hall):
+        x, ys, w = oar.x, oar.stations(), oar.widest()
+        halves = [oar.half(y) for y in ys]
+        halves[-1] = oar.half(ys[-1] - 1e-6 * oar.way)  # a bare shaft's end
+        # The ceiling round the outline, step by step, never into it.
+        for (ya, ha), (yb, hb) in itertools.pairwise(zip(ys, halves, strict=True)):
+            inner = max(ha, hb)
+            if w - inner > 0.005:
+                for side in (-1, 1):
+                    part(
+                        (x + side * (w + inner) / 2, (ya + yb) / 2, H + 0.1),
+                        ((w - inner) / 2, abs(yb - ya) / 2, 0.1),
+                        "ceiling",
+                    )
+        # The well's walls on the true outline, with a flange under the
+        # steps where the outline curves.
+        for side in (-1, 1):
+            for (ya, ha), (yb, hb) in itertools.pairwise(zip(ys, halves, strict=True)):
+                (xa, xb), dy = (x + side * ha, x + side * hb), yb - ya
+                length = math.hypot(xb - xa, dy)
+                if length < 1e-6:
+                    continue
+                yaw = math.degrees(math.atan2(dy, xb - xa))
+                mid = ((xa + xb) / 2, (ya + yb) / 2)
+                part((*mid, zc), (length / 2, 0.05, hz), "ceiling", yaw=yaw)
+                if abs(hb - ha) > 1e-3:
+                    nx, ny = dy / length, -(xb - xa) / length  # a normal
+                    if nx * side < 0:
+                        nx, ny = -nx, -ny
+                    f = OAR_FLANGE_M / 2
+                    part(
+                        (mid[0] + nx * f, mid[1] + ny * f, H - 0.01),
+                        (length / 2, f, 0.01),
+                        "ceiling",
+                        yaw=yaw,
+                    )
+        for y, h in ((ys[0], halves[0]), (ys[-1], halves[-1])):
+            if h > 0.01:  # an end that is not a point
+                part((x, y, zc), (h + 0.05, 0.05, hz), "ceiling")
+        # A warm LED line beside the shaft and the blade's straight part.
+        length = abs(oar.tip - oar.blade)
+        for y0, y1, h in (
+            (oar.root, oar.blade, OAR_SHAFT_WIDTH_M / 2),
+            (
+                oar.blade + oar.way * OAR_NECK_SHARE * length,
+                oar.tip - oar.way * OAR_BLADE_WIDTH_M / 2,
+                OAR_BLADE_WIDTH_M / 2,
+            ),
         ):
-            hall.box(f"ceiling_well_{w}", centre, half, "ceiling", cls="ceiling")
-            w += 1
-        hall.box(
-            f"ceiling_led_{w}",
-            (x1 + 0.12, (y0 + y1) / 2, H - 0.01),
-            (OAR_LED_M / 2, (y1 - y0) / 2, 0.01),
-            "linear_led",
-            cls="luminaire",
+            if (y1 - y0) * oar.way > 1:
+                part(
+                    (x + h + 0.12, (y0 + y1) / 2, H - 0.01),
+                    (OAR_LED_M / 2, abs(y1 - y0) / 2, 0.01),
+                    "linear_led",
+                    cls="luminaire",
+                )
+        # The grille: slats across, one member along.
+        span = abs(oar.tip - oar.root)
+        for u in frange(GRILLE_PITCH_M / 2, span, GRILLE_PITCH_M):
+            y = oar.root + oar.way * u
+            h = oar.half(y)
+            if h > 0.05:
+                part(
+                    (x, y, H + 0.1),
+                    (h, 0.02, GRILLE_DEPTH_M / 2),
+                    "plaster",
+                    WHITE,
+                    cls="ceiling_slat",
+                )
+        part(
+            (x, (oar.root + oar.tip) / 2, H + 0.1),
+            (0.03, span / 2, GRILLE_DEPTH_M / 2),
+            "plaster",
+            WHITE,
+            cls="ceiling_slat",
         )
-        w += 1
-        count = max(2, round(width / GRILLE_PITCH_M))
-        for i in range(count + 1):
-            hall.box(
-                f"ceiling_slat_{n}",
-                (x0 + width * i / count, (y0 + y1) / 2, H + 0.1),
-                (0.02, (y1 - y0) / 2, GRILLE_DEPTH_M / 2),
-                "plaster",
-                WHITE,
-                cls="ceiling_slat",
-            )
-            n += 1
-        for y in frange(y0, y1 + 1e-6, GRILLE_CROSS_PITCH_M):
-            hall.box(
-                f"ceiling_slat_{n}",
-                ((x0 + x1) / 2, y, H + 0.1),
-                (width / 2, 0.03, GRILLE_DEPTH_M / 2),
-                "plaster",
-                WHITE,
-                cls="ceiling_slat",
-            )
-            n += 1
 
 
 def _under_island(x: float, y: float) -> bool:
