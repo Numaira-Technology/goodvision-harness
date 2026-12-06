@@ -125,8 +125,17 @@ def blender() -> str:
     ).stdout.strip()
 
 
-def render_classes(world: Path, camera: dict, out: Path, binary: str) -> Path:
+def render_classes(
+    world: Path, camera: dict, out: Path, binary: str, samples: int | None = None
+) -> Path:
+    """The class image from the camera; with samples, the path-traced image
+    from it too (t0000.000.png)."""
     out.mkdir(parents=True, exist_ok=True)
+    what = (
+        ["--classes-only"]
+        if samples is None
+        else ["--classes", "--samples", str(samples)]
+    )
     spec = out / "camera.json"
     spec.write_text(json.dumps(camera, indent=2) + "\n")
     subprocess.run(
@@ -134,7 +143,7 @@ def render_classes(world: Path, camera: dict, out: Path, binary: str) -> Path:
             binary, "-b", "--factory-startup",
             "-P", str(TOOL / "world_blender.py"), "--",
             str(world), "--out", str(out), "--camera", str(spec),
-            "--classes-only", "--times", "0",
+            *what, "--times", "0",
         ],
         check=True,
         capture_output=True,
@@ -192,8 +201,9 @@ TILES = (
     "photo",
     "reference labels (reviewed)",
     "render: class per pixel",
-    "render, reference outlines in black",
+    "render's classes, reference outlines in black",
 )
+BEAUTY = "render: Cycles, same camera"
 
 
 def sheet(doc: dict, rows: list, report: dict) -> Image.Image:
@@ -201,13 +211,14 @@ def sheet(doc: dict, rows: list, report: dict) -> Image.Image:
     reference's outlines over the render's classes; each tile titled, each
     view with its IoU per class, and a colour legend at the foot."""
     h, w = rows[0][2].shape
+    beauty = any(row[4] is not None for row in rows)
     scale = 0.5
     tw, th = int(w * scale), int(h * scale)
     title, caption, legend = 22, 18, 30
     block = title + 2 * (caption + th)
     out = Image.new("RGB", (2 * tw, len(rows) * block + legend), (255, 255, 255))
     draw = ImageDraw.Draw(out)
-    for r, (name, photo, reference, render) in enumerate(rows):
+    for r, (name, photo, reference, render, cycles) in enumerate(rows):
         y = r * block
         ious = report["views"][name]["classes"]
         line = "  ".join(f"{c} {v['iou']:.2f}" for c, v in ious.items())
@@ -224,9 +235,13 @@ def sheet(doc: dict, rows: list, report: dict) -> Image.Image:
             _colour(doc, render),
             Image.fromarray(overlay),
         ]
+        names = list(TILES)
+        if beauty:  # the photo beside the render; the labels beside the classes
+            tiles[1:3] = [Image.open(cycles).convert("RGB"), tiles[1]]
+            names[1:3] = [BEAUTY, names[1]]
         for k, tile in enumerate(tiles):
             x0, y0 = (k % 2) * tw, y + (k // 2) * (caption + th)
-            draw.text((x0 + 4, y0 + 3), TILES[k], fill=(0, 0, 0))
+            draw.text((x0 + 4, y0 + 3), names[k], fill=(0, 0, 0))
             out.paste(tile.resize((tw, th)), (x0, y0 + caption))
     x, y = 4, len(rows) * block + 8
     keys = [*PALETTE.items(), ("not in the reference", (60, 60, 60))]
@@ -244,6 +259,12 @@ def main() -> None:
     parser.add_argument("--scene", default="xiangan-t1")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--frames", type=Path, help="reference_views.py --out")
+    parser.add_argument(
+        "--cycles",
+        type=int,
+        metavar="SAMPLES",
+        help="also path-trace each view with Cycles, to set beside the photo",
+    )
     args = parser.parse_args()
     doc = reference_views.load(args.scene)
     rotation, shift = registration(doc)
@@ -257,7 +278,7 @@ def main() -> None:
     for view in doc["views"]:
         camera = scene_camera(doc, view, rotation, shift)
         folder = render_classes(
-            args.world.resolve(), camera, args.out / view["name"], binary
+            args.world.resolve(), camera, args.out / view["name"], binary, args.cycles
         )
         render = to_reference(doc, folder)
         reference = reference_views.label(doc, view).astype(np.int16)
@@ -269,7 +290,8 @@ def main() -> None:
         if args.frames is not None and (args.frames / f"{view['name']}.png").exists():
             frame = Image.open(args.frames / f"{view['name']}.png").convert("RGB")
             photo = np.asarray(frame)
-        rows.append((view["name"], photo, reference, render))
+        cycles = folder / "t0000.000.png" if args.cycles else None
+        rows.append((view["name"], photo, reference, render, cycles))
     (args.out / "layer1.json").write_text(json.dumps(report, indent=2) + "\n")
     sheet(doc, rows, report).save(args.out / "layer1.jpg", quality=88)
     print(json.dumps(report, indent=2))

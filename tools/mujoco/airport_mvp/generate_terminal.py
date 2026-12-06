@@ -84,6 +84,12 @@ OBJECT_CLASSES = (
     (r"pavilion_\d+_(post|beam)_\d+", "pillar"),
     (r"pavilion_\d+_(roof_\d+|ridge|swallowtail_\d+|soffit_\d+|rafter_\d+)", "roof"),
     (r"lift_\d+_(post_\d+|glass_\d+|roof|car)", "elevator"),
+    (r"lift_\d+_sign_\d+", "sign"),
+    (
+        r"lift_\d+_(beam_\d+_\d+|strip_\d+|jamb_\d+|button_\d+|door_\d+_\d+"
+        r"|lintel_\d+|car_\d+|rail_\d+_\d+|machine_\d+|motor_\d+|board_\d+)",
+        "elevator",
+    ),
     (r"entrance_\d+", "door"),
     (r"skylight_(\d+|glazing)", "skylight"),
     (r"column_\d+_\d+(_branch_\d)?", "column"),

@@ -1,7 +1,7 @@
 """Pictures for the hall's LED screens, drawn from what the layout asks.
 
 A layout object may carry a screen: what it shows ("ring", "banner",
-"letter", "sign", "kiosk", "totem",
+"letter", "sign", "kiosk", "totem", "lift",
 "counter" or "fids"), a label (the island's letter) and the
 screen's size in metres.
 image() draws that picture at PX_PER_M, once, and returns its file; every
@@ -91,6 +91,7 @@ def image(out: Path, screen: dict) -> Path:
         "totem": _totem,
         "counter": _counter,
         "fids": _fids,
+        "lift": _lift,
     }.get(screen["content"])
     if draw is None:
         raise ValueError(
@@ -397,6 +398,36 @@ def _fids(font_path: Path, w: int, h: int, label: str) -> Image.Image:
         for x, text in zip(columns, cells, strict=True):
             colour = (90, 220, 120) if text == "正在值机" else WHITE
             draw.text((w * x, y), text, font=face, fill=colour)
+    return picture
+
+
+def _lift(font_path: Path, w: int, h: int, label: str) -> Image.Image:
+    """A lift's header sign as by door 4 (0059): black, two red squares with
+    the lift pictogram, then 电梯 over Elevator, in white."""
+    picture = Image.new("RGB", (w, h), SIGN_BLACK_RGB)
+    draw = ImageDraw.Draw(picture)
+    pad = h * 0.2
+    s = h - 2 * pad
+    x = w * 0.12
+    for _ in range(2):
+        draw.rounded_rectangle(
+            (x, pad, x + s, pad + s), radius=s * 0.1, fill=SIGN_RED_RGB
+        )
+        # A car with up and down arrows, in white.
+        cx, cy = x + s / 2, pad + s / 2
+        draw.rectangle((cx - s * 0.18, cy - s * 0.3, cx + s * 0.18, cy + s * 0.3),
+                       outline=WHITE, width=max(1, int(s * 0.07)))  # fmt: skip
+        for way in (-1, 1):
+            tip = cy + way * s * 0.42
+            draw.polygon(
+                [(cx, tip), (cx - s * 0.1, tip - way * s * 0.1),
+                 (cx + s * 0.1, tip - way * s * 0.1)], fill=WHITE)  # fmt: skip
+        x += s * 1.15
+    tx = x + s * 0.3
+    big = ImageFont.truetype(str(font_path), int(h * 0.36))
+    small = ImageFont.truetype(str(font_path), int(h * 0.2))
+    draw.text((tx, pad * 0.5), "电梯", font=big, fill=WHITE)
+    draw.text((tx, pad * 0.5 + big.size * 1.15), "Elevator", font=small, fill=WHITE)
     return picture
 
 

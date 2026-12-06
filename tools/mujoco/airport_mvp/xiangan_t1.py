@@ -32,6 +32,7 @@ import random
 from dataclasses import dataclass
 from pathlib import Path
 
+import assets
 import generate_terminal as terminal
 import materials
 from generate_terminal import COUNTER_FACE_M, SIDE, Hall
@@ -1385,6 +1386,14 @@ ENTRANCE_FIDS = (70.0, 29.5)
 # A glass lift by the walk (0059): x 83-87, y 17-25; its glass reads to
 # 4.9 m where the frame cuts it; taken to the mezzanine's level.
 ENTRANCE_LIFT = (83.0, 87.0, 17.0, 25.0)
+# Its front (x 83) seen from 0059 and cut by the plane x = 83: two landing
+# doors at y 21.1-23.6 and 17.0-19.5 (local 1.4-3.9 and 5.5-8.0 from y 25),
+# their header signs 2.5-3.1 m up, the first box beam 3.4-4.0 m (heights
+# read 0.2 m low against the floor and are raised by that).
+ENTRANCE_LIFT_DOORS = (
+    assets.Door(left=1.43, jamb=0.75, width=1.2, green=0.45, green_first=False),
+    assets.Door(left=5.53, jamb=0.6, width=1.2, green=0.4, green_first=True),
+)
 # The hanging direction sign before island F (0085): 6 m wide, 4.3-5.0 m up.
 ENTRANCE_SIGN = (77.0, 44.0)
 
@@ -1456,29 +1465,14 @@ def entrance_zone(hall: Hall) -> None:
             f"entrance_fids_0_leg_{j}", (fx + dx, fy, 0.6), (0.05, 0.05, 0.6), "steel"
         )
     lx0, lx1, ly0, ly1 = ENTRANCE_LIFT
-    top = ENTRANCE_SOFFIT_Z + 0.65
-    for n, (cx, cy, hx, hy) in enumerate(
-        (
-            ((lx0 + lx1) / 2, ly0, (lx1 - lx0) / 2, 0.01),
-            ((lx0 + lx1) / 2, ly1, (lx1 - lx0) / 2, 0.01),
-            (lx0, (ly0 + ly1) / 2, 0.01, (ly1 - ly0) / 2),
-            (lx1, (ly0 + ly1) / 2, 0.01, (ly1 - ly0) / 2),
-        )
-    ):
-        hall.box(
-            f"lift_90_glass_{n}",
-            (cx, cy, top / 2),
-            (hx, hy, top / 2),
-            "glass",
-            CLEAR_GLASS,
-        )
-    for j, (x, y) in enumerate(((lx0, ly0), (lx1, ly0), (lx1, ly1), (lx0, ly1))):
-        hall.box(f"lift_90_post_{j}", (x, y, top / 2), (0.08, 0.08, top / 2), "steel")
-    hall.box(
-        "lift_90_roof",
-        ((lx0 + lx1) / 2, (ly0 + ly1) / 2, top + 0.1),
-        ((lx1 - lx0) / 2, (ly1 - ly0) / 2, 0.1),
-        "steel",
+    assets.glass_lift(
+        hall,
+        90,
+        assets.Placement(
+            ((lx0 + lx1) / 2, (ly0 + ly1) / 2), -90.0, ly1 - ly0, lx1 - lx0
+        ),
+        top=ENTRANCE_SOFFIT_Z + 0.65,
+        doors=ENTRANCE_LIFT_DOORS,
     )
     sx, sy = ENTRANCE_SIGN
     hall.box("entrance_sign_0", (sx, sy, 4.65), (3.0, 0.05, 0.35), "sign", SIGN_BLACK)
