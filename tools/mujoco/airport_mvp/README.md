@@ -96,6 +96,28 @@ weapon for 5.1, 5.7 and 14.6 s. A scene is anything with `hall()` and
 annotations `build()` returns, so the drawings, when they come, change
 `xiangan_t1.py` and nothing downstream.
 
+### Realism and how it is checked
+
+The hall serves both the demo (people who know Xiang'an should recognise it)
+and detector training. It need not match pixel for pixel; the layout, the
+signature elements' outline, proportions and placement, the large materials
+and the light must be right. Light is four things checked one by one: the
+sources (daylight through the skylights, LED brightness), the materials
+(floor reflections, the metal ceiling's sheen, glass), the geometry that cuts
+the light (louvres, cables, LED lines) and the camera (exposure, clipping,
+bloom), the last not from path tracing. Public photos and videos are the only
+references; they stay out of the repo and out of training data.
+
+Changes are driven by a verifier, not by eyeballing: a reference set of video
+frames and photos with solved cameras, masks and element annotations; layout
+checks (landmark sizes, element IoU from camera-matched ID renders); light
+checks as ratios between regions after a phone camera model; a blind
+real-or-render judge on matched crops; and, for training, whether detectors
+rank the same on sim and real robot videos. An error the verifier missed
+becomes a check before the model is fixed. The decision and the options
+rejected (FID on vlogs, Gaussian splats, MVS) are in
+[sim-realism-verification-20261206.md](../../../docs/architecture/sim-realism-verification-20261206.md).
+
 ## Generated halls
 
 [terminal-survey-20261204.md](terminal-survey-20261204.md) compares these halls with

@@ -29,3 +29,4 @@
 | [SAM 实时队列方案](sam-realtime-speed-plan-20260920.md) | 有界队列实验及其限制 |
 | [通用事件注入](generic-event-injection-20260926.md) | 可配置事件词表、prompt 与生命周期 |
 | [仿真世界的存储格式](sim-world-format-20261205.md) | 合成数据管线的场景描述、仿真与 OpenUSD 世界记录三层，及扩展 schema 和约定 |
+| [仿真的真实感目标与验证器](sim-realism-verification-20261206.md) | 演示与训练两种用途下“像”的含义、光感四项，以及由真实素材驱动的分层验证器 |
