@@ -125,6 +125,15 @@ OBJECT_CLASSES = (
     (r"plant_\d+", "plant"),
     (r"dock_boulder_\d+", "rock"),
     (r"dock_shrub_\d+", "plant"),
+    (r"entrance_mezzanine_slab", "floor"),
+    (r"entrance_mezzanine_slat_\d+", "ceiling_slat"),
+    (r"entrance_mezzanine_rail", "railing"),
+    (r"entrance_shop_(wall|fascia)_\d+", "wall"),
+    (r"entrance_shopfront", "shopfront"),
+    (r"entrance_green_wall", "plant"),
+    (r"entrance_fids_\d+", "monitor"),
+    (r"entrance_fids_\d+_leg_\d+", "stanchion"),
+    (r"entrance_sign_\d+", "sign"),
 )
 
 

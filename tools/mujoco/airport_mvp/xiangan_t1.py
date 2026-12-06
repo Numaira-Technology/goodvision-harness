@@ -292,6 +292,7 @@ class XiangAnScene:
         security(hall)
         dock_wall(hall)
         signs_and_bins(hall, island_xs)
+        entrance_zone(hall)
         east = hall.length / 2 - 6
         return {
             "island_xs": island_xs,
@@ -1357,6 +1358,130 @@ def _glass_lift(hall: Hall, k: int, cx: float, cy: float) -> None:
     hall.box(
         f"lift_{k}_car", (cx, cy, 1.25), (half - 0.25, half - 0.25, 1.25), "machine"
     )
+
+
+# Between door 4 and island F (references/xiangan_t1, 2026-12-06): SfM
+# points under each element's label in the reference views, put in the
+# scene by the reference registration; extents are their 10th-90th
+# percentiles, rounded to 0.5 m. Measured: the extents below. Assumed: the
+# lift's height, the shop's back, what holds the mezzanine up.
+# A mezzanine, seen from below as grey linear slats (frames 0067, 0085). Its
+# soffit reads 7.0 m at y 24 rising to 8.5 m at y 52; whether it slopes or
+# the registration tilts is not known, so it is level at the mean.
+ENTRANCE_MEZZANINE = (60.0, 68.0, 24.0, 54.0)  # x0, x1, y0, y1
+ENTRANCE_SOFFIT_Z = 7.5
+ENTRANCE_SLAT_PITCH_M = 0.3
+# The shop under its west part: white walls to 5.3 m, a planted green wall
+# and a glazed front on its landside face (0067), measured at y 31-36. Its
+# back is assumed 5 m behind: its white fascia's points reach y 45, which
+# would close the main aisle and run into island E as modelled; which of
+# the two is wrong is open.
+ENTRANCE_SHOP = (55.5, 65.0, 31.5, 36.5)
+ENTRANCE_SHOP_Z = 5.3
+ENTRANCE_GREEN_WALL_X = (55.5, 57.5)
+# A freestanding flight board, 3 m by 2 m from 1.2 m up, in front of the
+# measured column (0067).
+ENTRANCE_FIDS = (70.0, 29.5)
+# A glass lift by the walk (0059): x 83-87, y 17-25; its glass reads to
+# 4.9 m where the frame cuts it; taken to the mezzanine's level.
+ENTRANCE_LIFT = (83.0, 87.0, 17.0, 25.0)
+# The hanging direction sign before island F (0085): 6 m wide, 4.3-5.0 m up.
+ENTRANCE_SIGN = (77.0, 44.0)
+
+
+def entrance_zone(hall: Hall) -> None:
+    """The landside zone between door 4 and island F, as measured."""
+    x0, x1, y0, y1 = ENTRANCE_MEZZANINE
+    z = ENTRANCE_SOFFIT_Z
+    hall.box(
+        "entrance_mezzanine_slab",
+        ((x0 + x1) / 2, (y0 + y1) / 2, z + 0.35),
+        ((x1 - x0) / 2, (y1 - y0) / 2, 0.3),
+        "panel",
+    )
+    for n, x in enumerate(terminal._frange(x0 + 0.15, x1, ENTRANCE_SLAT_PITCH_M)):
+        hall.box(
+            f"entrance_mezzanine_slat_{n}",
+            (x, (y0 + y1) / 2, z - 0.1),
+            (0.03, (y1 - y0) / 2, 0.1),
+            "shutter",
+        )
+    hall.box(
+        "entrance_mezzanine_rail",
+        (x1, (y0 + y1) / 2, z + 1.2),
+        (0.02, (y1 - y0) / 2, 0.55),
+        "glass",
+        CLEAR_GLASS,
+    )
+    sx0, sx1, sy0, sy1 = ENTRANCE_SHOP
+    h = ENTRANCE_SHOP_Z
+    walls = (
+        ((sx0 + sx1) / 2, sy1, (sx1 - sx0) / 2, 0.1),  # back
+        (sx0, (sy0 + sy1) / 2, 0.1, (sy1 - sy0) / 2),  # west
+        (sx1, (sy0 + sy1) / 2, 0.1, (sy1 - sy0) / 2),  # east
+    )
+    for n, (cx, cy, hx, hy) in enumerate(walls):
+        hall.box(
+            f"entrance_shop_wall_{n}",
+            (cx, cy, h / 2),
+            (hx, hy, h / 2),
+            "plaster",
+            WHITE,
+        )
+    gx0, gx1 = ENTRANCE_GREEN_WALL_X
+    hall.box(
+        "entrance_green_wall",
+        ((gx0 + gx1) / 2, sy0, 2.25),
+        ((gx1 - gx0) / 2, 0.15, 2.25),
+        "leaf",
+    )
+    hall.box(
+        "entrance_shopfront",
+        ((gx1 + sx1) / 2, sy0, 1.5),
+        ((sx1 - gx1) / 2, 0.02, 1.5),
+        "glass",
+        CLEAR_GLASS,
+    )
+    hall.box(
+        "entrance_shop_fascia_0",
+        ((sx0 + sx1) / 2, sy0, (3.0 + h) / 2),
+        ((sx1 - sx0) / 2, 0.1, (h - 3.0) / 2),
+        "plaster",
+        WHITE,
+    )
+    fx, fy = ENTRANCE_FIDS
+    hall.box("entrance_fids_0", (fx, fy, 2.2), (1.5, 0.08, 1.0), "display")
+    for j, dx in enumerate((-1.3, 1.3)):
+        hall.box(
+            f"entrance_fids_0_leg_{j}", (fx + dx, fy, 0.6), (0.05, 0.05, 0.6), "steel"
+        )
+    lx0, lx1, ly0, ly1 = ENTRANCE_LIFT
+    top = ENTRANCE_SOFFIT_Z + 0.65
+    for n, (cx, cy, hx, hy) in enumerate(
+        (
+            ((lx0 + lx1) / 2, ly0, (lx1 - lx0) / 2, 0.01),
+            ((lx0 + lx1) / 2, ly1, (lx1 - lx0) / 2, 0.01),
+            (lx0, (ly0 + ly1) / 2, 0.01, (ly1 - ly0) / 2),
+            (lx1, (ly0 + ly1) / 2, 0.01, (ly1 - ly0) / 2),
+        )
+    ):
+        hall.box(
+            f"lift_90_glass_{n}",
+            (cx, cy, top / 2),
+            (hx, hy, top / 2),
+            "glass",
+            CLEAR_GLASS,
+        )
+    for j, (x, y) in enumerate(((lx0, ly0), (lx1, ly0), (lx1, ly1), (lx0, ly1))):
+        hall.box(f"lift_90_post_{j}", (x, y, top / 2), (0.08, 0.08, top / 2), "steel")
+    hall.box(
+        "lift_90_roof",
+        ((lx0 + lx1) / 2, (ly0 + ly1) / 2, top + 0.1),
+        ((lx1 - lx0) / 2, (ly1 - ly0) / 2, 0.1),
+        "steel",
+    )
+    sx, sy = ENTRANCE_SIGN
+    hall.box("entrance_sign_0", (sx, sy, 4.65), (3.0, 0.05, 0.35), "sign", SIGN_BLACK)
 
 
 def signs_and_bins(hall: Hall, island_xs: list[float]) -> None:

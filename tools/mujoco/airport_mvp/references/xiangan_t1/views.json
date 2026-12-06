@@ -96,7 +96,8 @@
     ],
     "glass": [
       "glass_facade",
-      "elevator"
+      "elevator",
+      "shopfront"
     ],
     "column": [
       "column",
