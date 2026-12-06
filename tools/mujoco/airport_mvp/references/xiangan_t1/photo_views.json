@@ -1,0 +1,44 @@
+{
+  "schema": "goodvision.photo_views",
+  "version": 1,
+  "scene": "xiangan-t1",
+  "note": "Where each reference photo was taken from, in the layout's frame, so that compare_photos.py renders the same view beside it. The photos are internal reference only and are not in the repo: a photo is <photos dir>/<note>/<image>.jpg, a Xiaohongshu note's images as downloaded (xiangan-t1-survey-20261205.md, Sources). Poses were set by eye, matching the photo's verticals, vanishing point and framing; they are not solved camera poses. Pose: eye x, y, z in metres; heading in degrees clockwise from +y; pitch in degrees up; vertical field of view in degrees. Size is the render's width and height in pixels, the photo's aspect.",
+  "views": [
+    {
+      "photo": "51",
+      "note": "69c67060000000001f001467",
+      "image": "01",
+      "pose": {"x": 3.0, "y": 35.0, "z": 1.6, "heading_deg": 0.0, "pitch_deg": 12.0, "fovy_deg": 58.0},
+      "size": [960, 720],
+      "checks": "From the check-in islands toward the boat: oar skylights (an even width all along), tree columns, the boat's landside end and the dock wall beyond.",
+      "date": "2026-12-06"
+    },
+    {
+      "photo": "286",
+      "note": "6af7c3f60000000009023a9e",
+      "image": "10",
+      "pose": {"x": 0.0, "y": 62.0, "z": 1.6, "heading_deg": 180.0, "pitch_deg": 25.0, "fovy_deg": 60.0},
+      "size": [960, 640],
+      "checks": "Back toward the landside facade: oar blades overhead and the facade glass reading bright with the daylit outdoors.",
+      "date": "2026-12-06"
+    },
+    {
+      "photo": "277",
+      "note": "6af7c3f60000000009023a9e",
+      "image": "01",
+      "pose": {"x": -9.0, "y": 75.0, "z": 1.6, "heading_deg": 0.0, "pitch_deg": 14.0, "fovy_deg": 55.0},
+      "size": [960, 640],
+      "checks": "Under the boat toward the airside: battens, strip skylights, the dock wall and its reflection in the floor.",
+      "date": "2026-12-06"
+    },
+    {
+      "photo": "330",
+      "note": "6afb04450000000018026a6a",
+      "image": "07",
+      "pose": {"x": 80.0, "y": 28.0, "z": 1.6, "heading_deg": 15.0, "pitch_deg": 14.0, "fovy_deg": 75.0},
+      "size": [720, 960],
+      "checks": "Island F's landside head: the LED ring and its height, the counters, the ceiling and oars above.",
+      "date": "2026-12-06"
+    }
+  ]
+}

@@ -181,6 +181,7 @@ Xiaohongshu notes are at `https://www.xiaohongshu.com/explore/<id>`; numbers
 in brackets above are the photo numbers in our private contact sheets.
 
 - 69a43b9a000000001b0155c2 有被厦门翔安机场惊艳到！ (36, 37, 39, 41, 47)
+- 69c67060000000001f001467 厦门翔安国际机场等待起飞 (51)
 - 6af7c3f60000000009023a9e 中国院作品：厦门翔安国际机场 (277-292; boat facts)
 - 6af7de4c000000002a02bdf0 厦大记者抢先看翔安新机场 (138 counters, 274 terminals)
 - 6b0ce95b000000002b03fd2e 翔安机场出发大厅 (6 islands, 23 counters; 442)

@@ -53,8 +53,8 @@ python tools/mujoco/airport_mvp/render_route.py $T/world.usdc --plan --cut-z 6 -
 
 `--labels-only` skips the video; `record_world.py --no-textures` skips the
 downloads, `--no-bake` the indirect light and `--no-people` the people (the
-bare scene, for judging it against photos); leaving out `--trace` glides the camera along the route without a
-gait. Axes: +X along the hall, +Y from the landside facade toward airside, +Z
+bare scene, for judging it against photos); leaving out `--trace` glides
+the camera along the route without a gait. Axes: +X along the hall, +Y from the landside facade toward airside, +Z
 up, metres.
 
 ## Assets and layouts
@@ -74,6 +74,9 @@ e.g. `CheckinIsland` (counters, queue maze, optional head `Pod` and LED
   posts and satellite imagery; `xiangan-t1-survey-20261205.md` gives each
   value's source. `references/xiangan_t1/landmarks.json` and
   `tests/test_mujoco_landmarks.py` hold the layout to the measured landmarks.
+  `compare_photos.py` renders a bare world from where each reference photo
+  was taken (`references/xiangan_t1/photo_views.json`, poses set by eye)
+  beside the photo; the photos stay outside the repo (`--photos`).
 - `layouts/generated.py` places the same island asset in a seeded hall.
   Per seed it draws the island count (4-6), counter pitch (2.0-2.4 m), queue
   depth (4.5-7 m), aisle width, head pod and ring, zones and columns. The
@@ -177,5 +180,6 @@ sees the fall for 6.8 s, the fight for 5.4 s and the knife for 23.2 s.
 | `test_mujoco_sensor.py` | The camera model's effects, and that variations and noise reproduce from their seeds |
 | `test_mujoco_world.py` | `world.usdc` round trip: classes, places, sizes, events, camera and every joint angle match; validation refuses missing labels |
 | `test_mujoco_bake.py` | The bake against known answers: open ground gathers the sky through glass, a roof keeps it off, a surface over a lit floor gathers its reflection |
+| `test_mujoco_photo_views.py` | Every reference photo's view stands in the hall at eye height and cites a note in the survey's sources |
 | `test_mujoco_screens.py`, `test_mujoco_landmarks.py` | Screen pictures wrap and read correctly; Xiang'an matches its measured landmarks |
 | `test_mujoco_labels.py`, `test_mujoco_gait.py`, `test_mujoco_render.py` | Labels on small worlds and staged events; the Go1 holds the route; both renderers draw the floor ahead (needs the `sim` extra, the Go1 files and OpenGL; skip otherwise) |
