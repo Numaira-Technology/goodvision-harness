@@ -105,7 +105,13 @@ RING_COLOURS = (
 # The screen's bottom and top, measured on island F by structure from
 # motion (references/xiangan_t1/landmarks.json): 3.1 and 4.0 m.
 RING_Z = (3.1, 4.0)
-RING_FASCIA_M = 0.4  # white band above the screen
+RING_FASCIA_M = 0.4  # metal band above the screen
+# The ring dark, its LEDs off, as one photo of it shows (team review
+# 2026-12-06: its pictures need not be modelled): a dark glossy panel. Lit,
+# it shows screen_content's ring picture.
+RING_LIT = False
+# The ring's top edge: a thick dark grey metal rim (0059, 0085, 0114).
+RING_FASCIA = "0.10 0.10 0.11 1"
 RING_BACK_M = 0.08  # the ring's dark structure behind the screen
 RING_SCREEN_M = 0.02
 # The ring's head is 13.3 m across, measured on island F by structure
@@ -303,7 +309,11 @@ class XiangAnScene:
             # the islands' ends and the columns under it.
             "y_far": BOAT_AXIS_Y - TREE_COLUMN_DY - 5.0,
             "x_east": east,
-            "route_end_x": east - 2,
+            # The patrol keeps to the islands, half an aisle past the
+            # outer ones: the hall's 300 m runs on past them with nothing to
+            # see (2026-12-06: the walk's first and last half minute).
+            "route_start_x": island_xs[0] - ISLAND_PITCH_M / 4,
+            "route_end_x": island_xs[-1] + ISLAND_PITCH_M / 4,
         }
 
 
@@ -905,8 +915,8 @@ def ring(hall: Hall, k: int, cx: float) -> None:
             f"island_{k}_ring_{n}",
             (x + offset * out[0], y + offset * out[1], (z0 + z1) / 2),
             (half_len, RING_SCREEN_M / 2, (z1 - z0) / 2),
-            "led_screen",
-            RING_COLOURS[(n + k) % len(RING_COLOURS)],
+            "led_screen" if RING_LIT else "screen",
+            RING_COLOURS[(n + k) % len(RING_COLOURS)] if RING_LIT else None,
             yaw_deg=yaw,
             screen={
                 "content": "ring",
@@ -915,15 +925,17 @@ def ring(hall: Hall, k: int, cx: float) -> None:
                 "height_m": z1 - z0,
                 "u0": round(s / perimeter, 6),
                 "u1": round((s + 2 * half_len) / perimeter, 6),
-            },
+            }
+            if RING_LIT
+            else None,
         )
         s += 2 * half_len
         hall.box(
             f"island_{k}_ring_fascia_{n}",
             (x, y, z1 + RING_FASCIA_M / 2),
             (half_len, 0.06, RING_FASCIA_M / 2),
-            "panel",
-            WHITE,
+            "steel",
+            RING_FASCIA,
             yaw_deg=yaw,
         )
     # A white soffit band under the ring, open in the middle (photos 36,

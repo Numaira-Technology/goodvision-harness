@@ -817,7 +817,7 @@ def patrol_route(hall: Hall, layout: dict, speed: float, turn_s: float) -> list[
     """Main landside aisle west to east, then serpentine through island aisles."""
     lanes = corridors(hall, layout)
     y_main, y_far, aisles = lanes["y_main"], lanes["y_far"], lanes["aisle_xs"]
-    points = [(-hall.length / 2 + 4, y_main)]
+    points = [(layout.get("route_start_x", -hall.length / 2 + 4), y_main)]
     for n, x in enumerate(aisles):
         near, far = (y_main, y_far) if n % 2 == 0 else (y_far, y_main)
         points += [(x, near), (x, far)]
@@ -1079,7 +1079,8 @@ class Scene(Protocol):
     navigation annotations, which are all the scenario reads: island_xs and
     island_y0 (where islands, counters and queues are), y_main (the landside
     aisle's centre line), optionally y_far (the far aisle's), x_east (where
-    patrols and walkers turn back) and route_end_x (where the patrol ends).
+    patrols and walkers turn back), route_end_x (where the patrol ends) and
+    optionally route_start_x (where it starts; default the hall's west end).
     ceiling_z() says where a ceiling luminaire at (x, y) mounts, or None
     where the roof is open to the sky.
     """

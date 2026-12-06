@@ -39,9 +39,13 @@ from pxr import Gf, UsdGeom, UsdValidation  # noqa: E402
 RED = (200, 30, 50)
 
 
-def _rings() -> dict[str, list[dict]]:
+def _rings(lit: bool = True) -> dict[str, list[dict]]:
+    """Each island's ring segments; lit, as when the ring shows its picture
+    (xiangan_t1.RING_LIT), the mode these tests check the mapping of."""
     hall = xiangan.SCENE.hall(None)
-    xiangan.SCENE.build(hall, None)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(xiangan, "RING_LIT", lit)
+        xiangan.SCENE.build(hall, None)
     rings = defaultdict(list)
     for obj in hall.objects:
         match = re.fullmatch(r"island_(\d+)_ring_(\d+)", obj["name"])
@@ -55,6 +59,13 @@ def _outward(obj: dict) -> np.ndarray:
     """The box's -y axis in the world, for a box turned only about z."""
     yaw = math.radians(obj.get("yaw_deg", 0.0))
     return np.array([math.sin(yaw), -math.cos(yaw)])
+
+
+def test_a_dark_ring_shows_no_picture_and_gives_no_light() -> None:
+    for island, segments in _rings(lit=False).items():
+        for s in segments:
+            assert "screen" not in s, (island, s["name"])
+            assert materials.MATERIALS[s["material"]].emission == 0, s["name"]
 
 
 def test_ring_segments_face_out_and_wrap_one_picture() -> None:
@@ -124,7 +135,9 @@ def test_screen_box_reads_left_to_right_from_outside(tmp_path: Path) -> None:
 def recorded(tmp_path_factory) -> Path:
     tmp = tmp_path_factory.mktemp("screens")
     out = tmp / "xiangan"
-    generator.generate(out, 0, xiangan.SCENE, max_seconds=5.0, events=())
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(xiangan, "RING_LIT", True)
+        generator.generate(out, 0, xiangan.SCENE, max_seconds=5.0, events=())
     picture = tmp / "red.png"
     Image.new("RGB", (8, 4), RED).save(picture)
     with pytest.MonkeyPatch.context() as patch:

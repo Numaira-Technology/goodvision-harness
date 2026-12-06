@@ -20,7 +20,7 @@ class Material:
     rgba: str
     roughness: float
     metallic: float = 0.0
-    reflectance: float = 0.0  # planar mirror reflection, both renderers
+    reflectance: float = 0.0  # planar mirror reflection, MuJoCo renderers only
     # Self-luminous surfaces: emissiveColor = colour x emission, which Cycles
     # reads as radiance at 683 lm/W, so a white emission of 1 is 683 cd/m2.
     emission: float = 0.0
@@ -32,7 +32,11 @@ class Material:
 
 # Colours are linear RGB, as UsdPreviewSurface's diffuseColor is.
 MATERIALS: dict[str, Material] = {
-    "stone_floor": Material("1 1 1 1", 1.0, reflectance=0.25),
+    # MuJoCo's reflection is a perfect mirror of constant strength, without
+    # Fresnel or blur: a tall column's image runs down the floor to the
+    # camera's feet and reads as a see-through column (2026-12-06, robot
+    # walk). 0.12 keeps the polish and softens that; Blender is unaffected.
+    "stone_floor": Material("1 1 1 1", 1.0, reflectance=0.12),
     "ceiling": Material("0.92 0.92 0.90 1", 0.8),
     # Overcast sky (about 4000 cd/m2) through glazing and louvres (about
     # 0.5): 2000 cd/m2, so daylight, not downlights, lights the hall by day.
