@@ -1,0 +1,63 @@
+{
+  "schema": "goodvision.landmarks",
+  "version": 1,
+  "scene": "xiangan-t1",
+  "note": "Dimensions measured on the real hall, each with its source, method and uncertainty. landmarks.py measures the same quantity in a layout.json; a test requires agreement within the uncertainty. The footage is internal reference only and is not in the repo.",
+  "landmarks": [
+    {
+      "name": "ring_head_width_m",
+      "measure": "ring_head_width",
+      "value": 13.3,
+      "uncertainty": 1.5,
+      "unit": "m",
+      "what": "Outer width of an island's LED ring across the island, at its landside end (island F).",
+      "source": "Bilibili BV16Y8C6eEWG, 129-160 s (door 4 to island F), frames sampled at 3 fps",
+      "method": "SfM (ALIKED + LightGlue, COLMAP) of 96 frames; scale from a 1.5 m camera height (assumed, +-10%), consistent with a 1.4 m/s walk; circle fitted by RANSAC to points 3-8 m up near the ring (radius 6.67 m), reprojected onto frames 0114 and 0134 and seen to follow the screen's edges.",
+      "date": "2026-12-06"
+    },
+    {
+      "name": "ring_screen_bottom_m",
+      "measure": "ring_screen_bottom",
+      "value": 3.1,
+      "uncertainty": 0.35,
+      "unit": "m",
+      "what": "Height of the ring's LED screen's lower edge above the floor.",
+      "source": "as ring_head_width_m",
+      "method": "5th percentile height of the ring's fitted points above the floor plane; the circle at this height follows the screen's lower edge in frames 0114 and 0134.",
+      "date": "2026-12-06"
+    },
+    {
+      "name": "ring_screen_top_m",
+      "measure": "ring_screen_top",
+      "value": 4.0,
+      "uncertainty": 0.4,
+      "unit": "m",
+      "what": "Height of the ring's LED screen's upper edge above the floor.",
+      "source": "as ring_head_width_m",
+      "method": "95th percentile height of the ring's fitted points; the circle at this height follows the screen's upper edge in frames 0114 and 0134.",
+      "date": "2026-12-06"
+    },
+    {
+      "name": "ring_width_over_screen_bottom",
+      "measure": "ring_width_over_screen_bottom",
+      "value": 4.3,
+      "uncertainty": 0.3,
+      "unit": "1",
+      "what": "Ring head width over the screen's lower edge height: free of the assumed camera height.",
+      "source": "as ring_head_width_m",
+      "method": "Ratio of the two measurements above; the scale cancels, the uncertainty is the fit's.",
+      "date": "2026-12-06"
+    },
+    {
+      "name": "facade_to_ring_front_m",
+      "measure": "facade_to_ring_front",
+      "value": 47.5,
+      "uncertainty": 5.5,
+      "unit": "m",
+      "what": "Distance from the landside facade to the ring's landside edge, along the island.",
+      "source": "as ring_head_width_m",
+      "method": "First camera (just inside door 4, 0-3 m from the facade; assumed) to the fitted circle's centre is 52.9 m, less its 6.67 m radius, plus the camera's 0-3 m from the facade; +-10% scale.",
+      "date": "2026-12-06"
+    }
+  ]
+}
