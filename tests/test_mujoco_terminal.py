@@ -341,12 +341,9 @@ def test_facades_show_the_bright_outdoors(tmp_path: Path, seed: str) -> None:
     for obj in facades:
         look = materials.MATERIALS[obj["material"]]
         rgb = [float(c) for c in look.rgba.split()[:3]]
-        nits = (
-            look.emission * (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) * 683
-        )
+        nits = look.glow_nits * (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2])
         assert nits > 300, (
             f"seed {seed}: {obj['name']} ({obj['material']!r}) glows {nits:.0f} "
-            "cd/m2, the outdoors through glass about 700; emissiveColor is its "
-            "colour times emission, so a dark glass needs a large emission "
-            "(materials.py 'facade_glass')"
+            "cd/m2, the outdoors through glass about 700; a surface glows its "
+            "colour times glow_nits (materials.py 'facade_glass')"
         )

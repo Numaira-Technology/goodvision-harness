@@ -21,7 +21,6 @@ from pathlib import Path
 import lighting
 import materials
 import numpy as np
-import screen_content
 import world  # registers our USD schemas before any other pxr use
 from pxr import Gf, Usd, UsdGeom, UsdLux, UsdShade, UsdSkel
 
@@ -67,7 +66,6 @@ LIGHT_REACH_LUX = 5.0
 # Lambertian one of albedo 0.5 under 200 lx (31.8 cd/m2) at 0.00148.
 # tests/test_mujoco_render.py holds it.
 FILAMENT_EMISSION_NITS = 21_500.0
-LUMINOUS_EFFICACY = 683.0  # lm/W: materials' emission 1 is 683 cd/m2
 # White balance. A camera balances for the light it sees most, here the
 # luminaires: light colours are divided by that white (the median of their
 # colour temperatures), which in a linear renderer is the camera's white
@@ -125,62 +123,30 @@ def _fmt(values) -> str:
     return " ".join(f"{float(v):.6g}" for v in values)
 
 
-def _input(shader: UsdShade.Shader, name: str, default):
-    value = shader.GetInput(name)
-    if not value:
-        return default
-    sources = value.GetConnectedSources()[0]
-    if sources:
-        return sources[0]  # connected to a texture
-    got = value.Get()
-    return default if got is None else got
-
-
-def _texture_file(look: UsdShade.Material, texture: UsdShade.Shader) -> str:
-    path = texture.GetInput("file").Get().resolvedPath
-    if not path:
-        raise FileNotFoundError(
-            f"{look.GetPath()}: texture {texture.GetInput('file').Get()} is "
-            "missing; record again, or with --no-textures"
-        )
-    return path
-
-
 def _glow(
-    name: str, radiance, textures: list[str], layers: list[str], opacity: float = 1.0
+    name: str, nits, textures: list[str], layers: list[str], opacity: float = 1.0
 ) -> str:
-    """A self-luminous surface's emission, radiance per channel in units of
-    683 cd/m2 (materials.Material.emission). Filament draws emission white,
-    whatever the colour, unless an emissive texture gives it: the colour
-    becomes a flat texture and the level the scalar. It also scales a
-    see-through surface's emission by its opacity (measured: 0.35 drew 37 %),
-    so that is divided out: glass glows as bright as its material says."""
-    rgb = _fmt([c / max(radiance) for c in radiance])
-    peak = max(radiance) / opacity
+    """A self-luminous surface's emission, its luminance per channel in cd/m2.
+    Filament draws emission white, whatever the colour, unless an emissive
+    texture gives it: the colour becomes a flat texture and the level the
+    scalar. It also scales a see-through surface's emission by its opacity
+    (measured: 0.35 drew 37 %), so that is divided out: glass glows as bright
+    as its material says."""
+    rgb = _fmt([c / max(nits) for c in nits])
     textures.append(
         f'<texture name="{name}_glow" type="2d" builtin="flat" rgb1="{rgb}" '
         'width="4" height="4"/>'
     )
     layers.append(f'<layer texture="{name}_glow" role="emissive"/>')
-    return f'emission="{peak * LUMINOUS_EFFICACY / FILAMENT_EMISSION_NITS:.6g}"'
+    return f'emission="{max(nits) / opacity / FILAMENT_EMISSION_NITS:.6g}"'
 
 
-def _material(look: UsdShade.Material, textures: list[str]) -> str:
-    name = look.GetPrim().GetName()
-    shader = UsdShade.Shader(look.GetPrim().GetChild("Surface"))
-    colour = _input(shader, "diffuseColor", Gf.Vec3f(0.5))
+def _material(look: world.Look, textures: list[str]) -> str:
+    name = look.name
     attrs = [f'name="{name}"']
     layers = []
-    opacity = 1.0
-    emissive = _input(shader, "emissiveColor", None)
-    if isinstance(emissive, UsdShade.ConnectionSourceInfo):
-        # A screen's picture over a black panel: MuJoCo maps textures on
-        # boxes its own way, so it shows the picture's mean colour, glowing.
-        picture = UsdShade.Shader(emissive.source.GetPrim())
-        colour = Gf.Vec3f(*screen_content.mean_linear(_texture_file(look, picture)))
-    if isinstance(colour, UsdShade.ConnectionSourceInfo):
-        tiling = UsdShade.Shader(look.GetPrim().GetChild("Tiling"))
-        repeat = tiling.GetInput("scale").Get()
+    if "diffuseColor" in look.textures:
+        repeat = look.tiling
         attrs.append('rgba="1 1 1 1" texuniform="true"')
         attrs.append(f'texrepeat="{repeat[0]:.6g} {repeat[1]:.6g}"')
         for role, mj_role, space in (
@@ -188,34 +154,26 @@ def _material(look: UsdShade.Material, textures: list[str]) -> str:
             ("roughness", "roughness", "linear"),
             ("normal", "normal", "linear"),
         ):
-            source = _input(shader, role, None)
-            if not isinstance(source, UsdShade.ConnectionSourceInfo):
+            if role not in look.textures:
                 continue
-            path = _texture_file(look, UsdShade.Shader(source.source.GetPrim()))
             tex_name = f"{name}_{mj_role}"
             textures.append(
                 f'<texture name="{tex_name}" type="2d" colorspace="{space}" '
-                f'file="{path}"/>'
+                f'file="{look.textures[role]}"/>'
             )
             layers.append(f'<layer texture="{tex_name}" role="{mj_role}"/>')
-        colour = Gf.Vec3f(1)
+    elif "emissiveColor" in look.textures:
+        # A screen's picture over a black panel: MuJoCo maps textures on
+        # boxes its own way, so it shows the picture's mean colour, glowing.
+        mean = world.image_mean_linear(look.textures["emissiveColor"])
+        attrs.append(f'rgba="{_fmt(mean)} {look.opacity:.6g}"')
     else:
-        opacity = _input(shader, "opacity", 1.0)
-        attrs.append(f'rgba="{_fmt(colour)} {opacity:.6g}"')
-    roughness = _input(shader, "roughness", 0.5)
-    if isinstance(roughness, UsdShade.ConnectionSourceInfo):
-        roughness = 1.0  # the texture layer sets it
-    attrs.append(
-        f'roughness="{roughness:.6g}" metallic="{_input(shader, "metallic", 0.0):.6g}"'
-    )
-    if isinstance(emissive, UsdShade.ConnectionSourceInfo):
-        scale = UsdShade.Shader(emissive.source.GetPrim()).GetInput("scale").Get()
-        attrs.append(_glow(name, [c * scale[0] for c in colour], textures, layers))
-    elif emissive is not None and max(emissive) > 0:
-        attrs.append(_glow(name, list(emissive), textures, layers, opacity))
-    reflectance = look.GetPrim().GetAttribute("goodvision:mujoco:reflectance")
-    if reflectance and reflectance.Get():
-        attrs.append(f'reflectance="{reflectance.Get():.6g}"')
+        attrs.append(f'rgba="{_fmt(look.rgb)} {look.opacity:.6g}"')
+    attrs.append(f'roughness="{look.roughness:.6g}" metallic="{look.metallic:.6g}"')
+    if max(look.glow) > 0:
+        attrs.append(_glow(name, look.glow, textures, layers, look.opacity))
+    if look.reflectance:
+        attrs.append(f'reflectance="{look.reflectance:.6g}"')
     if layers:
         return f"<material {' '.join(attrs)}>{''.join(layers)}</material>"
     return f"<material {' '.join(attrs)}/>"
@@ -281,86 +239,6 @@ def _geom(
     )
 
 
-def _unit_shape(prim: Usd.Prim) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """A layout prim's surface in its own frame: points, normals, triangles."""
-    if prim.IsA(UsdGeom.Cube) or prim.IsA(UsdGeom.Mesh):
-        half = (
-            UsdGeom.Cube(prim).GetSizeAttr().Get() / 2 if prim.IsA(UsdGeom.Cube) else 1
-        )
-        points, normals, faces = [], [], []
-        for axis in range(3):
-            for sign in (-1.0, 1.0):
-                n = np.zeros(3)
-                n[axis] = sign
-                u, v = np.eye(3)[(axis + 1) % 3], np.eye(3)[(axis + 2) % 3]
-                if sign < 0:
-                    u, v = v, u
-                base = len(points)
-                for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-                    points.append((n + a * u + b * v) * half)
-                    normals.append(n)
-                faces += [(base, base + 1, base + 2), (base, base + 2, base + 3)]
-        return np.array(points), np.array(normals), np.array(faces)
-    if prim.IsA(UsdGeom.Cylinder):
-        cyl = UsdGeom.Cylinder(prim)
-        r, h = cyl.GetRadiusAttr().Get(), cyl.GetHeightAttr().Get() / 2
-        k = BATCH_SLICES
-        angles = 2 * math.pi * np.arange(k) / k
-        ring = np.stack([np.cos(angles), np.sin(angles), np.zeros(k)], 1)
-        points = [*(ring * r + [0, 0, -h]), *(ring * r + [0, 0, h])]
-        normals = [*ring, *ring]
-        faces = []
-        for i in range(k):
-            j = (i + 1) % k
-            faces += [(i, j, k + j), (i, k + j, k + i)]
-        for z, sign in ((-h, -1.0), (h, 1.0)):
-            base = len(points)
-            points += [np.array([0, 0, z]), *(ring * r + [0, 0, z])]
-            normals += [np.array([0, 0, sign])] * (k + 1)
-            for i in range(k):
-                a, b = base + 1 + i, base + 1 + (i + 1) % k
-                faces.append((base, a, b) if sign > 0 else (base, b, a))
-        points, normals = np.array(points), np.array(normals)
-        axis = cyl.GetAxisAttr().Get()
-        if axis != "Z":  # USD's cylinder axis: turn Z onto it
-            order = {"X": [2, 0, 1], "Y": [1, 2, 0]}[axis]
-            points, normals = points[:, order], normals[:, order]
-        return points, normals, np.array(faces)
-    if prim.IsA(UsdGeom.Sphere):
-        radius = UsdGeom.Sphere(prim).GetRadiusAttr().Get()
-        theta = math.pi * np.arange(BATCH_STACKS + 1) / BATCH_STACKS
-        phi = 2 * math.pi * np.arange(BATCH_SLICES + 1) / BATCH_SLICES
-        t, f = np.meshgrid(theta, phi, indexing="ij")
-        normals = np.stack(
-            [np.sin(t) * np.cos(f), np.sin(t) * np.sin(f), np.cos(t)], -1
-        ).reshape(-1, 3)
-        cols = BATCH_SLICES + 1
-        faces = []
-        for i in range(BATCH_STACKS):
-            for j in range(BATCH_SLICES):
-                a, b = i * cols + j, (i + 1) * cols + j
-                faces += [(a, b, b + 1), (a, b + 1, a + 1)]
-        return normals * radius, normals, np.array(faces)
-    raise ValueError(
-        f"{prim.GetPath()}: no batched surface for {prim.GetTypeName()}; "
-        "add it to _unit_shape"
-    )
-
-
-def world_surface(
-    prim: Usd.Prim, matrix: Gf.Matrix4d
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """A layout prim's surface in the world: points, normals, triangles."""
-    points, normals, faces = _unit_shape(prim)
-    m = np.array(matrix)  # row vectors: world = [p, 1] @ m
-    world_points = points @ m[:3, :3] + m[3, :3]
-    world_normals = normals @ np.linalg.inv(m[:3, :3]).T
-    world_normals /= np.linalg.norm(world_normals, axis=1, keepdims=True)
-    if np.linalg.det(m[:3, :3]) < 0:
-        faces = faces[:, ::-1]
-    return world_points, world_normals, faces
-
-
 def _batch_key(look_xml: str) -> str | None:
     """Looks that batch together, or None for a look kept on its own geoms:
     textured looks (their maps need MuJoCo's box mapping) and see-through
@@ -397,7 +275,9 @@ def _batches(
         if key is None:
             apart.append(_geom(prim, prim.GetName(), matrix, look))
             continue
-        groups.setdefault(key, []).append(world_surface(prim, matrix))
+        groups.setdefault(key, []).append(
+            world.world_surface(prim, matrix, BATCH_SLICES, BATCH_STACKS)
+        )
     assets, geoms = [], []
     for k, (key, parts) in enumerate(groups.items()):
         offset, faces = 0, []
@@ -462,7 +342,7 @@ def _lit(name: str, looks: dict[str, str], lux: float, textures: list[str]) -> s
     step = round(GLOW_STEPS_PER_STOP * math.log2(lux))
     variant = f"{name}_lit{step}"
     if variant not in looks:
-        level = 2 ** (step / GLOW_STEPS_PER_STOP) / math.pi / LUMINOUS_EFFICACY
+        level = 2 ** (step / GLOW_STEPS_PER_STOP) / math.pi  # cd/m2 per albedo
         layers: list[str] = []
         glow = _glow(variant, [c * level for c in rgba[:3]], textures, layers)
         attrs["name"] = variant
@@ -472,10 +352,7 @@ def _lit(name: str, looks: dict[str, str], lux: float, textures: list[str]) -> s
 
 
 def _bound_look(prim: Usd.Prim) -> str:
-    look, _ = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()
-    if not look:
-        raise ValueError(f"{prim.GetPath()} has no material; WorldWriter.bind one")
-    return look.GetPrim().GetName()
+    return world.bound_look(prim).GetPrim().GetName()
 
 
 def _lights(stage: Usd.Stage, ambient: float | None = None) -> list[str]:
@@ -601,7 +478,7 @@ def compile_mjcf(stage: Usd.Stage, batch: bool = False) -> str:
     """
     textures: list[str] = []
     looks = {
-        p.GetName(): _material(UsdShade.Material(p), textures)
+        p.GetName(): _material(world.read_look(UsdShade.Material(p)), textures)
         for p in stage.GetPrimAtPath("/World/Looks").GetChildren()
     }
     ambient = ambient_lux(stage)

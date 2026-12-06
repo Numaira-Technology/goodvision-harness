@@ -21,9 +21,9 @@ class Material:
     roughness: float
     metallic: float = 0.0
     reflectance: float = 0.0  # planar mirror reflection, MuJoCo renderers only
-    # Self-luminous surfaces: emissiveColor = colour x emission, read as
-    # radiance at 683 lm/W, so a white emission of 1 is 683 cd/m2.
-    emission: float = 0.0
+    # Self-luminous surfaces glow their colour times this: white at
+    # glow_nits cd/m2, a darker colour less (a screen's picture likewise).
+    glow_nits: float = 0.0
     # Surface relief, metres: rough natural surfaces (boulders) are not
     # smooth ovals. Kept as goodvision:relief_m on the material for
     # renderers that bump it; MuJoCo ignores it.
@@ -44,7 +44,7 @@ MATERIALS: dict[str, Material] = {
     "ceiling": Material("0.92 0.92 0.90 1", 0.8),
     # Overcast sky (about 4000 cd/m2) through glazing and louvres (about
     # 0.5): 2000 cd/m2, so daylight, not downlights, lights the hall by day.
-    "skylight": Material("1 1 0.97 1", 1.0, emission=2.9),
+    "skylight": Material("1 1 0.97 1", 1.0, glow_nits=2000.0),
     # Facade glass lets daylight in: mostly transparent, faintly blue-green.
     # Glass is clear and smooth: what light it stops, it absorbs or reflects
     # specularly, so its opaque share is near black, not a pale diffuse
@@ -56,27 +56,27 @@ MATERIALS: dict[str, Material] = {
     # (about 1500 cd/m2) and half paving lit by it (albedo 0.2 under 20,000
     # lx: about 1300 cd/m2), through GLAZING_TRANSMITTANCE: about 700 cd/m2,
     # far above the hall, so it reads white (photo 286). Filament draws no
-    # outdoors behind it, only black. The emission multiplies the glass's
-    # own dark colour (luminance 0.038): 27 x 0.038 x 683 = 700 cd/m2.
-    "facade_glass": Material("0.03 0.04 0.04 0.35", 0.05, emission=27.0),
+    # outdoors behind it, only black. The glow multiplies the glass's own
+    # dark colour (luminance 0.038): 18,400 x 0.038 = 700 cd/m2.
+    "facade_glass": Material("0.03 0.04 0.04 0.35", 0.05, glow_nits=18_400.0),
     # Fritted low-E skylight glazing (GLAZING_TRANSMITTANCE). Seen from
     # below it is the sky through it, as bright as "skylight" (photos 58, 71).
     "skylight_glass": Material(
-        f"0.92 0.92 0.92 {1 - GLAZING_TRANSMITTANCE}", 0.3, emission=2.9
+        f"0.92 0.92 0.92 {1 - GLAZING_TRANSMITTANCE}", 0.3, glow_nits=2000.0
     ),
     "wall": Material("0.80 0.80 0.78 1", 0.6),
     "door": Material("0.20 0.22 0.25 1", 0.3, metallic=0.6),
     "asphalt": Material("0.07 0.07 0.07 1", 0.9),  # road surface, albedo ~0.07
     # A diffused linear LED, warm white as in photo 31 (golden, not orange):
     # 3500 K's linear RGB, about 2000 cd/m2 (assumed, typical; the colour's
-    # luminance is 0.62).
-    "linear_led": Material("1 0.55 0.25 1", 0.5, emission=4.65),
+    # luminance is 0.62, so white would be 3200).
+    "linear_led": Material("1 0.55 0.25 1", 0.5, glow_nits=3200.0),
     "plaster": Material("0.85 0.85 0.83 1", 0.45),
     "laminate": Material("0.88 0.86 0.80 1", 0.35),
     "panel": Material("0.5 0.5 0.5 1", 0.4),
     "sign": Material("0.9 0.9 0.9 1", 0.3),
     "screen": Material("0.05 0.05 0.08 1", 0.05),
-    "display": Material("0.20 0.35 0.75 1", 0.1, emission=0.6),  # lit sign
+    "display": Material("0.20 0.35 0.75 1", 0.1, glow_nits=410.0),  # lit sign
     "steel": Material("0.6 0.6 0.62 1", 0.3, metallic=1.0),
     # Aluminium shutter slats (photo 36's pod): matte, no mirror.
     "shutter": Material("0.62 0.63 0.65 1", 0.55, metallic=1.0),
@@ -104,7 +104,7 @@ MATERIALS: dict[str, Material] = {
     # A lit LED screen, its colour the picture's average; white at about
     # 500 cd/m2, as indoor LED displays are dimmed to (400-600 of their
     # 800-1500; assumed).
-    "led_screen": Material("0.5 0.7 0.95 1", 0.2, emission=0.73),
+    "led_screen": Material("0.5 0.7 0.95 1", 0.2, glow_nits=500.0),
     "blade": Material("0.75 0.75 0.78 1", 0.2, metallic=1.0),
 }
 

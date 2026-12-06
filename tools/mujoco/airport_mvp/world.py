@@ -26,10 +26,14 @@ any other use of pxr.
 
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+from PIL import Image
 from pxr import Plug, Usd
 
 _SCHEMA_DIR = Path(__file__).resolve().parent / "usd_schema"
@@ -47,6 +51,12 @@ WORLD_SCHEMA_VERSION = 1
 TIME_CODES_PER_SECOND = 50  # the Go1 policy's control rate
 EVENT_TYPES = ("fall", "fight", "weapon")
 LENS_MODELS = ("pinhole", "opencv", "kannala_brandt")
+# UsdPreviewSurface's emissiveColor is radiance in units of 683 cd/m2: a white
+# emissiveColor of 1 is 683 cd/m2 (1 W/sr/m2 at the luminous efficacy of 555
+# nm light). WorldWriter writes it and read_look reads it back in cd/m2.
+LUMINOUS_EFFICACY = 683.0
+# Rec. 709 luminance of linear RGB.
+LUMINANCE_RGB = (0.2126, 0.7152, 0.0722)
 # Metadata every world carries in its root layer's customLayerData.
 REQUIRED_METADATA = (
     "goodvision:worldSchemaVersion",
@@ -110,7 +120,7 @@ class WorldWriter:
         roughness: float,
         metallic: float = 0.0,
         opacity: float = 1.0,
-        emission: float = 0.0,
+        glow_nits: float = 0.0,
         reflectance: float = 0.0,
         textures: dict[str, Path] | None = None,
         texture_metres: float | None = None,
@@ -118,11 +128,14 @@ class WorldWriter:
     ) -> UsdShade.Material:
         """A UsdPreviewSurface material, shared by every prim with these values.
 
-        textures maps diffuseColor/roughness/normal to image files, laid out in
-        world space: one image covers texture_metres on the floor. A texture
-        for emissiveColor is a screen's picture: it glows at emission times
-        its colour, over the prim's own texture coordinates (texture_metres 1).
+        glow_nits: a self-luminous surface glows its colour times this, so
+        white at glow_nits cd/m2. textures maps diffuseColor/roughness/normal
+        to image files, laid out in world space: one image covers
+        texture_metres on the floor. A texture for emissiveColor is a
+        screen's picture, glowing likewise over the prim's own texture
+        coordinates (texture_metres 1).
         """
+        emission = glow_nits / LUMINOUS_EFFICACY
         key = (
             name,
             tuple(round(v, 4) for v in rgb),
@@ -670,6 +683,194 @@ def validate(stage: Usd.Stage) -> list[str]:
     elif camera.GetAttribute("goodvision:lens:model").Get() not in LENS_MODELS:
         problems.append(f"/World/Robot/front lens model must be one of {LENS_MODELS}")
     return problems
+
+
+# -- looks and surfaces -------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Look:
+    """A material as renderers and the light bake need it.
+
+    rgb is the diffuse colour, linear (a texture's mean); glow the emitted
+    luminance per channel in cd/m2 (a screen picture's mean); textures maps
+    diffuseColor, roughness, normal and emissiveColor to resolved files;
+    tiling is how often a world-space texture repeats per metre."""
+
+    name: str
+    rgb: tuple[float, float, float]
+    opacity: float
+    roughness: float
+    metallic: float
+    glow: tuple[float, float, float]
+    reflectance: float
+    textures: dict[str, str]
+    tiling: tuple[float, float] | None
+
+    @property
+    def albedo(self) -> float:
+        return luminance(self.rgb)
+
+    @property
+    def glow_nits(self) -> float:
+        return luminance(self.glow)
+
+
+def luminance(rgb: Sequence[float]) -> float:
+    return float(sum(w * c for w, c in zip(LUMINANCE_RGB, rgb, strict=True)))
+
+
+@functools.cache
+def image_mean_linear(path: str) -> tuple[float, float, float]:
+    """An sRGB image's mean colour in linear RGB."""
+    srgb = np.asarray(Image.open(path).convert("RGB"), float) / 255
+    linear = np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
+    return tuple(round(float(v), 4) for v in linear.reshape(-1, 3).mean(axis=0))
+
+
+def bound_look(prim: Usd.Prim) -> UsdShade.Material:
+    look, _ = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()
+    if not look:
+        raise ValueError(f"{prim.GetPath()} has no material; WorldWriter.bind one")
+    return look
+
+
+def read_look(material: UsdShade.Material) -> Look:
+    """What WorldWriter.material wrote, read back."""
+    shader = UsdShade.Shader(material.GetPrim().GetChild("Surface"))
+    textures = {}
+    for role in ("diffuseColor", "roughness", "normal", "emissiveColor"):
+        source = _shader_input(shader, role)
+        if isinstance(source, UsdShade.ConnectionSourceInfo):
+            texture = UsdShade.Shader(source.source.GetPrim())
+            path = texture.GetInput("file").Get()
+            if not path.resolvedPath:
+                raise FileNotFoundError(
+                    f"{material.GetPath()}: texture {path} is missing; record "
+                    "again, or with --no-textures"
+                )
+            textures[role] = path.resolvedPath
+    rgb = _shader_input(shader, "diffuseColor", Gf.Vec3f(0.5))
+    if "diffuseColor" in textures:
+        rgb = image_mean_linear(textures["diffuseColor"])
+    glow = _shader_input(shader, "emissiveColor", Gf.Vec3f(0))
+    if "emissiveColor" in textures:
+        picture = UsdShade.Shader(
+            _shader_input(shader, "emissiveColor").source.GetPrim()
+        )
+        scale = picture.GetInput("scale").Get()[0]
+        glow = [c * scale for c in image_mean_linear(textures["emissiveColor"])]
+    roughness = _shader_input(shader, "roughness", 0.5)
+    tiling = material.GetPrim().GetChild("Tiling")
+    reflectance = material.GetPrim().GetAttribute("goodvision:mujoco:reflectance")
+    return Look(
+        name=material.GetPrim().GetName(),
+        rgb=tuple(float(c) for c in rgb),
+        opacity=float(_shader_input(shader, "opacity", 1.0)),
+        roughness=1.0 if "roughness" in textures else float(roughness),
+        metallic=float(_shader_input(shader, "metallic", 0.0)),
+        glow=tuple(float(c) * LUMINOUS_EFFICACY for c in glow),
+        reflectance=float(reflectance.Get() or 0.0) if reflectance else 0.0,
+        textures=textures,
+        tiling=tuple(UsdShade.Shader(tiling).GetInput("scale").Get())
+        if tiling
+        else None,
+    )
+
+
+def _shader_input(shader: UsdShade.Shader, name: str, default=None):
+    """An input's value, its texture's connection, or default when unset."""
+    value = shader.GetInput(name)
+    if not value:
+        return default
+    sources = value.GetConnectedSources()[0]
+    if sources:
+        return sources[0]
+    got = value.Get()
+    return default if got is None else got
+
+
+def surface(
+    prim: Usd.Prim, slices: int = 16, stacks: int = 8
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """A layout gprim's surface in its own frame: points, normals and
+    triangles; round shapes in slices around and stacks from pole to pole."""
+    if prim.IsA(UsdGeom.Cube) or prim.IsA(UsdGeom.Mesh):
+        half = (
+            UsdGeom.Cube(prim).GetSizeAttr().Get() / 2 if prim.IsA(UsdGeom.Cube) else 1
+        )
+        points, normals, faces = [], [], []
+        for axis in range(3):
+            for sign in (-1.0, 1.0):
+                n = np.zeros(3)
+                n[axis] = sign
+                u, v = np.eye(3)[(axis + 1) % 3], np.eye(3)[(axis + 2) % 3]
+                if sign < 0:
+                    u, v = v, u
+                base = len(points)
+                for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                    points.append((n + a * u + b * v) * half)
+                    normals.append(n)
+                faces += [(base, base + 1, base + 2), (base, base + 2, base + 3)]
+        return np.array(points), np.array(normals), np.array(faces)
+    if prim.IsA(UsdGeom.Cylinder):
+        cyl = UsdGeom.Cylinder(prim)
+        r, h = cyl.GetRadiusAttr().Get(), cyl.GetHeightAttr().Get() / 2
+        k = slices
+        angles = 2 * math.pi * np.arange(k) / k
+        ring = np.stack([np.cos(angles), np.sin(angles), np.zeros(k)], 1)
+        points = [*(ring * r + [0, 0, -h]), *(ring * r + [0, 0, h])]
+        normals = [*ring, *ring]
+        faces = []
+        for i in range(k):
+            j = (i + 1) % k
+            faces += [(i, j, k + j), (i, k + j, k + i)]
+        for z, sign in ((-h, -1.0), (h, 1.0)):
+            base = len(points)
+            points += [np.array([0, 0, z]), *(ring * r + [0, 0, z])]
+            normals += [np.array([0, 0, sign])] * (k + 1)
+            for i in range(k):
+                a, b = base + 1 + i, base + 1 + (i + 1) % k
+                faces.append((base, a, b) if sign > 0 else (base, b, a))
+        points, normals = np.array(points), np.array(normals)
+        axis = cyl.GetAxisAttr().Get()
+        if axis != "Z":  # USD's cylinder axis: turn Z onto it
+            order = {"X": [2, 0, 1], "Y": [1, 2, 0]}[axis]
+            points, normals = points[:, order], normals[:, order]
+        return points, normals, np.array(faces)
+    if prim.IsA(UsdGeom.Sphere):
+        radius = UsdGeom.Sphere(prim).GetRadiusAttr().Get()
+        theta = math.pi * np.arange(stacks + 1) / stacks
+        phi = 2 * math.pi * np.arange(slices + 1) / slices
+        t, f = np.meshgrid(theta, phi, indexing="ij")
+        normals = np.stack(
+            [np.sin(t) * np.cos(f), np.sin(t) * np.sin(f), np.cos(t)], -1
+        ).reshape(-1, 3)
+        cols = slices + 1
+        faces = []
+        for i in range(stacks):
+            for j in range(slices):
+                a, b = i * cols + j, (i + 1) * cols + j
+                faces += [(a, b, b + 1), (a, b + 1, a + 1)]
+        return normals * radius, normals, np.array(faces)
+    raise ValueError(
+        f"{prim.GetPath()}: no surface for {prim.GetTypeName()}; add it to "
+        "world.surface"
+    )
+
+
+def world_surface(
+    prim: Usd.Prim, matrix: Gf.Matrix4d, slices: int = 16, stacks: int = 8
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """surface() in the world, under the prim's local-to-world matrix."""
+    points, normals, faces = surface(prim, slices, stacks)
+    m = np.array(matrix)  # row vectors: world = [p, 1] @ m
+    world_points = points @ m[:3, :3] + m[3, :3]
+    world_normals = normals @ np.linalg.inv(m[:3, :3]).T
+    world_normals /= np.linalg.norm(world_normals, axis=1, keepdims=True)
+    if np.linalg.det(m[:3, :3]) < 0:
+        faces = faces[:, ::-1]
+    return world_points, world_normals, faces
 
 
 # -- helpers -----------------------------------------------------------------

@@ -222,7 +222,7 @@ def test_emission_shows_its_luminance_in_its_colour() -> None:
     )
     textures: list[str] = []
     layers: list[str] = []
-    radiance = albedo * lux / np.pi / world_mjcf.LUMINOUS_EFFICACY
+    radiance = albedo * lux / np.pi  # cd/m2
     for rgb in ((1.0, 1.0, 1.0), (1.0, 0.3, 0.1)):
         textures.clear()
         layers.clear()

@@ -26,7 +26,7 @@ W 是运行记录，不是运行时。需要闭环（机器人看到事件后改
 ### W 用 OpenUSD 的标准部分
 
 - 几何：`UsdGeom`（Mesh、基本体、原生实例化）。
-- 材质：`UsdPreviewSurface`；需要更高保真时用 OpenPBR（MaterialX）。
+- 材质：`UsdPreviewSurface`；需要更高保真时用 OpenPBR（MaterialX）。`emissiveColor` 是以 683 cd/m² 为 1 的辐亮度（白色 1 即 683 cd/m²）。读取方用 `world.read_look` 取回颜色、不透明度和以 cd/m² 计的发光，用 `world.world_surface` 取三角面，不各自解析材质网络和几何。
 - 人物：`UsdSkel`。同一段动作作为共享片段（clip）引用并加时间偏移，不把每个人烘焙成逐帧网格。
 - 时间：时间采样（time samples），长序列用值片段（value clips）。
 - 语义：`UsdSemantics` 的 `LabelsAPI`（OpenUSD 24.11 起进入核心），写在每个实体上，不从名字推断。

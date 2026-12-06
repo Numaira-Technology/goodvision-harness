@@ -101,7 +101,7 @@ class Looks:
             spec.roughness,
             spec.metallic,
             opacity,
-            spec.emission,
+            spec.glow_nits,
             spec.reflectance,
             textures,
             metres,

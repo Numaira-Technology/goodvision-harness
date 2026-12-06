@@ -13,8 +13,8 @@ A part keeps one value (GoodvisionBakedLightAPI), the mean over points on
 the faces a camera on the floor sees; the floor keeps its mean, for the
 image light. world_mjcf turns the rest into a glow on each part.
 
-Radiometry is photometric and grey: albedo and emission are their luminance
-(Rec. 709 weights), surfaces Lambertian, the sky uniform (L = E / pi).
+Radiometry is photometric and grey: albedo and glow are their luminance
+(world.Look), surfaces Lambertian, the sky uniform (L = E / pi).
 """
 
 from __future__ import annotations
@@ -23,11 +23,9 @@ import math
 
 import materials
 import numpy as np
-import screen_content
 import warp as wp
 import world
-import world_mjcf
-from pxr import Gf, Usd, UsdGeom, UsdLux, UsdShade
+from pxr import Gf, Usd, UsdGeom, UsdLux
 
 wp.config.quiet = True
 
@@ -41,7 +39,6 @@ SEEN_FROM_BELOW_M = 3.0
 # Rays from a point buried in another part end within this: not a face.
 BURIED_M = 0.02
 GROUND_ALBEDO = 0.2  # paving outside the glazing (assumed, typical)
-LUMINANCE = np.array([0.2126, 0.7152, 0.0722])  # Rec. 709
 
 
 @wp.kernel
@@ -71,14 +68,14 @@ class Scene:
         self.albedo, self.glow, self.floor = [], [], []
         offset = 0
         for prim in stage.GetPrimAtPath("/World/Layout").GetChildren():
-            albedo, opacity, glow = _surface(prim)
-            if opacity < 1:  # glass: light goes through
+            look = world.read_look(world.bound_look(prim))
+            if look.opacity < 1:  # glass: light goes through
                 continue
             matrix = cache.GetLocalToWorldTransform(prim)
-            p, n, f = world_mjcf.world_surface(prim, matrix)
+            p, n, f = world.world_surface(prim, matrix)
             self.prims.append(prim)
-            self.albedo.append(albedo)
-            self.glow.append(glow)
+            self.albedo.append(look.albedo)
+            self.glow.append(look.glow_nits)
             self.floor.append(world.semantic_class(prim) == "floor")
             points.append(p)
             normals.append(n)
@@ -122,28 +119,6 @@ class Scene:
         )
         face, dist = face.numpy(), dist.numpy()
         return np.where(face >= 0, self.owner[np.maximum(face, 0)], -1), dist
-
-
-def _surface(prim: Usd.Prim) -> tuple[float, float, float]:
-    """Albedo, opacity and emitted luminance (cd/m2) of a part's look."""
-    look, _ = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()
-    shader = UsdShade.Shader(look.GetPrim().GetChild("Surface"))
-    colour = world_mjcf._input(shader, "diffuseColor", Gf.Vec3f(0.5))
-    if isinstance(colour, UsdShade.ConnectionSourceInfo):  # a texture
-        texture = UsdShade.Shader(colour.source.GetPrim())
-        colour = screen_content.mean_linear(world_mjcf._texture_file(look, texture))
-    albedo = float(np.dot(LUMINANCE, list(colour)))
-    opacity = float(world_mjcf._input(shader, "opacity", 1.0))
-    emissive = world_mjcf._input(shader, "emissiveColor", None)
-    glow = 0.0
-    if isinstance(emissive, UsdShade.ConnectionSourceInfo):  # a screen
-        picture = UsdShade.Shader(emissive.source.GetPrim())
-        scale = picture.GetInput("scale").Get()[0]
-        mean = screen_content.mean_linear(world_mjcf._texture_file(look, picture))
-        glow = float(np.dot(LUMINANCE, mean)) * scale * world_mjcf.LUMINOUS_EFFICACY
-    elif emissive is not None:
-        glow = float(np.dot(LUMINANCE, list(emissive))) * world_mjcf.LUMINOUS_EFFICACY
-    return albedo, opacity, glow
 
 
 def _samples(scene: Scene, rng: np.random.Generator):

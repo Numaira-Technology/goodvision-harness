@@ -102,13 +102,6 @@ def image(out: Path, screen: dict) -> Path:
     return path
 
 
-def mean_linear(path: Path) -> list[float]:
-    """A picture's mean colour, linear RGB: how MuJoCo shows the screen."""
-    srgb = np.asarray(Image.open(path).convert("RGB"), float) / 255
-    linear = np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
-    return [round(float(v), 4) for v in linear.reshape(-1, 3).mean(axis=0)]
-
-
 def _gradient(w: int, h: int, left, right) -> Image.Image:
     t = np.linspace(0.0, 1.0, w)[None, :, None]
     row = (1 - t) * np.array(left, float) + t * np.array(right, float)
