@@ -21,12 +21,12 @@ class Material:
     roughness: float
     metallic: float = 0.0
     reflectance: float = 0.0  # planar mirror reflection, MuJoCo renderers only
-    # Self-luminous surfaces: emissiveColor = colour x emission, which Cycles
-    # reads as radiance at 683 lm/W, so a white emission of 1 is 683 cd/m2.
+    # Self-luminous surfaces: emissiveColor = colour x emission, read as
+    # radiance at 683 lm/W, so a white emission of 1 is 683 cd/m2.
     emission: float = 0.0
     # Surface relief, metres: rough natural surfaces (boulders) are not
-    # smooth ovals. Kept as goodvision:relief_m on the material; Cycles
-    # bumps it with fractal noise, MuJoCo ignores it.
+    # smooth ovals. Kept as goodvision:relief_m on the material for
+    # renderers that bump it; MuJoCo ignores it.
     relief_m: float = 0.0
 
 
@@ -89,9 +89,7 @@ MATERIALS: dict[str, Material] = {
     "roof_tile": Material("0.10 0.085 0.08 1", 0.7),
     # A lit LED screen, its colour the picture's average; white at about
     # 500 cd/m2, as indoor LED displays are dimmed to (400-600 of their
-    # 800-1500; assumed). Photo 36's ring reads blue 246 with red 42; with
-    # daylight in the hall (glass translucent in Cycles) the render's reads
-    # 136-160 with red 2-38: as saturated, a little darker.
+    # 800-1500; assumed).
     "led_screen": Material("0.5 0.7 0.95 1", 0.2, emission=0.73),
     "blade": Material("0.75 0.75 0.78 1", 0.2, metallic=1.0),
 }

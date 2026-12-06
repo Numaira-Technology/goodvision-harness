@@ -93,7 +93,7 @@ How the plan and the photos fit together, as `xiangan_t1.py` now builds it:
 - The islands' far ends stop about 8 m short of the gunwale: matched to
   photo 51 (69° across), where the far end, the gunwale and the tree column
   beyond are all about 58 m from the camera by the rings' and the louvres'
-  heights. `world_blender.py --view ... --view-hfov` renders that camera.
+  heights.
 - Domestic security is beyond the boat (photo 51 shows the dock wall past
   it; photo 173 the security line under the mezzanine). Its distance from
   the boat is assumed.
@@ -163,31 +163,6 @@ Douyin 7650441149425196517 at 300-390 s); a red-brick 大厝 facade with arches
 | Ceiling height | about 18 m | measured roughly in 42: about 14 ring heights from the ring's top to the ceiling up a column |
 | Building plan | about 300 × 270 m; boat about 250 × 33 m | measured on satellite imagery (above) |
 | Island positions, security line | unknown | not visible from above; next from the Douyin walkthrough |
-
-## Renders against the photos
-
-`world_blender.py --view ... --view-hfov` renders a photo's camera; the
-sheet `compare-views.jpg` puts photos 36, 284 and 51 beside their renders.
-On 2026-12-06 the renders' tones matched the photos' (8-bit luminance
-medians 111-117 against 111-128; the ceiling 105-109 against 93-152), so
-the metered exposure is right. What still reads as haze is content: the
-photos have darker things in them (signs, the dock wall and mezzanine
-beyond the boat, people) and textured surfaces, and are a little cooler
-(blue/red on the ceiling 1.00-1.13 against 0.96). More light bounces or no
-indirect clamp brighten the ceiling by only 4%.
-
-Later the same night, with the glass and the glazed roof made physical,
-the hall came out about eight times darker (metered exposure -2.1 EV became
-+0.9), and AgX's medium high contrast look paled the LED rings. That was a
-bug, not physics: Blender's USD importer drops UsdPreviewSurface's opacity,
-so every glass imported opaque, a dark mirror that let no daylight in.
-`world_blender._apply_opacity` now sets each material's Alpha from the
-recording. With daylight in, the metered exposure is -1.1 to -1.5 EV, the
-pods read white as in photos 36 and 284, the rings keep their colour under
-AgX, and the tones are as close as before or closer (p5/p50/p95 69/118/193
-against photo 36's 79/128/183, 70/116/193 against 284's 80/121/203,
-59/114/201 against 51's 51/111/208). The photos come from phones, which
-tone-map locally.
 
 ## Sources
 

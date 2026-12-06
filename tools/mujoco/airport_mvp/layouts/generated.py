@@ -23,7 +23,6 @@ FLOWER_TILT_DEG = 32.0
 COLUMN_WHITE = "0.93 0.93 0.92 1"
 SLAT_PITCH_M = 0.4
 SLAT_BAND = (1.0, 10.5)  # y range over the landside aisle
-SLAT_DEPTH_M = 0.3
 
 
 def flower_column(

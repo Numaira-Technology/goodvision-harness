@@ -1,8 +1,7 @@
 """Compare a scene's layout with dimensions measured on the real building.
 
 The measurements live in references/<scene>/landmarks.json, each with its
-source, method and uncertainty (see docs/architecture/
-sim-realism-verification-20261206.md). Each names a measure: a function here
+source, method and uncertainty. Each names a measure: a function here
 that reads the same quantity off layout.json. A landmark agrees when the
 model is within the measurement's uncertainty.
 

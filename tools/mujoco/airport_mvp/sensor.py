@@ -14,7 +14,7 @@ projection too; it waits for the calibration against the robot's own
 videos (robot41), as do the ranges variation.py draws from, which are
 assumptions until then.
 
-Needs only numpy.
+Needs numpy and Pillow.
 """
 
 from __future__ import annotations
@@ -22,6 +22,16 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 
 import numpy as np
+from PIL import Image, ImageFilter
+
+GAMMA = 2.2
+# sRGB to linear for every 8-bit level, and linear back to 8-bit on a fine grid:
+# table lookups, a few ms a frame where powers took tens.
+TO_LINEAR = ((np.arange(256) / 255.0) ** GAMMA).astype(np.float32)
+ENCODE_STEPS = 4096
+TO_SRGB = (
+    (np.arange(ENCODE_STEPS) / (ENCODE_STEPS - 1)) ** (1 / GAMMA) * 255.0
+).astype(np.float32)
 
 
 @dataclass(frozen=True)
@@ -66,24 +76,28 @@ class Camera:
         s = self.sensor
         if s == IDEAL:
             return frame
-        # Work in linear light, where exposure and blur are physical.
-        linear = (frame.astype(np.float32) / 255.0) ** 2.2
+        if s.blur_px > 0:
+            # On the 8-bit frame (Pillow, in C): at these radii it differs
+            # from a blur in linear light by a few levels at hard edges.
+            blur = ImageFilter.GaussianBlur(s.blur_px)
+            frame = np.asarray(Image.fromarray(frame).filter(blur))
+        # Work in linear light, where exposure and white balance are physical.
+        linear = TO_LINEAR[frame]
         if s.motion_blur > 0:
             if self.previous is not None:
                 linear = (1 - s.motion_blur) * linear + s.motion_blur * self.previous
             self.previous = linear
-        if s.blur_px > 0:
-            linear = _gaussian_blur(linear, s.blur_px)
         gain = 2.0**s.exposure_ev * np.asarray(s.white_balance, np.float32)
         linear = linear * gain
         if s.vignette > 0:
             linear = linear * self._falloff(linear.shape[:2])[..., None]
-        out = np.clip(linear, 0.0, 1.0) ** (1 / 2.2) * 255.0
+        steps = np.clip(linear, 0.0, 1.0) * (ENCODE_STEPS - 1)
+        out = TO_SRGB[(steps + 0.5).astype(np.uint16)]
         if s.noise > 0:
             # Shot noise grows with the square root of the signal; at mid
             # grey (128) its sigma is s.noise levels.
-            sigma = s.noise * np.sqrt(np.maximum(out, 1.0) / 128.0)
-            out = out + self.rng.normal(0.0, 1.0, out.shape) * sigma
+            sigma = np.sqrt(np.maximum(out, 1.0) * (s.noise**2 / 128.0))
+            out += self.rng.standard_normal(out.shape, np.float32) * sigma
         return np.clip(out + 0.5, 0, 255).astype(np.uint8)
 
     def _falloff(self, shape: tuple[int, int]) -> np.ndarray:
@@ -93,21 +107,3 @@ class Camera:
             r2 = ((x - w / 2) / (w / 2)) ** 2 + ((y - h / 2) / (h / 2)) ** 2
             self._vignette = 1.0 - self.sensor.vignette * np.clip(r2 / 2, 0, 1)
         return self._vignette
-
-
-def _gaussian_blur(image: np.ndarray, sigma: float) -> np.ndarray:
-    """A separable Gaussian blur over the image's rows and columns."""
-    radius = max(1, round(3 * sigma))
-    taps = np.exp(-0.5 * (np.arange(-radius, radius + 1) / sigma) ** 2)
-    taps /= taps.sum()
-    out = image
-    for axis in (0, 1):
-        padded = np.pad(
-            out, [(radius, radius) if a == axis else (0, 0) for a in range(3)], "edge"
-        )
-        n = out.shape[axis]
-        out = sum(
-            w * np.take(padded, np.arange(i, i + n), axis=axis)
-            for i, w in enumerate(taps)
-        )
-    return out.astype(np.float32)

@@ -7,7 +7,7 @@
 
 我们在电脑里造一个世界，让它随时间演化，用机器人的相机去看它，同时从同一个世界读出真值作为标注。这是合成数据生成（synthetic data generation）的通用形式，与机场、MuJoCo 或机器狗无关。
 
-当前目标：画面达到照片级，尽量接近国内航站楼；以后要接入的写入方（布局生成、BIM/CAD 导入、素材库、人群动作、事件、机器人步态）和读取方（渲染器、相机效果、标注、真实度评估）都不应改动核心。
+以后要接入的写入方（布局生成、BIM/CAD 导入、素材库、人群动作、事件、机器人步态）和读取方（渲染器、相机效果、标注、真实度评估）都不应改动核心。
 
 要决定的是这个核心，即世界状态 W(t)，用什么格式表达：OpenUSD，还是我们自己的格式。
 
@@ -47,7 +47,7 @@ W 是运行记录，不是运行时。需要闭环（机器人看到事件后改
 | `GoodvisionEvent`（类型化 prim，放在 `/World/Events`） | 类型、开始与结束时间（秒）、参与者关系 |
 | `GoodvisionLensAPI` | 镜头模型：针孔、OpenCV 畸变 k1 k2 p1 p2 k3 k4 k5 k6（与 MuJoCo 相机 `distortion` 同序）、Kannala-Brandt 鱼眼；参数来自相机参数表或标定 |
 | `GoodvisionProvenanceAPI` | 素材编号、来源、许可证、SHA-256 |
-| `GoodvisionPhotometricAPI` | 灯光的光度量：照度（lux）或发光强度（cd）。UsdLux 的 `intensity` 没有物理单位，Filament 和 Cycles 需要 |
+| `GoodvisionPhotometricAPI` | 灯光的光度量：照度（lux）或发光强度（cd）。UsdLux 的 `intensity` 没有物理单位，基于物理的渲染器需要 |
 | `GoodvisionMujocoMaterialAPI` | MuJoCo 的平面镜面反射（`reflectance`），UsdPreviewSurface 没有对应项 |
 
 层元数据（`customLayerData`）记录：场景描述的版本与 SHA-256、各写入方的随机种子、代码 git commit、usd-core 版本、扩展 schema 版本。
@@ -57,7 +57,7 @@ W 是运行记录，不是运行时。需要闭环（机器人看到事件后改
 素材按原格式入库（优先 glTF，其次 `.blend`、FBX），登记来源、许可证和是否允许用于训练模型。W 里每个实体只放：
 
 - 代理外形（`purpose = proxy`），供 MuJoCo、几何标注和碰撞检查；
-- 素材编号，每个渲染器按编号取自己最擅长的原始文件（Cycles 用 `.blend`，Filament 用 glTF）。
+- 素材编号，每个渲染器按编号取自己最擅长的原始文件（如 Filament 用 glTF）。
 
 许可证不允许训练模型的素材不得入库。Mixamo、RenderPeople、Reallusion、CGTrader 默认许可、SMPL-X、AMASS 都属此类，除非另签协议。
 
@@ -66,10 +66,10 @@ W 是运行记录，不是运行时。需要闭环（机器人看到事件后改
 | 读取方 | 输入 | 说明 |
 | --- | --- | --- |
 | MuJoCo（Filament / 经典渲染器）、Go1 步态 | W → MJCF 适配器 | 我们自己写；不依赖 `mujoco-usd`，它锁定 usd-core 25.11，并丢弃发光、相机、时间采样和骨骼动画 |
-| Blender Cycles（照片级主路线） | W + 按素材编号取 `.blend` / glTF | 直接用 Blender 自带的 USD 导入器（引用和 layer offset 都能正确组合）；适配器补材质绑定、代理挂骨骼、光度量换算 |
+| Blender、Unreal 等离线渲染器 | W + 按素材编号取原始文件 | 需要时再接；Blender 自带的 USD 导入器能读 W（2026-12-05 验证过），只需补基本体的材质绑定和代理挂骨骼 |
 | Isaac Sim / Omniverse | W 直接读 | 需要时再接 |
 | Cosmos-Transfer 等生成式渲染 | 任一渲染器输出的深度、分割、边缘视频 | 不读场景格式 |
-| 相机效果 | 渲染画面 + `GoodvisionLensAPI` | 畸变同时作用于画面和标注投影 |
+| 相机模型（`sensor.py`） | 渲染画面 + `GoodvisionLensAPI` | 曝光、白平衡、模糊、噪声、压缩不移动像素；畸变要同时作用于画面和标注投影 |
 | 标注 | 见下 | |
 
 标注分两类：
@@ -100,33 +100,21 @@ W 是运行记录，不是运行时。需要闭环（机器人看到事件后改
 
 ## 考虑过的其他方案
 
-- **我们自己的 JSON + glTF 作为 W，需要时单向导出 USD。** 事件、实例编号、镜头这几项在自己的格式里最顺手。但网格、蒙皮、材质、时间、组合、校验和查看工具都要重新发明，等于写一个缩水版 USD；每接一个新读取方都要我们自己写导出。在“只用 Cycles、永不接 Isaac/BIM/实拍重建”的前提下它会更省事，但这个前提与目标不符。
-- **以 Blender `.blend` 为中心**（BlenderProc、Infinigen 的做法）。只在永远只用 Cycles 时占优；对 MuJoCo 标注和 Linux 批量都不利。
+- **我们自己的 JSON + glTF 作为 W，需要时单向导出 USD。** 事件、实例编号、镜头这几项在自己的格式里最顺手。但网格、蒙皮、材质、时间、组合、校验和查看工具都要重新发明，等于写一个缩水版 USD；每接一个新读取方都要我们自己写导出。
+- **以 Blender `.blend` 为中心**（BlenderProc、Infinigen 的做法）。只在永远只用 Blender 渲染时占优；对 MuJoCo 标注和 Linux 批量都不利。
 - **以 Kubric 式的内存场景模型为核心，USD 只作导出。** 与本决定只差在落盘格式。我们保留它的好处，写入方通过 `world.py` 写，读取方不直接依赖 `pxr`，但落盘就是 USD，不另设中间格式。
 
 ## 风险与早期检测
 
 - **pxr 版本更替**（每年四个版本，有破坏性弃用）：全管线固定一个 usd-core 版本，只在 `world.py` 和各适配器里调用 `pxr`。
 - **组合关系复杂**：每个场景一个生成层，变体（variant）等真正需要时再用；调试时读组合后的结果。
-- **Blender 导入我们的人物骨骼**：已验证。骨骼和动画能导入，刚性绑定的代理形状由适配器挂到骨骼上（见“实施状态”）。
 - **格式漂移**：往返测试。固定种子生成 W，转成 MJCF 后，几何、人物、相机、事件和标注都要与迁移前一致。
 
 ## 实施状态
 
-第一步已完成：生成器和 Go1 仿真跑完后，由 `record_world.py` 写出 `world.usdc`；MuJoCo（`world_mjcf.py`）、渲染和标注都只读它，旧的 `scene_mjcf.py` 已删除。往返测试（`tests/test_mujoco_world.py`）检查：每个物体的类别、位置和尺寸不变；事件与 `events.json` 一致；在视频帧时刻，每个人的位置、朝向、关节角与 `people.py` 的动作模型一致；两层校验都没有错误。seed 7 迁移前后三个事件的可见时长完全相同（5.2、5.72、14.76 s）。
-
-照片级实验也已完成：`world_blender.py` 让 Blender Cycles 读同一份 W 渲染。Blender 5.1.1 自带 OpenUSD 25.08，能直接读 26.11 写出的文件；它的导入器能导入几何、材质与贴图、灯光、相机、带动画的变换和骨骼动画。导入器不处理的两件事由适配器补上，`tests/test_blender_world.py` 检查：
-
-- 基本体（Cube、Cylinder 等）上的材质绑定；
-- 刚性绑定到单个关节的代理形状，挂到对应骨骼上。
-
-这次实验还查出 W 的一个缺口：地面材质读 `st` 纹理坐标，几何体却没有提供（MuJoCo 按世界坐标铺贴图，所以没暴露）。现在带贴图的物体写成附带 `st` 的网格；玻璃改为半透明，日光才能照进室内。
-
-渲染器已不是瓶颈，差距在内容：和厦门高崎 T3 的实拍相比，缺低矮吊顶和成排筒灯、暖色温灯光、密集人群与行李车、指示牌和灯箱广告，以及比胶囊体更真实的人物。下一步是素材层。
-
-意图层随后拆成场景和情景两部分（2026-12-05）：场景（`generate_terminal.Scene`）给出大厅的物体和导航标注（主通道、值机岛位置、巡逻折返处）；情景（`generate_terminal.generate`）只读这些标注，放巡逻路线、行人和事件。客户的翔安 T1（`xiangan_t1.py`，依据公开照片，见 `xiangan-t1-survey-20261205.md`）和按 seed 生成的大厅是两个场景，共用同一套情景和测试。拿到图纸后只改场景，下游不动。拆分本身不改变原有 seed 的 layout、路线、行人和事件（seed 3、7 逐字节比对）。
-
-屏幕内容（2026-12-05）：layout 第 4 版允许物体带 `screen` 字段（显示什么、岛号、尺寸、本段显示整幅画面的哪一截）。`record_world.py` 用 `screen_content.py` 画出画面，写成 `UsdPreviewSurface` 的 `emissiveColor` 贴图，盒子换成带 UV 的网格，外侧面（局部 -y）显示画面。屏幕本身的漫反射是黑色，只靠画面发光。Cycles 直接读这张贴图；MuJoCo 没法在盒子上按我们的 UV 贴图，`world_mjcf.py` 改用画面的平均颜色加同样的发光强度。屏幕画面属于场景，不属于情景：渲染器和标注都不需要知道屏幕上写了什么。
+- `record_world.py` 写出 `world.usdc`；MuJoCo（`world_mjcf.py`）、渲染和标注都只读它。往返测试（`tests/test_mujoco_world.py`）检查每个物体的类别、位置和尺寸，事件与 `events.json` 一致，视频帧时刻每个人的位置、朝向、关节角与 `people.py` 一致，两层校验都没有错误。
+- 意图层分成场景和情景：场景（`layouts/` 里的布局配方，实现 `hall.Scene`）给出大厅的物体和导航标注；情景（`scenario.py`）只读这些标注，放巡逻路线、行人和事件。翔安 T1 和按 seed 生成的大厅是两个场景，共用同一套情景和测试。
+- 屏幕内容：layout 第 4 版起物体可带 `screen` 字段。`record_world.py` 用 `screen_content.py` 画出画面，写成 `UsdPreviewSurface` 的 `emissiveColor` 贴图；MuJoCo 用画面的平均颜色加同样的发光强度。
 
 ## 证据（2026-12-05 调研）
 
@@ -143,7 +131,6 @@ W 是运行记录，不是运行时。需要闭环（机器人看到事件后改
 - MuJoCo OpenUSD：<https://mujoco.readthedocs.io/en/stable/OpenUSD/importing.html>
 - mujoco-usd：<https://pypi.org/project/mujoco-usd/>
 - Blender USD 导入：<https://docs.blender.org/manual/en/5.1/files/import_export/usd.html>
-- Blender 4.5 发布说明：<https://developer.blender.org/docs/release_notes/4.5/pipeline_assets_io/>
 - Kubric：<https://arxiv.org/abs/2203.03570>
 - ProcTHOR：<https://arxiv.org/abs/2206.06994>
 - Infinigen-Indoors：<https://arxiv.org/abs/2406.11824>

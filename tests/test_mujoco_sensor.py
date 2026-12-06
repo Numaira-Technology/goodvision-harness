@@ -35,15 +35,10 @@ def test_exposure_brightens_and_white_balance_tints():
     assert warm[..., 2].mean() < frame[..., 2].mean()
 
 
-def _linear(frame: np.ndarray) -> np.ndarray:
-    return (frame.astype(float) / 255.0) ** 2.2
-
-
-def test_blur_keeps_the_light_and_lowers_the_detail():
-    """Blur spreads light in linear units, so their mean stays."""
+def test_blur_keeps_the_level_and_lowers_the_detail():
     frame = _frame()
     blurred = sensor.Camera(sensor.Sensor(blur_px=1.5))(frame).astype(float)
-    assert abs(_linear(blurred).mean() - _linear(frame).mean()) < 0.01
+    assert abs(blurred.mean() - frame.astype(float).mean()) < 1.0
     assert (
         np.abs(np.diff(blurred, axis=1)).mean()
         < np.abs(np.diff(frame.astype(float), axis=1)).mean() / 2

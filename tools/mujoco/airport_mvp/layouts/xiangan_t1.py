@@ -45,10 +45,8 @@ BOAT_HALF_LENGTH_M = 125.0  # measured: about 250 m tip to tip
 BOAT_HALF_WIDTH_M = 16.5  # measured: about 33 m at mid-length
 SECURITY_Y = BOAT_AXIS_Y + 24.0  # beyond the boat (photos 51, 173); assumed
 HALL = {
-    # The whole roof's length, about 300 m (measured). The reference views
-    # see the hall go on east of island F (compare_views.py, 2026-12-06:
-    # a 216 m hall's end wall filled 20-31% of their frames, and none of
-    # the photos'); what is out there beyond the oars is not yet known.
+    # The whole roof's length, about 300 m (measured). Photos show the hall
+    # going on east of island F; what is beyond the oars is not yet known.
     "length": 300.0,
     "depth": SECURITY_Y + 10.0,
     "height": 18.0,  # measured roughly in photo 42
@@ -95,7 +93,6 @@ Y_MAIN = ISLAND_Y0 - 10.0  # the landside aisle, in front of the pods
 
 WHITE = "0.93 0.93 0.92 1"
 SIGN_BLACK = "0.10 0.11 0.12 1"
-SIGN_GREEN = "0.10 0.65 0.30 1"  # departures and check-in pictograms
 POD_Y = ISLAND_Y0 + ISLAND.pod.y
 # Wayfinding signs: black, about 4 m wide on two posts (photo 284); assumed
 # a sign's rows at about 0.6 m and its bottom above heads.

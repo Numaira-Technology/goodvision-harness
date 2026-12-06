@@ -1,9 +1,8 @@
 # Chinese terminal interiors against the generator (2026-12-04)
 
 What the departure halls of eleven Chinese airports look like in public
-photos, and where `generate_terminal.py` differs. It guides what to build next
-until we have the Xiang'an drawings. Dated: the generator described is the one
-in this directory on that day.
+photos: the source of the ranges `layouts/generated.py` draws from. Dated:
+the comparisons describe the generator as it was on that day.
 
 ## Method and limits
 
@@ -61,24 +60,6 @@ CAD sites with licences to check one by one.
 8. **Security** as a row of numbered lanes with gates and queue mazes, at the
    back or end of the hall. The generator has this at the end of the hall.
 9. **Plants, art, retail** along the edges or on mezzanines.
-
-## What to change, by priority
-
-Priority weighs how much the camera sees it at 0.66 m and how often it appears.
-
-1. People with suitcases, backpacks and trolleys; staff and groups.
-2. Queue mazes; kiosk rows; lettered island signs.
-3. Floor material (large reflective tiles instead of a checkerboard) and
-   daylight patches.
-4. A linear check-in layout as a second template.
-5. Flight boards, advertising, plants; ceiling height and skylights varied by
-   seed.
-6. More islands for hub-sized halls (one source gives Capital T3 eleven
-   check-in islands and 314 counters, [Airport Technology](https://www.airport-technology.com/projects/beijing-terminal/),
-   unconfirmed).
-
-Dimensions (island length and spacing, aisle widths, ceiling height) still
-need drawings or design guidance; none of the above is measured.
 
 ## Dimensions from planning guidance
 
