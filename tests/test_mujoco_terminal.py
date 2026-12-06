@@ -1,0 +1,369 @@
+"""Generated terminals must keep the robot and people clear of everything.
+
+Runs without MuJoCo: obstacles come from layout.json, the generator's output
+that every renderer reads, and people's positions from the same pure functions
+the world recorder uses.
+"""
+
+from __future__ import annotations
+
+import importlib
+import itertools
+import json
+import math
+import sys
+from pathlib import Path
+
+import pytest
+
+TOOL = Path(__file__).resolve().parents[1] / "tools/mujoco/airport_mvp"
+sys.path.insert(0, str(TOOL))
+scenario = importlib.import_module("scenario")
+hall = importlib.import_module("hall")
+generated = importlib.import_module("layouts.generated")
+lighting = importlib.import_module("lighting")
+people = importlib.import_module("people")
+variation = importlib.import_module("variation")
+
+ROBOT_HEIGHT_M = 1.2
+CLEARANCE_M = 0.5
+ROBOT_TO_PERSON_M = 1.2
+PERSON_TO_PERSON_M = 0.6
+# Each case is a scene and a seed: a dozen generated halls; "-vary" cases
+# draw a training clip's variation (crowd, light, camera) from the seed, as
+# produce.py --mode train.
+SCENES = {"terminal": generated.GeneratedScene()}
+SEEDS = [f"terminal-{seed}" for seed in range(12)] + [
+    f"terminal-vary-{seed}" for seed in range(4)
+]
+
+
+def _case(seed: int | str) -> tuple[str, object, int, object]:
+    """'terminal-vary-3' -> its directory name, scene, seed and variation; an int
+    is a generated hall."""
+    if isinstance(seed, int):
+        seed = f"terminal-{seed}"
+    scene, number = seed.rsplit("-", 1)
+    varied = scene.endswith("-vary")
+    scene = scene.removesuffix("-vary")
+    vary = variation.sample(int(number)) if varied else variation.DEMO
+    return seed, SCENES[scene], int(number), vary
+
+
+def generate(tmp_path: Path, seed: int | str) -> tuple[list[dict], dict, list[dict]]:
+    name, scene, number, vary = _case(seed)
+    out = tmp_path / name
+    scenario.generate(out, seed=number, scene=scene, variation=vary)
+    objects = json.loads((out / "layout.json").read_text())["objects"]
+    route = json.loads((out / "route.json").read_text())
+    actors = json.loads((out / "people.json").read_text())["actors"]
+    return objects, route, actors
+
+
+def staged_events(tmp_path: Path, seed: int | str) -> list[dict]:
+    name = _case(seed)[0]
+    return json.loads((tmp_path / name / "events.json").read_text())["events"]
+
+
+def segment_points(a: tuple, b: tuple, step: float) -> list[tuple[float, float]]:
+    count = max(1, int(math.dist(a, b) / step))
+    return [
+        (a[0] + (b[0] - a[0]) * k / count, a[1] + (b[1] - a[1]) * k / count)
+        for k in range(count + 1)
+    ]
+
+
+def obstacle_distance(obj: dict, x: float, y: float) -> float | None:
+    """Horizontal distance from (x, y) to an object a 1.2 m robot could hit."""
+    if obj["name"] == "floor":
+        return None
+    px, py, pz = obj["pos"]
+    size = obj["size"]
+    if obj["shape"] == "box":
+        hx, hy, hz = size
+        if pz - hz > ROBOT_HEIGHT_M:
+            return None
+        dx, dy = max(abs(x - px) - hx, 0.0), max(abs(y - py) - hy, 0.0)
+        return math.hypot(dx, dy)
+    if obj["shape"] == "ellipsoid":  # within its widest circle, whatever its yaw
+        rx, ry, rz = size
+        if pz - rz > ROBOT_HEIGHT_M:
+            return None
+        return max(math.hypot(x - px, y - py) - max(rx, ry), 0.0)
+    if obj["shape"] != "cylinder":
+        raise ValueError(f"{obj['name']}: add {obj['shape']!r} to obstacle_distance")
+    radius, half_height = size
+    if pz - half_height > ROBOT_HEIGHT_M:
+        return None
+    return max(math.hypot(x - px, y - py) - radius, 0.0)
+
+
+def nearest_obstacle(objects: list[dict], x: float, y: float) -> tuple[float, str]:
+    found = [(obstacle_distance(o, x, y), o["name"]) for o in objects]
+    return min((d, n) for d, n in found if d is not None)
+
+
+def robot_at(route: dict, t: float) -> tuple[float, float]:
+    waypoints = route["waypoints"]
+    for a, b in itertools.pairwise(waypoints):
+        if a["t_s"] <= t <= b["t_s"]:
+            f = (t - a["t_s"]) / (b["t_s"] - a["t_s"])
+            return a["x"] + (b["x"] - a["x"]) * f, a["y"] + (b["y"] - a["y"]) * f
+    last = waypoints[-1]
+    return last["x"], last["y"]
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_patrol_route_keeps_clear_of_obstacles(tmp_path: Path, seed: str) -> None:
+    geoms, route, _ = generate(tmp_path, seed)
+    for a, b in itertools.pairwise(route["waypoints"]):
+        steps = max(1, int(math.hypot(b["x"] - a["x"], b["y"] - a["y"]) / 0.1))
+        for k in range(steps + 1):
+            x = a["x"] + (b["x"] - a["x"]) * k / steps
+            y = a["y"] + (b["y"] - a["y"]) * k / steps
+            distance, name = nearest_obstacle(geoms, x, y)
+            assert distance >= CLEARANCE_M, (
+                f"seed {seed}: route point ({x:.2f}, {y:.2f}) is {distance:.2f} m "
+                f"from {name}; move the obstacle or the aisle in "
+                f"the layouts so the robot keeps {CLEARANCE_M} m"
+            )
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_people_stand_and_walk_clear_of_obstacles(tmp_path: Path, seed: str) -> None:
+    geoms, _, actors = generate(tmp_path, seed)
+    checked_loops = set()
+    for actor in actors:
+        if actor["kind"] == "stand":
+            points = [(actor["x"], actor["y"])]
+        else:
+            key = json.dumps(actor["path"])
+            if key in checked_loops:
+                continue
+            checked_loops.add(key)
+            path = actor["path"]
+            points = []
+            for (ax, ay), (bx, by) in zip(path, path[1:] + path[:1], strict=True):
+                steps = max(1, int(math.hypot(bx - ax, by - ay) / 0.2))
+                points += [
+                    (ax + (bx - ax) * k / steps, ay + (by - ay) * k / steps)
+                    for k in range(steps + 1)
+                ]
+        for x, y in points:
+            distance, name = nearest_obstacle(geoms, x, y)
+            assert distance >= people.BODY_RADIUS_M, (
+                f"seed {seed}: {actor['name']} at ({x:.2f}, {y:.2f}) is "
+                f"{distance:.2f} m from {name}; move the loop or queue spot in "
+                "place_people so a person keeps their body radius clear"
+            )
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_people_never_meet_the_robot_or_each_other(tmp_path: Path, seed: str) -> None:
+    _, route, actors = generate(tmp_path, seed)
+    end = route["waypoints"][-1]["t_s"]
+    for step in range(int(end / 0.5) + 1):
+        t = step * 0.5
+        rx, ry = robot_at(route, t)
+        spots = [(a["name"], people.actor_state(a, t)) for a in actors]
+        for name, state in spots:
+            gap = math.hypot(state["x"] - rx, state["y"] - ry)
+            assert gap >= ROBOT_TO_PERSON_M, (
+                f"seed {seed}, t={t}: {name} is {gap:.2f} m from the robot; keep "
+                "people on the side of each corridor away from its centre line"
+            )
+        for (n1, s1), (n2, s2) in itertools.combinations(spots, 2):
+            gap = math.hypot(s1["x"] - s2["x"], s1["y"] - s2["y"])
+            assert gap >= PERSON_TO_PERSON_M, (
+                f"seed {seed}, t={t}: {n1} and {n2} are {gap:.2f} m apart; "
+                "people sharing a loop must share its speed and spacing"
+            )
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_every_event_is_staged_ahead_of_the_robot(tmp_path: Path, seed: str) -> None:
+    _, route, actors = generate(tmp_path, seed)
+    events = staged_events(tmp_path, seed)
+    assert sorted(e["type"] for e in events) == sorted(scenario.EVENT_TYPES)
+    names = {a["name"] for a in actors}
+    for event in events:
+        assert set(event["actors"]) <= names
+        assert event["start_s"] <= event["robot_passes_s"] <= event["end_s"], (
+            f"seed {seed}: {event['type']} must be under way when the robot "
+            "passes it; start it SEE_AHEAD_M before the robot arrives"
+        )
+        rx, ry = robot_at(route, event["robot_passes_s"])
+        gap = math.hypot(event["x"] - rx, event["y"] - ry)
+        assert 1.5 <= gap <= 3.0, (
+            f"seed {seed}: {event['type']} is {gap:.2f} m from the robot as it "
+            "passes; put it on the free side of the corridor, 1.5-3 m off centre"
+        )
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_fallen_body_lies_clear(tmp_path: Path, seed: str) -> None:
+    """The whole lying body, not just the feet, keeps clear of obstacles."""
+    geoms, route, actors = generate(tmp_path, seed)
+    for actor in actors:
+        if actor.get("event", {}).get("type") != "fall":
+            continue
+        length = people.STANDARD_HEIGHT_M * actor["scale"]
+        yaw = math.radians(actor["yaw_deg"])
+        feet = (actor["x"], actor["y"])
+        head = (feet[0] + length * math.cos(yaw), feet[1] + length * math.sin(yaw))
+        body = segment_points(feet, head, 0.1)
+        for x, y in body:
+            distance, name = nearest_obstacle(geoms, x, y)
+            assert distance >= 0.2, (
+                f"seed {seed}: {actor['name']} lies {distance:.2f} m from {name}; "
+                "fall along the corridor, on its free side"
+            )
+        start = actor["event"]["start_s"]
+        for step in range(int((route["waypoints"][-1]["t_s"] - start) / 0.5) + 1):
+            rx, ry = robot_at(route, start + step * 0.5)
+            gap = min(math.hypot(x - rx, y - ry) for x, y in body)
+            assert gap >= 1.0, (
+                f"seed {seed}: the robot passes {gap:.2f} m from the fallen "
+                f"{actor['name']}; keep fallen people off the patrol line"
+            )
+
+
+def test_events_can_be_turned_off(tmp_path: Path) -> None:
+    report = scenario.generate(tmp_path / "quiet", seed=3, events=())
+    assert report["events"] == []
+    actors = json.loads((tmp_path / "quiet" / "people.json").read_text())["actors"]
+    assert not any("event" in a for a in actors)
+
+
+def test_same_seed_gives_same_scene_route_and_people(tmp_path: Path) -> None:
+    first = generate(tmp_path / "a", 5)
+    second = generate(tmp_path / "b", 5)
+    assert first[0] == second[0]
+    layout = "terminal-5/layout.json"
+    assert (tmp_path / "a" / layout).read_text() == (
+        tmp_path / "b" / layout
+    ).read_text()
+    assert first[1:] == second[1:]
+    assert staged_events(tmp_path / "a", 5) == staged_events(tmp_path / "b", 5)
+
+
+def test_route_time_is_monotonic(tmp_path: Path) -> None:
+    _, route, _ = generate(tmp_path, 1)
+    times = [w["t_s"] for w in route["waypoints"]]
+    assert times == sorted(times) and len(set(times)) == len(times)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_islands_have_the_photographed_dimensions(tmp_path: Path, seed: str) -> None:
+    """Counter pitch and queue depth stay within terminal-survey-20261204.md."""
+    objects, _, _ = generate(tmp_path, seed)
+    by_name = {o["name"]: o for o in objects}
+    fronts = {}
+    for k in itertools.count():
+        if f"island_{k}_belt" not in by_name:
+            break
+        for side in (-1, 1):
+            desks = [
+                o
+                for n, o in by_name.items()
+                if n.startswith(f"island_{k}_desk_{hall.SIDE[side]}_")
+            ]
+            ys = sorted(o["pos"][1] for o in desks)
+            pitches = [b - a for a, b in itertools.pairwise(ys)]
+            assert pitches and all(1.8 <= p <= 2.5 for p in pitches), (
+                f"seed {seed}: island {k} counters {pitches} m apart; the "
+                "photographed halls have 1.8-2.5 m (Hall.counter_pitch)"
+            )
+            face = desks[0]["pos"][0] + side * desks[0]["size"][0]
+            front = by_name[f"island_{k}_post_{hall.SIDE[side]}_0_0"]["pos"][0]
+            depth = abs(front - face)
+            assert 4.5 <= depth <= 7.6, (
+                f"seed {seed}: island {k} queue is {depth:.2f} m deep; ACRP 25 "
+                "and the photos give 4.5-7.6 m (Hall.queue_depth)"
+            )
+            fronts[k, side] = front
+    for k in range(len(fronts) // 2 - 1):
+        aisle = fronts[k + 1, -1] - fronts[k, 1]
+        assert aisle >= 3.7, (
+            f"seed {seed}: {aisle:.2f} m between the queues of islands {k} and "
+            f"{k + 1}; ACRP 25 asks at least 3.7 m of cross-circulation"
+        )
+
+
+# The standard holds the hall as designed, so no "-vary" seeds: a training
+# clip's variation dims, brightens and tints it on purpose (variation.sample).
+GB_50034_SEEDS = [
+    *(f"terminal-{seed}" for seed in range(4)),
+    "terminal-10",
+    "terminal-11",
+]
+# The lumen method's direct light from new lamps: the maintained 200 lx over
+# the utilisation and maintenance factors, about 333 lx.
+NEW_LAMP_LUX = lighting.DEPARTURE_HALL_LUX / (
+    lighting.UTILISATION_FACTOR * lighting.MAINTENANCE_FACTOR
+)
+
+
+@pytest.mark.parametrize("seed", GB_50034_SEEDS)
+def test_luminaires_light_the_floor_as_gb_50034_asks(tmp_path: Path, seed: str) -> None:
+    """GB 50034-2013 table 5.3.10: departure hall 200 lx on the floor, U0 0.40.
+
+    Direct light alone, without daylight or reflections, at maintenance
+    factor 1 (new lamps): it must reach the maintained 200 lx, stay within
+    a tenth of the lumen method's new-lamp level once the scene's own
+    fittings are counted (2026-12-07: the grid ignored the islands'
+    downlights, 384-400 lx), and light the floor evenly enough.
+    """
+    generate(tmp_path, seed)
+    layout = json.loads((tmp_path / _case(seed)[0] / "layout.json").read_text())
+    hall = layout["hall"]
+    margin = 6.0  # the walls' half spacing; edges are lit by daylight and walls
+    xs = [
+        -hall["length"] / 2 + margin + i * 1.5
+        for i in range(int((hall["length"] - 2 * margin) / 1.5) + 1)
+    ]
+    ys = [margin + j * 1.5 for j in range(int((hall["depth"] - 2 * margin) / 1.5) + 1)]
+    lux = [lighting.floor_illuminance(layout["lights"], x, y) for x in xs for y in ys]
+    mean = sum(lux) / len(lux)
+    assert 200 <= mean <= 1.1 * NEW_LAMP_LUX, (
+        f"seed {seed}: luminaires give {mean:.0f} lx on the floor; GB 50034 asks a "
+        f"maintained 200 lx, {NEW_LAMP_LUX:.0f} lx from new lamps. Count every "
+        "luminaire the scene adds (Hall.downlight) in lighting.grid_flux_lm"
+    )
+    assert min(lux) / mean >= 0.40, (
+        f"seed {seed}: uniformity {min(lux) / mean:.2f} < 0.40; narrow beams or "
+        "wide spacing leave dark patches (LUMINAIRE_BEAM_HALF_ANGLE_DEG)"
+    )
+    cct = {lum["cct_k"] for lum in layout["lights"]["luminaires"]}
+    assert all(3300 <= k <= 4000 for k in cct), cct
+
+
+@pytest.mark.parametrize("seed", ["terminal-0"])
+def test_glazing_is_glass_not_a_light(tmp_path: Path, seed: str) -> None:
+    """A facade or skylight is described as glass; the daylight through it
+    is the renderer's to add (mjcf.looks.layout_looks), or a path tracer
+    would light the hall twice."""
+    materials = importlib.import_module("materials")
+    objects, _, _ = generate(tmp_path, seed)
+    glazing = [o for o in objects if o["class"] in lighting.GLAZING_VIEWS]
+    assert {o["class"] for o in glazing} == set(lighting.GLAZING_VIEWS), (
+        f"seed {seed}: no facade or no skylight to check"
+    )
+    for obj in glazing:
+        assert materials.MATERIALS[obj["material"]].glow_nits == 0, (
+            f"seed {seed}: {obj['name']} ({obj['material']!r}) glows by its "
+            "material; glazing glows by the daylight (lighting.Daylight)"
+        )
+
+
+def test_glazing_follows_the_daylight() -> None:
+    day = lighting.Daylight(lighting.SUN_LUX, (0.0, 0.0, 1.0), lighting.SKY_LUX)
+    dusk = lighting.Daylight(
+        0.05 * lighting.SUN_LUX, (0.0, 0.0, 1.0), 0.05 * day.sky_lux
+    )
+    for cls in lighting.GLAZING_VIEWS:
+        assert dusk.glazing_nits(cls) == pytest.approx(0.05 * day.glazing_nits(cls))
+    # Seen from inside by day, glass reads far above the hall (photo 286).
+    assert day.glazing_nits("glass_facade") > 300
+    assert day.glazing_nits("skylight") > day.glazing_nits("glass_facade")
+    assert day.glazing_nits("wall") is None
