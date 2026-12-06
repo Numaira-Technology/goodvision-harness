@@ -116,22 +116,21 @@ since Filament draws nothing outside, `mjcf/looks.py` makes facades and
 skylights glow as the outdoors through them (by day about 1000 and 3000
 cd/m2), so they follow the daylight's variation and never read black.
 
-Filament draws no light between surfaces. `bake.py` gathers it when the
-world is recorded: Warp casts 64 rays from points on each part (and a 2 m
-grid on the floor) and follows three bounces of the luminaires' and the
-sun's light, plus the same daylight model's sky and ground through the
-glazing, about 12 s for Xiang'an on
-a laptop CPU. Each part keeps its indirect illuminance in lux
+Filament draws no light between surfaces. `bake.py` gathers it when the world
+is recorded: Warp casts 64 rays from points on each part (and a 2 m grid on
+the floor) and follows three bounces of the luminaires' and the sun's light,
+plus the same daylight model's sky and ground through the glazing, about 12 s
+for Xiang'an on a laptop CPU. Each part keeps its indirect illuminance in lux
 (`GoodvisionBakedLightAPI`). The floor's becomes a uniform image light, and
-each part's light beyond that a glow of its own colour, in steps of 1/8
-stop so parts still batch. The exposure is metered on the floor: Filament's
-default camera is set for 80,000 lx of sunlight, so the hall needs
-log2(80,000 / (200 lx + baked floor lux)) more. Emission is calibrated (1 =
-21,500 cd/m2, scaled by opacity), as is the image light (1 = 3.9 lx). Tone
-mapping is Khronos PBR Neutral. These choices live in `mjcf/` (Filament's
-measured units in `mjcf/filament.py`, materials and glows in `mjcf/looks.py`,
-lights in `mjcf/lights.py`) and `bake.py`; `tests/test_mujoco_world.py`, `tests/test_mujoco_render.py` and
-`tests/test_mujoco_bake.py` hold them.
+each part's light beyond that a glow of its own colour, in steps of 1/8 stop
+so parts still batch. The exposure is metered on the floor: Filament's default
+camera is set for 80,000 lx of sunlight, so the hall needs log2(80,000 / (200
+lx + baked floor lux)) more. Emission is calibrated (1 = 21,500 cd/m2, scaled
+by opacity), as is the image light (1 = 3.9 lx). Tone mapping is Khronos PBR
+Neutral. These choices live in `mjcf/` (Filament's measured units in
+`mjcf/filament.py`, materials and glows in `mjcf/looks.py`, lights in
+`mjcf/lights.py`) and `bake.py`; `tests/test_mujoco_world.py`,
+`tests/test_mujoco_render.py` and `tests/test_mujoco_bake.py` hold them.
 
 `sensor.py` applies the sensor to each rendered frame before encoding:
 - exposure, white balance and vignetting;

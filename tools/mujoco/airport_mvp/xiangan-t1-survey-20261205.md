@@ -164,10 +164,10 @@ Douyin 7650441149425196517 at 300-390 s); a red-brick 大厝 facade with arches
 | Islands | 6 | press (X1) |
 | Counters per island | 23: 12 and 11 on the two sides | posts only (unconfirmed); split from photo 284 (F13-23 international) |
 | Counter pitch | 2.0-2.4 m | measured for Chinese halls in terminal-survey-20261204.md; 37 consistent |
-| Ring bottom / height | about 4 m / about 1 m | measured: about 2.3 and 0.6 adult heights in 284 |
-| Ring plan | stadium around the island, about 1.25 m outside the counters: 8.1 m across, its white brim 9.5 m | measured in 209, 330; widths in 36 against the pod's counter |
+| Ring screen | lower edge 3.1 m, upper edge 4.0 m above the floor | measured by structure from motion on the door-4 walk (`references/xiangan_t1/landmarks.json`: `ring_screen_bottom_m`, `ring_screen_top_m`); supersedes about 4 m / 1 m read off adult heights in 284 |
+| Ring plan | stadium around the island, 13.3 m across at its landside end (island F), a white brim 0.7 m beyond the screen | width measured by structure from motion (`landmarks.json`: `ring_head_width_m`); brim assumed. The earlier 8.1 m came from photo 36, which shows the information desk's ring, not an island's |
 | End pod | counter about 6 m across; white core about 5.3 m, up to the ring, round the column | measured in 36, 47 against the person |
-| Ring screen brightness | white about 1000 cd/m2 | measured: in 36 the ring reads blue 245/255 where the ceiling reads 107 |
+| Ring screen brightness | white about 500 cd/m2 | assumed: indoor LED displays are dimmed to 400-600 of their 800-1500 cd/m2. The photos cannot give it: in 36 the ring reads 245/255, near clipping, where the ceiling reads 107, which says only that it is several times brighter (and 36's ring is the information desk's) |
 | Kiosk | about 1.6 m tall, 0.5 m wide, 1 m apart | assumed (typical); spacing measured in 39 |
 | Boat battens | 602 | official (X5) |
 | Boat strip skylights | 13 a side | official (X5) |
