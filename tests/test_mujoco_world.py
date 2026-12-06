@@ -9,6 +9,7 @@ usd-core) but no OpenGL.
 from __future__ import annotations
 
 import importlib
+import itertools
 import json
 import math
 import sys
@@ -223,3 +224,46 @@ def test_an_ellipsoid_keeps_its_semi_axes_in_mujoco(tmp_path: Path) -> None:
     assert size == pytest.approx([1.5, 0.8, 0.6], abs=1e-5), (
         "world_mjcf._geom must read an unevenly scaled sphere as an ellipsoid"
     )
+
+
+def test_the_batched_layout_stops_rays_where_its_geoms_do(terminal: Path, compiled):
+    """Static batching (world_mjcf._batches) merges the layout into a mesh per
+    look; the merged surface must stand where the geoms stood: rays from
+    points along the route hit at the same distances."""
+    stage, plain = compiled
+    batched = mujoco.MjModel.from_xml_string(world_mjcf.compile_mjcf(stage, batch=True))
+    layout = json.loads((terminal / "layout.json").read_text())
+    assert batched.ngeom - plain.ngeom < -0.8 * len(layout["objects"]), (
+        "batching left most layout geoms apart; check world_mjcf._batch_key"
+    )
+    rng = np.random.default_rng(0)
+    route = json.loads((terminal / "route.json").read_text())
+    corners = np.array([(p["x"], p["y"]) for p in route["waypoints"]], float)
+    # Points along the route, not only its corners.
+    points = np.concatenate(
+        [
+            a + np.linspace(0, 1, 20)[:, None] * (b - a)
+            for a, b in itertools.pairwise(corners)
+        ]
+    )
+    hits, agree = 0, 0
+    data = [mujoco.MjData(m) for m in (plain, batched)]
+    for m, d in zip((plain, batched), data, strict=True):
+        mujoco.mj_forward(m, d)
+    geomid = np.zeros(1, np.int32)
+    for _ in range(400):
+        x, y = points[rng.integers(len(points))]
+        origin = np.array([x, y, rng.uniform(0.3, 3.0)])
+        direction = rng.normal(size=3)
+        direction /= np.linalg.norm(direction)
+        distances = [
+            mujoco.mj_ray(m, d, origin, direction, None, 1, -1, geomid)
+            for m, d in zip((plain, batched), data, strict=True)
+        ]
+        if distances[0] < 0:
+            continue
+        hits += 1
+        # Curved shapes are 16-sided in the mesh: a few centimetres off.
+        agree += abs(distances[0] - distances[1]) < 0.05 + 0.02 * distances[0]
+    assert hits > 300
+    assert agree >= 0.98 * hits, f"{hits - agree} of {hits} rays disagree"

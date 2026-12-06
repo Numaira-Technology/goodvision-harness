@@ -296,7 +296,11 @@ def main() -> None:
     args = parser.parse_args()
 
     # The compiled scene is kept beside the output for inspection in MuJoCo's viewer.
-    stage, model = world_mjcf.load(args.world, args.out / "scene.xml")
+    # The plan view cuts geoms by height, so it keeps them apart; walks draw
+    # the layout batched into a mesh per look.
+    stage, model = world_mjcf.load(
+        args.world, args.out / "scene.xml", batch=not args.plan
+    )
     if args.plan:
         lower, upper = world_mjcf.layout_bounds(stage)
         render_plan(

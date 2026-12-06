@@ -14,6 +14,7 @@ renderer's light colours and headlight, Filament's options, clip planes.
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 
 import numpy as np
@@ -40,6 +41,15 @@ ENVIRONMENT_TEXTURE = (
     '<texture name="environment" type="cube" builtin="gradient" '
     'rgb1="1 0.98 0.95" rgb2="0.35 0.34 0.32" width="256" height="256"/>'
 )
+# Static batching: the layout's opaque, untextured geoms are merged into one
+# mesh per look, with colours rounded to BATCH_COLOUR_STEP (linear) so that
+# looks differing only by a hair share a mesh. Filament's cost is per
+# renderable, not per pixel (2026-12-06, seed 7, 960x540: 12155 geoms drew in
+# 51 ms, 51 ms at 320x180, 14 ms with 2691 geoms; batched, 22 ms). Cutting the
+# meshes on a grid so the view culls them was slower (40 m: 28 ms, 20 m: 33).
+BATCH_COLOUR_STEP = 1 / 64
+BATCH_SLICES = 16  # around a cylinder or an ellipsoid, as MuJoCo draws them
+BATCH_STACKS = 8
 CAMERA_BODY = "robot_camera"
 CAMERA_NAME = "front"
 
@@ -184,6 +194,134 @@ def _geom(
     )
 
 
+def _unit_shape(prim: Usd.Prim) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """A layout prim's surface in its own frame: points, normals, triangles."""
+    if prim.IsA(UsdGeom.Cube) or prim.IsA(UsdGeom.Mesh):
+        half = (
+            UsdGeom.Cube(prim).GetSizeAttr().Get() / 2 if prim.IsA(UsdGeom.Cube) else 1
+        )
+        points, normals, faces = [], [], []
+        for axis in range(3):
+            for sign in (-1.0, 1.0):
+                n = np.zeros(3)
+                n[axis] = sign
+                u, v = np.eye(3)[(axis + 1) % 3], np.eye(3)[(axis + 2) % 3]
+                if sign < 0:
+                    u, v = v, u
+                base = len(points)
+                for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                    points.append((n + a * u + b * v) * half)
+                    normals.append(n)
+                faces += [(base, base + 1, base + 2), (base, base + 2, base + 3)]
+        return np.array(points), np.array(normals), np.array(faces)
+    if prim.IsA(UsdGeom.Cylinder):
+        cyl = UsdGeom.Cylinder(prim)
+        r, h = cyl.GetRadiusAttr().Get(), cyl.GetHeightAttr().Get() / 2
+        k = BATCH_SLICES
+        angles = 2 * math.pi * np.arange(k) / k
+        ring = np.stack([np.cos(angles), np.sin(angles), np.zeros(k)], 1)
+        points = [*(ring * r + [0, 0, -h]), *(ring * r + [0, 0, h])]
+        normals = [*ring, *ring]
+        faces = []
+        for i in range(k):
+            j = (i + 1) % k
+            faces += [(i, j, k + j), (i, k + j, k + i)]
+        for z, sign in ((-h, -1.0), (h, 1.0)):
+            base = len(points)
+            points += [np.array([0, 0, z]), *(ring * r + [0, 0, z])]
+            normals += [np.array([0, 0, sign])] * (k + 1)
+            for i in range(k):
+                a, b = base + 1 + i, base + 1 + (i + 1) % k
+                faces.append((base, a, b) if sign > 0 else (base, b, a))
+        points, normals = np.array(points), np.array(normals)
+        axis = cyl.GetAxisAttr().Get()
+        if axis != "Z":  # USD's cylinder axis: turn Z onto it
+            order = {"X": [2, 0, 1], "Y": [1, 2, 0]}[axis]
+            points, normals = points[:, order], normals[:, order]
+        return points, normals, np.array(faces)
+    if prim.IsA(UsdGeom.Sphere):
+        radius = UsdGeom.Sphere(prim).GetRadiusAttr().Get()
+        theta = math.pi * np.arange(BATCH_STACKS + 1) / BATCH_STACKS
+        phi = 2 * math.pi * np.arange(BATCH_SLICES + 1) / BATCH_SLICES
+        t, f = np.meshgrid(theta, phi, indexing="ij")
+        normals = np.stack(
+            [np.sin(t) * np.cos(f), np.sin(t) * np.sin(f), np.cos(t)], -1
+        ).reshape(-1, 3)
+        cols = BATCH_SLICES + 1
+        faces = []
+        for i in range(BATCH_STACKS):
+            for j in range(BATCH_SLICES):
+                a, b = i * cols + j, (i + 1) * cols + j
+                faces += [(a, b, b + 1), (a, b + 1, a + 1)]
+        return normals * radius, normals, np.array(faces)
+    raise ValueError(
+        f"{prim.GetPath()}: no batched surface for {prim.GetTypeName()}; "
+        "add it to _unit_shape"
+    )
+
+
+def _batch_key(look_xml: str) -> str | None:
+    """Looks that batch together, or None for a look kept on its own geoms:
+    textured looks (their maps need MuJoCo's box mapping) and see-through
+    ones (sorted per renderable)."""
+    if "<layer" in look_xml:
+        return None
+    attrs = dict(re.findall(r'(\w+)="([^"]*)"', look_xml))
+    attrs.pop("name")
+    rgba = [float(v) for v in attrs["rgba"].split()]
+    if rgba[3] < 1:
+        return None
+    attrs["rgba"] = _fmt(
+        [round(c / BATCH_COLOUR_STEP) * BATCH_COLOUR_STEP for c in rgba[:3]] + [1]
+    )
+    return " ".join(f'{k}="{v}"' for k, v in sorted(attrs.items()))
+
+
+def _batches(
+    stage: Usd.Stage, looks: dict[str, str]
+) -> tuple[list[str], list[str], list[str]]:
+    """The layout as merged meshes: (mesh and look assets, their geoms, the
+    geoms of prims kept apart)."""
+    cache = UsdGeom.XformCache(Usd.TimeCode.Default())
+    groups: dict[str, list] = {}
+    apart = []
+    for prim in stage.GetPrimAtPath("/World/Layout").GetChildren():
+        look = _bound_look(prim)
+        matrix = cache.GetLocalToWorldTransform(prim)
+        key = _batch_key(looks[look])
+        if key is None:
+            apart.append(_geom(prim, prim.GetName(), matrix, look))
+            continue
+        points, normals, faces = _unit_shape(prim)
+        m = np.array(matrix)  # row vectors: world = [p, 1] @ m
+        world_points = points @ m[:3, :3] + m[3, :3]
+        world_normals = normals @ np.linalg.inv(m[:3, :3]).T
+        world_normals /= np.linalg.norm(world_normals, axis=1, keepdims=True)
+        if np.linalg.det(m[:3, :3]) < 0:
+            faces = faces[:, ::-1]
+        groups.setdefault(key, []).append((world_points, world_normals, faces))
+    assets, geoms = [], []
+    for k, (key, parts) in enumerate(groups.items()):
+        offset, faces = 0, []
+        for points, _, f in parts:
+            faces.append(f + offset)
+            offset += len(points)
+        points = np.concatenate([p for p, _, _ in parts])
+        normals = np.concatenate([n for _, n, _ in parts])
+        assets.append(
+            f'<mesh name="batch_{k}" inertia="shell" '
+            f'vertex="{" ".join(f"{v:.4f}" for v in points.ravel())}" '
+            f'normal="{" ".join(f"{v:.3f}" for v in normals.ravel())}" '
+            f'face="{" ".join(map(str, np.concatenate(faces).ravel()))}"/>'
+        )
+        assets.append(f'<material name="batch_{k}_look" {key}/>')
+        geoms.append(
+            f'<geom name="batch_{k}" type="mesh" mesh="batch_{k}" '
+            f'material="batch_{k}_look"/>'
+        )
+    return assets, geoms, apart
+
+
 def _bound_look(prim: Usd.Prim) -> str:
     look, _ = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()
     if not look:
@@ -294,24 +432,33 @@ def layout_bounds(stage: Usd.Stage) -> tuple[Gf.Vec3d, Gf.Vec3d]:
     return bounds.GetMin(), bounds.GetMax()
 
 
-def compile_mjcf(stage: Usd.Stage) -> str:
-    """MJCF text of the world, for MuJoCo's classic renderer and Filament."""
+def compile_mjcf(stage: Usd.Stage, batch: bool = False) -> str:
+    """MJCF text of the world, for MuJoCo's classic renderer and Filament.
+
+    batch merges the static layout into a mesh per look (_batches): the
+    layout's geoms lose their names and their own shapes, so leave it off
+    where they are needed (the plan view's cut, collisions).
+    """
     textures: list[str] = []
-    looks = [
-        _material(UsdShade.Material(p), textures)
+    looks = {
+        p.GetName(): _material(UsdShade.Material(p), textures)
         for p in stage.GetPrimAtPath("/World/Looks").GetChildren()
-    ]
-    cache = UsdGeom.XformCache(Usd.TimeCode.Default())
-    layout = []
-    for prim in stage.GetPrimAtPath("/World/Layout").GetChildren():
-        layout.append(
+    }
+    if batch:
+        meshes, layout, apart = _batches(stage, looks)
+        layout += apart
+    else:
+        meshes = []
+        cache = UsdGeom.XformCache(Usd.TimeCode.Default())
+        layout = [
             _geom(
                 prim,
                 prim.GetName(),
                 cache.GetLocalToWorldTransform(prim),
                 _bound_look(prim),
             )
-        )
+            for prim in stage.GetPrimAtPath("/World/Layout").GetChildren()
+        ]
     bodies = [_person(p) for p in stage.GetPrimAtPath("/World/People").GetChildren()]
     camera, near, far = _camera(stage)
     lower, upper = layout_bounds(stage)
@@ -347,7 +494,8 @@ def compile_mjcf(stage: Usd.Stage) -> str:
   <asset>
     {ENVIRONMENT_TEXTURE}
     {nl.join(textures)}
-    {nl.join(looks)}
+    {nl.join(looks.values())}
+    {nl.join(meshes)}
   </asset>
   <default><geom contype="0" conaffinity="0" group="1"/></default>
   <worldbody>
@@ -360,12 +508,12 @@ def compile_mjcf(stage: Usd.Stage) -> str:
 """
 
 
-def load(world_path: Path, mjcf_out: Path | None = None):
+def load(world_path: Path, mjcf_out: Path | None = None, batch: bool = False):
     """Open a world and compile it; returns (stage, MjModel)."""
     import mujoco
 
     stage = world.open_world(world_path)
-    xml = compile_mjcf(stage)
+    xml = compile_mjcf(stage, batch)
     if mjcf_out is not None:
         mjcf_out.parent.mkdir(parents=True, exist_ok=True)
         mjcf_out.write_text(xml)
