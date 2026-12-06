@@ -78,7 +78,7 @@ MATERIALS: dict[str, Material] = {
     "leaf": Material("0.20 0.50 0.25 1", 0.7),
     "cloth": Material("0.5 0.5 0.5 1", 0.85),
     "skin": Material("0.8 0.65 0.55 1", 0.6),
-    # Wood-grain aluminium louvres of Xiang'an's dragon boat: a pale wood.
+    # Wood-grain aluminium battens of Xiang'an's dragon boat: a pale wood.
     # In daylight (xiangan-t1-survey 51, 172) they read R:G:B 1 : 0.83-0.90 :
     # 0.63-0.77 in linear light; the orange of 45, 46 and 277 is their own
     # lighting at dusk. Brightness against the ceiling cannot be read (the

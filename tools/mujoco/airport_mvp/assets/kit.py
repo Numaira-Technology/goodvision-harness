@@ -65,13 +65,15 @@ class Pose:
 
 class Builder:
     """Adds one asset instance's parts to a hall: each part named
-    prefix_part, placed by the pose, with its look and semantic class."""
+    prefix_part (the prefix alone for part "", the part alone for prefix
+    ""), placed by the pose, with its look and semantic class."""
 
-    def __init__(self, hall: Hall, prefix: str, pose: Pose) -> None:
-        self.hall, self.prefix, self.pose = hall, prefix, pose
+    def __init__(self, hall: Hall, prefix: str, pose: Pose | None = None) -> None:
+        self.hall, self.prefix = hall, prefix
+        self.pose = Pose(0.0, 0.0) if pose is None else pose
 
     def name(self, part: str) -> str:
-        return f"{self.prefix}_{part}"
+        return "_".join(p for p in (self.prefix, part) if p)
 
     def box(
         self,
@@ -115,6 +117,20 @@ class Builder:
         hx, hy, hz = self.pose.point((x, y, z0))
         self.hall.cylinder(
             self.name(part), hx, hy, radius, height, *look, cls=cls, z0=hz
+        )
+
+    def ellipsoid(
+        self, part: str, centre, radii, look: Look, *, cls: str, yaw_deg: float = 0.0
+    ) -> None:
+        """Semi-axes radii along the local x, y and z, turned yaw_deg."""
+        heading = self.pose.heading_deg
+        self.hall.ellipsoid(
+            self.name(part),
+            self.pose.point(centre),
+            radii,
+            *look,
+            yaw_deg + heading if heading else yaw_deg,
+            cls=cls,
         )
 
     def strut(

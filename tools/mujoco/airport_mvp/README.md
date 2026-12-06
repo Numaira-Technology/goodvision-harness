@@ -77,6 +77,13 @@ e.g. `CheckinIsland` (counters, queue maze, optional head `Pod` and LED
   `compare_photos.py` renders a bare world from where each reference photo
   was taken (`references/xiangan_t1/photo_views.json`, poses set by eye)
   beside the photo; the photos stay outside the repo (`--photos`).
+- `assets/` holds every element a hall is built from, each with a spec
+  dataclass whose defaults are Xiang'an's: the check-in island
+  (`checkin.py`), the dragon boat (`boat.py`), oar skylights
+  (`skylight.py`), tree columns (`tree_column.py`), security
+  (`security.py`), the dock wall and boulders (`dock_wall.py`), pavilions
+  (`pavilion.py`), wayfinding signs (`signage.py`) and lifts (`lift.py`).
+  A layout says only which, with what spec, at which `Pose`.
 - `layouts/generated.py` places the same island asset in a seeded hall.
   Per seed it draws the island count (4-6), counter pitch (2.0-2.4 m), queue
   depth (4.5-7 m), aisle width, head pod and ring, zones and columns. The
@@ -176,7 +183,7 @@ sees the fall for 6.8 s, the fight for 5.4 s and the knife for 23.2 s.
 | File | Checks |
 | --- | --- |
 | `test_mujoco_terminal.py` | For generated, Xiang'an and varied seeds: the route keeps 0.5 m from obstacles; people clear obstacles, the robot and each other; events are under way and off the line when the robot passes; counters, queues and aisles are in the measured ranges; the lighting meets GB 50034 as designed; the same seed gives the same output |
-| `test_mujoco_assets.py` | An asset is the same wherever it stands and however it turns; every variant keeps its parts on the island; unknown classes are refused |
+| `test_mujoco_assets.py` | Every asset is the same wherever it stands, an island however it turns; every island variant keeps its parts on it; an oar's blade is as wide all along; the boat dips to its gunwale over each tree column; unknown classes are refused |
 | `test_mujoco_sensor.py` | The camera model's effects, and that variations and noise reproduce from their seeds |
 | `test_mujoco_world.py` | `world.usdc` round trip: classes, places, sizes, events, camera and every joint angle match; validation refuses missing labels |
 | `test_mujoco_bake.py` | The bake against known answers: open ground gathers the sky through glass, a roof keeps it off, a surface over a lit floor gathers its reflection |

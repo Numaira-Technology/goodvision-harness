@@ -11,7 +11,16 @@ import math
 import random
 from dataclasses import dataclass
 
-from assets import CheckinIsland, IslandLooks, Pod, Pose, Ring, checkin_island
+from assets import (
+    CheckinIsland,
+    IslandLooks,
+    Pod,
+    Pose,
+    Ring,
+    TreeColumn,
+    checkin_island,
+    tree_column,
+)
 from hall import COUNTER_FACE_M, Hall, counter_offsets, frange
 from variation import Variation
 
@@ -33,29 +42,30 @@ def flower_column(
     split_fraction: float = FLOWER_SPLIT,
     top_z: float | None = None,
 ) -> None:
-    """A white trunk opening into four branches that meet the ceiling.
+    """A tree column (assets/tree_column.py) whose four branches lean out
+    FLOWER_TILT_DEG on the diagonals to meet the ceiling.
 
     top_z, if given, is where the branches end instead: the underside of
     whatever the column carries.
     """
     top_z = hall.height if top_z is None else top_z
     split = hall.height * split_fraction
-    hall.cylinder(
-        name, x, y, FLOWER_TRUNK_RADIUS_M, split, "plaster", COLUMN_WHITE, cls="column"
-    )
     reach = (top_z - split) * math.tan(math.radians(FLOWER_TILT_DEG))
-    for b in range(4):
-        heading = math.radians(45 + 90 * b)
-        tip = (x + reach * math.cos(heading), y + reach * math.sin(heading))
-        hall.strut(
-            f"{name}_branch_{b}",
-            (x, y, split - 0.3),
-            (*tip, top_z),
-            FLOWER_BRANCH_RADIUS_M,
-            "plaster",
-            COLUMN_WHITE,
-            cls="column",
-        )
+    headings = [math.radians(45 + 90 * b) for b in range(4)]
+    spec = TreeColumn(
+        trunk_radius=FLOWER_TRUNK_RADIUS_M,
+        branch_radius=FLOWER_BRANCH_RADIUS_M,
+        fork_z=split,
+        branch_tips=tuple((reach * math.cos(h), reach * math.sin(h)) for h in headings),
+    )
+    tree_column(
+        hall,
+        name,
+        Pose(x, y),
+        spec,
+        lambda dx, dy: top_z,
+        ("plaster", COLUMN_WHITE),
+    )
 
 
 def ceiling_slats(hall: Hall) -> None:

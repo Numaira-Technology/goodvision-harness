@@ -135,3 +135,23 @@ def glass_lift(
         mid = (a.left + a.span + b.left) / 2
         box(f"board_{i}", mid - 0.22, mid + 0.22, -0.06, -0.01, 0.8, 2.55,
             "sign", SIGN_BLACK)  # fmt: skip
+
+
+def glass_shaft(hall: Hall, k: int, at: Pose, half: float, top: float) -> None:
+    """A plain glass lift shaft, half wide each way of at, from the floor to
+    top: steel corner posts, four glass walls, a roof and the car at the
+    bottom. Parts are lift_<k>_post_<j>, _glass_<j>, _roof, _car."""
+    kit = Builder(hall, f"lift_{k}", at)
+    glass = ("glass", "0.03 0.04 0.04 0.12")  # low-iron, as the balustrades
+    for j, (dx, dy) in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1))):
+        kit.box(f"post_{j}", (dx * half, dy * half, top / 2), (0.06, 0.06, top / 2),
+                ("steel", None), cls="elevator")  # fmt: skip
+    walls = ((0, -1, half, 0.01), (0, 1, half, 0.01), (-1, 0, 0.01, half),
+             (1, 0, 0.01, half))  # fmt: skip
+    for j, (dx, dy, hx, hy) in enumerate(walls):
+        kit.box(f"glass_{j}", (dx * half, dy * half, top / 2), (hx, hy, top / 2),
+                glass, cls="elevator")  # fmt: skip
+    kit.box("roof", (0, 0, top + 0.1), (half, half, 0.1), ("steel", None),
+            cls="elevator")  # fmt: skip
+    kit.box("car", (0, 0, 1.25), (half - 0.25, half - 0.25, 1.25), ("machine", None),
+            cls="elevator")  # fmt: skip
