@@ -17,6 +17,8 @@ max-frame score >= 0.5). Arms:
 --detector also accepts the hosted Ultralytics VLM1 (vlm1-4b / vlm1-2b, key
 ULTRALYTICS_API_KEY in --env-file). VLM1 returns boxes without confidence, so
 every returned box counts as a proposal. Frames are uploaded to Ultralytics.
+Hosted proposers or VLM arms require --allow-remote-media after verifying that
+you are authorized to send the selected media to those providers.
 
 The detector runs once per frame, on the full-resolution frame. Crops are the box
 expanded by --pad times its size on every side, at least --min-crop px, then
@@ -30,10 +32,13 @@ import base64
 import hashlib
 import importlib.util
 import json
+import math
 import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -57,8 +62,37 @@ CROP_NOTE = "Second image: a zoomed crop of a candidate region from the same fra
 def api_key(env_file: Path, name: str = "OPENROUTER_API_KEY") -> str:
     for line in Path(env_file).read_text(encoding="utf-8").splitlines():
         if line.startswith(name + "="):
-            return line.split("=", 1)[1].strip().strip('"').strip("'")
+            value = line.split("=", 1)[1].strip().strip('"').strip("'")
+            if value.strip():
+                return value
+            break
     raise SystemExit(f"{name} not found in {env_file}")
+
+
+def media_path(media_dir: Path, name: str) -> Path:
+    """Resolve only local media explicitly selected beneath --media-dir."""
+    if not isinstance(name, str) or not name or Path(name).is_absolute():
+        raise ValueError("media filename must be relative to --media-dir")
+    root = Path(media_dir).resolve(strict=True)
+    path = (root / name).resolve(strict=True)
+    if not path.is_relative_to(root) or not path.is_file():
+        raise ValueError("media must be a file beneath --media-dir")
+    return path
+
+
+def retry_delay(value, fallback):
+    """Retry-After supports both delta seconds and HTTP dates; cap stalled runs."""
+    try:
+        delay = float(value)
+    except (TypeError, ValueError):
+        try:
+            date = parsedate_to_datetime(value)
+            if date.tzinfo is None:
+                date = date.replace(tzinfo=timezone.utc)
+            delay = (date - datetime.now(timezone.utc)).total_seconds()
+        except (TypeError, ValueError, OverflowError):
+            delay = fallback
+    return min(max(delay, 0), 60) if math.isfinite(delay) else fallback
 
 
 def decode_full(path: Path, t: float):
@@ -96,6 +130,20 @@ def decode_full(path: Path, t: float):
 def crop_box(xyxy, width, height, pad, min_crop):
     """Square-ish crop around a box, padded, clamped to the image."""
     x1, y1, x2, y2 = xyxy
+    if (
+        not all(math.isfinite(v) for v in (x1, y1, x2, y2, pad))
+        or x2 <= x1
+        or y2 <= y1
+        or width <= 0
+        or height <= 0
+        or pad < 0
+        or min_crop < 1
+        or x2 <= 0
+        or y2 <= 0
+        or x1 >= width
+        or y1 >= height
+    ):
+        raise ValueError("invalid proposal box or crop dimensions")
     bw, bh = x2 - x1, y2 - y1
     cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
     w = max(bw * (1 + 2 * pad), min_crop)
@@ -197,7 +245,8 @@ def plan_frames(args, samples, media, detector, event_classes):
             label, conf, xyxy = max(cands, key=lambda b: b[1])
             box = crop_box(xyxy, w, h, args.pad, args.min_crop)
             uri, buf = jpeg_uri(image[box[1] : box[3], box[0] : box[2]])
-            file = crops_dir / f"{Path(name).stem}_{event}_{t:.2f}.jpg"
+            token = hashlib.sha256(f"{name}/{event}/{t!r}".encode()).hexdigest()[:24]
+            file = crops_dir / f"{token}.jpg"
             file.write_bytes(buf.tobytes())
             per_event[event] = {
                 "label": label,
@@ -286,6 +335,7 @@ class Vlm1Proposer:
                     data={"model": self.model, "classes": self.classes},
                     files={"file": ("frame.jpg", buf.tobytes(), "image/jpeg")},
                     timeout=(10, 15),
+                    allow_redirects=False,
                 )
             except requests.RequestException:
                 if attempt == 4:
@@ -293,8 +343,10 @@ class Vlm1Proposer:
                 time.sleep(2**attempt)
                 continue
             if response.status_code in (429, 503) and attempt < 4:
-                time.sleep(float(response.headers.get("Retry-After", 2**attempt)))
+                time.sleep(retry_delay(response.headers.get("Retry-After"), 2**attempt))
                 continue
+            if 300 <= response.status_code < 400:
+                raise ValueError("VLM1 redirects are disabled")
             response.raise_for_status()
             self.request_seconds.append(time.perf_counter() - started)
             out = []
@@ -392,28 +444,57 @@ def main(argv=None) -> int:
         default=1,
         help="parallel frames for a hosted proposer (VLM1); local models use 1",
     )
+    p.add_argument(
+        "--allow-remote-media",
+        action="store_true",
+        help="confirm authorization to upload selected frames to hosted providers",
+    )
     p.add_argument("--output", type=Path, required=True)
     args = p.parse_args(argv)
     if args.output.exists():
         raise FileExistsError(f"refusing to overwrite output: {args.output}")
     arms = args.arms.split(",")
-    if set(arms) - set(ARMS):
+    if not arms or len(set(arms)) != len(arms) or set(arms) - set(ARMS):
         raise ValueError(f"arms must be among {ARMS}")
-    events = args.events.split(",")
-    samples = det.load_samples(args.samples, events)
-    event_classes = det.load_event_classes(args.event_classes, events)
-    media = det.verify_media(samples, args.media_dir, args.manifest)
-    key = api_key(args.env_file)
-    args.output.mkdir(parents=True)
-    if args.detector in VLM1:
-        classes = {n for names in event_classes.values() for n in names}
-        detector = Vlm1Proposer(args, classes)
-    else:
+    if (
+        args.workers < 1
+        or args.proposer_workers < 1
+        or args.imgsz < 1
+        or args.min_crop < 1
+        or not math.isfinite(args.pad)
+        or args.pad < 0
+        or not math.isfinite(args.proposal_conf)
+        or not 0 <= args.proposal_conf <= 1
+    ):
+        p.error("invalid worker count, image/crop size, padding or confidence")
+    hosted = args.detector in VLM1
+    needs_vlm = any(arm != "detector" for arm in arms)
+    if (hosted or needs_vlm) and not args.allow_remote_media:
+        p.error("hosted inference requires --allow-remote-media for authorized media")
+    if not hosted:
         if args.weights is None:
             p.error("--weights is required for local detectors")
         if args.proposer_workers != 1:
             p.error("--proposer-workers applies to hosted proposers only")
+        if args.proposal_conf < det.CONF_FLOOR:
+            p.error(
+                "--proposal-conf cannot be below the local detector confidence floor"
+            )
+    events = args.events.split(",")
+    if len(set(events)) != len(events):
+        p.error("duplicate events")
+    samples = det.load_samples(args.samples, events)
+    event_classes = det.load_event_classes(args.event_classes, events)
+    for sample in samples:
+        media_path(args.media_dir, sample["filename"])
+    media = det.verify_media(samples, args.media_dir, args.manifest)
+    key = api_key(args.env_file) if needs_vlm else None
+    if args.detector in VLM1:
+        classes = {n for names in event_classes.values() for n in names}
+        detector = Vlm1Proposer(args, classes)
+    else:
         detector = Proposer(args)
+    args.output.mkdir(parents=True)
     frames = plan_frames(args, samples, media, detector, event_classes)
     times_by_video = {}
     for name, t in frames:

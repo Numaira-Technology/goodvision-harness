@@ -63,6 +63,7 @@ checks describe that delivery, not subsequent source changes.
 | `rich_label_benchmark.py` | Benchmark the JPEG `/v1/labels` worker on local video. |
 | `vlm_speed_matrix.py` | Measure the native rich client with an explicit local `--cases` JSON file. |
 | `vlm_benchmark/modes.py` | Compare events, compact grounding, and parallel with per-lane results and optional telemetry. `--monitor` shows live inputs/results; `--record` saves the browser viewport as MP4. [Guide](../docs/guides/vlm-mode-benchmark.md). |
+| `detector_benchmark` | Detector-only scoring and opt-in crop/VLM/VideoJev experiments. [Guide](../docs/guides/yoloe-open-vocab.md). |
 | `tracked_decisions` | `python -m tools.tracked_decisions plan` plans the frozen twelve-stream YOLO26-S + native Decisions suite offline. Explicit `--execute` is required for API runs. [Guide](../docs/guides/yolo-decisions-benchmark.md). |
 | `tracked_grounding` | Frozen YOLO26-S + Qwen35B reference flow and shared detector/ID monitor. [Guide](../docs/guides/yolo-qwen-tracked-grounding.md). |
 | `decisions_benchmark` | Native Decisions scene-event adapter, standalone events runner and source-only packaging. [Guide](../docs/guides/decisions-api-benchmark.md). |

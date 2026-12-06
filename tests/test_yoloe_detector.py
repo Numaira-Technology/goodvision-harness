@@ -520,7 +520,8 @@ def test_vlm1_proposer_parses_boxes_and_retries(monkeypatch, tmp_path):
         ),
     ]
 
-    def post(url, headers, data, files, timeout):
+    def post(url, headers, data, files, timeout, allow_redirects):
+        assert allow_redirects is False
         calls.append((url, headers["Authorization"], data))
         return replies.pop(0)
 

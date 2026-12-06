@@ -88,3 +88,61 @@ presentation timestamps; backends without them fall back to nominal FPS, with th
 fallback count recorded in `run.json`. A supplied manifest must contain every
 selected video. Frozen validation thresholds must include every selected event
 and match the model, prompt, runtime, device and inference resolution.
+
+
+## 4. Crop pipeline experiments (not frozen benchmark rows)
+
+`tools/detector_benchmark/pipeline.py` (`detector-crop-vlm-v1`) compares whole
+frames, detector-proposed crops, whole-plus-crop, and detector-only answers. It
+uses the event runner's midpoint sampling (about 1 FPS), not the detector
+benchmark's start-of-second sampling. A missing proposal is a negative for the
+crop/detector arm; whole-plus-crop falls back to the whole frame. Failed VLM
+answers remain unknown. Local detector-only runs need no hosted API credentials.
+
+Hosted inference is opt-in: pass `--allow-remote-media` only after verifying
+permission to upload these selected videos. VLM arms send images to OpenRouter
+and its selected provider; VLM1 proposers send full-resolution JPEG frames to
+Ultralytics even when the only selected arm is `detector`. VLM1 requires
+`ULTRALYTICS_API_KEY`, VLM arms require `OPENROUTER_API_KEY`, both read from the
+explicit `--env-file`. Do not put keys or private outputs in Git. VLM1 returns no
+confidence: every returned box counts, not a calibrated confidence score.
+
+```sh
+# Local proposer, hosted VLM arms; requires authorized media and existing weights.
+python tools/detector_benchmark/pipeline.py \
+  --samples inputs/samples.json --manifest inputs/manifest.json \
+  --media-dir demo-media --events smoking \
+  --event-classes '{"smoking":["cigarette"]}' \
+  --detector yoloe26-s --weights yoloe-26s-seg.pt --prompts prompts/smoking.npz \
+  --env-file /private/path/inference.env --allow-remote-media \
+  --output outputs/crop-vlm
+
+# Reuse the saved proposal rectangles with a local native VideoJev scorer.
+python tools/detector_benchmark/videojev_crop.py \
+  --proposals outputs/crop-vlm/results.json --media-dir demo-media \
+  --events smoking --endpoint http://127.0.0.1:8093 \
+  --output outputs/crop-videojev
+```
+
+VideoJev replay requires an explicitly selected `--media-dir` and verifies every
+selected video's saved SHA-256 before any inference. Embedded source paths are
+ignored; files outside that directory (including escaping symlinks) are refused.
+Non-loopback scorer endpoints require `--allow-remote-media`; a local tunnel is
+still the operator's responsibility to authorize for its remote destination.
+
+This replay is a different protocol (`detector-crop-videojev-v1`), **not an
+identical-input model comparison**. It reuses the final-frame crop rectangle on
+2–4 temporal frames at 2.5 FPS, without tracking the object through the window,
+and uses VideoJev's native questions rather than the VLM language envelope.
+The native and uncalibrated 0.95-gated variants are reported separately. An
+all-failed/insufficient video stays unknown; a valid negative plus an unknown
+frame is negative under this experiment's declared aggregation rule.
+
+`requests` and `requests_by_arm` count unique logical windows, not retries.
+Each `request_records` entry records all HTTP attempts, request ID/hash, input
+window, and success/failure (successful records also pin model/revision).
+`question_frame_evaluations` is per-event use of those requests: one whole-frame
+request answers multiple events, so those counts must not be added as API calls.
+Offline entrypoint tests use generated synthetic FFmpeg media and mocked
+providers. They establish data flow and accounting, not live accuracy, GPU
+throughput, provider availability, or production deployment authorization.
