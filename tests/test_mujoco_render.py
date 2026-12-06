@@ -116,7 +116,8 @@ def test_the_luminaires_alone_light_the_floor(tmp_path: Path) -> None:
 
     out = tmp_path / "terminal-0"
     scenario.generate(out, seed=0)
-    stage = world_mjcf.world.open_world(record_world.record(out))
+    # The luminaires alone: no baked daylight to meter the exposure for.
+    stage = world_mjcf.world.open_world(record_world.record(out, bake_light=False))
     xml = world_mjcf.compile_mjcf(stage, True)
     xml = re.sub(r'<light (directional="true"|type="image")[^>]*/>', "", xml)
     model = mujoco.MjModel.from_xml_string(xml)
@@ -164,4 +165,90 @@ def test_the_sun_comes_in_through_glass() -> None:
         f"floor under glass {floor['glass']:.0f}, in the open {floor['open']:.0f}: "
         "the glass shadows it; FilamentRenderer.render must turn the translucent "
         "geoms' shadows off after every scene.update"
+    )
+
+
+def _plane(light_lux: float, look: str, extra: str = "") -> str:
+    opts = "".join(
+        f'<numeric name="filament.{k}" data="{v}"/>'
+        for k, v in world_mjcf.FILAMENT_OPTIONS.items()
+    ) + "".join(
+        f'<text name="filament.{k}" data="{v}"/>'
+        for k, v in world_mjcf.FILAMENT_TEXT_OPTIONS.items()
+    )
+    return f"""<mujoco><custom>{opts}</custom><asset>{extra}{look}</asset><worldbody>
+  <light directional="true" pos="0 0 10" dir="0 0 -1" intensity="{light_lux:g}"
+         diffuse="1 1 1" castshadow="false"/>
+  <geom type="box" size="20 20 0.05" pos="0 0 -0.05" material="m"/>
+  <camera name="{world_mjcf.CAMERA_NAME}" pos="0 0 3" xyaxes="1 0 0 0 1 0"/>
+</worldbody></mujoco>"""
+
+
+def _mean_rgb(xml: str) -> np.ndarray:
+    model = mujoco.MjModel.from_xml_string(xml)
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    renderer = make_renderer("filament", model, 64, 36)
+    renderer.render(data)
+    return renderer.render(data)[10:26, 20:44].reshape(-1, 3).mean(0)
+
+
+def test_image_light_gives_its_calibrated_illuminance() -> None:
+    """The baked ambient light is an image light of intensity E / 3.9: it
+    must light a surface as a directional light of E lux would."""
+    lux = 200.0
+    look = '<material name="m" rgba="0.5 0.5 0.5 1" roughness="1"/>'
+    lit = _mean_rgb(_plane(lux, look))
+    image = (
+        f'<light type="image" texture="environment" '
+        f'intensity="{lux / world_mjcf.FILAMENT_IBL_LUX:g}" castshadow="false"/>'
+    )
+    xml = _plane(1e-6, look, world_mjcf.ENVIRONMENT_TEXTURE).replace(
+        "<worldbody>", f"<worldbody>{image}"
+    )
+    ambient = _mean_rgb(xml)
+    assert abs(ambient.mean() - lit.mean()) < 6, (
+        f"image light {ambient.mean():.0f} against {lux:g} lx {lit.mean():.0f}: "
+        "re-measure world_mjcf.FILAMENT_IBL_LUX"
+    )
+
+
+def test_emission_shows_its_luminance_in_its_colour() -> None:
+    """A surface glowing at L cd/m2 must look like a white one lit to the
+    same luminance, and keep its colour: world_mjcf._glow."""
+    lux, albedo = 200.0, 0.5
+    lit = _mean_rgb(
+        _plane(lux, '<material name="m" rgba="0.5 0.5 0.5 1" roughness="1"/>')
+    )
+    textures: list[str] = []
+    layers: list[str] = []
+    radiance = albedo * lux / np.pi / world_mjcf.LUMINOUS_EFFICACY
+    for rgb in ((1.0, 1.0, 1.0), (1.0, 0.3, 0.1)):
+        textures.clear()
+        layers.clear()
+        attr = world_mjcf._glow("m", [radiance * c for c in rgb], textures, layers)
+        look = (
+            f'<material name="m" rgba="0 0 0 1" roughness="1" {attr}>'
+            f"{layers[0]}</material>"
+        )
+        glow = _mean_rgb(_plane(1e-6, look, textures[0]))
+        if rgb[1] == 1.0:
+            assert abs(glow.mean() - lit.mean()) < 6, (
+                f"glow {glow.mean():.0f} against lit {lit.mean():.0f}: "
+                "re-measure world_mjcf.FILAMENT_EMISSION_NITS"
+            )
+        else:
+            assert glow[0] > 2 * glow[1] > 0, f"an orange glow drew as {glow}"
+    # Glass: Filament scales emission by opacity; _glow divides it out.
+    textures.clear()
+    layers.clear()
+    attr = world_mjcf._glow("m", [radiance] * 3, textures, layers, opacity=0.35)
+    look = (
+        f'<material name="m" rgba="0 0 0 0.35" roughness="1" {attr}>'
+        f"{layers[0]}</material>"
+    )
+    glass = _mean_rgb(_plane(1e-6, look, textures[0]))
+    assert abs(glass.mean() - lit.mean()) < 6, (
+        f"glowing glass {glass.mean():.0f} against lit {lit.mean():.0f}: "
+        "Filament's emission no longer scales with opacity? see world_mjcf._glow"
     )

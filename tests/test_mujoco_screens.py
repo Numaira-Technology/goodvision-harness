@@ -174,5 +174,11 @@ def test_mujoco_shows_a_screen_as_its_pictures_mean_colour(recorded: Path) -> No
     rgba = [float(v) for v in re.search(r'rgba="([^"]+)"', material)[1].split()]
     linear = [((c / 255 + 0.055) / 1.055) ** 2.4 for c in RED]
     assert rgba[:3] == pytest.approx(linear, abs=1e-3)
+    # It glows as its picture: radiance = colour x the screen's emission, in
+    # Filament's units (world_mjcf._glow), its hue in an emissive layer.
     emission = float(re.search(r'emission="([^"]+)"', material)[1])
-    assert emission == pytest.approx(materials.MATERIALS["led_screen"].emission)
+    radiance = max(linear) * materials.MATERIALS["led_screen"].emission
+    expected = (
+        radiance * world_mjcf.LUMINOUS_EFFICACY / world_mjcf.FILAMENT_EMISSION_NITS
+    )
+    assert emission == pytest.approx(expected, rel=1e-3)

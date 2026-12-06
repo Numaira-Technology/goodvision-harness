@@ -343,12 +343,16 @@ def record(
     screens: Path | None = None,
     body: people.Body = people.CAPSULES,
     motion: people.Motion = people.SCRIPTED,
+    with_people: bool = True,
+    bake_light: bool = True,
 ) -> Path:
     """Write terminal/world.usdc (or out) and return its path.
 
     screens is where screen pictures and their font are kept; without it
     screens show their flat colour. body and motion are how people look
-    and move (people.Body, people.Motion).
+    and move (people.Body, people.Motion). Without people the world is the
+    scene alone, for judging it against photos: no people, no events.
+    bake_light bakes the layout's indirect light into it (bake.py).
     """
     layout = json.loads((terminal / "layout.json").read_text())
     if layout.get("version") not in LAYOUT_VERSIONS:
@@ -358,6 +362,8 @@ def record(
         )
     actors = json.loads((terminal / "people.json").read_text())["actors"]
     staged = json.loads((terminal / "events.json").read_text())["events"]
+    if not with_people:
+        actors, staged = [], []
     route = json.loads((terminal / "route.json").read_text())
     poses = (
         camera_track.trace_poses(trace)
@@ -382,6 +388,10 @@ def record(
     looks = Looks(writer, floor_textures, screens)
     _layout(writer, layout, looks)
     _lights(writer, layout["lights"])
+    if bake_light:
+        import bake
+
+        bake.bake(writer.stage, seed=layout["seed"])
     add_clips(writer, actors, duration_s, motion)
     for actor in actors:
         add_person(writer, actor, looks, duration_s, body, motion)
@@ -433,10 +443,30 @@ def main() -> None:
         action="store_true",
         help="plain floor and flat-colour screens; no download",
     )
+    parser.add_argument(
+        "--no-bake",
+        action="store_true",
+        help="leave out the baked indirect light (bake.py)",
+    )
+    parser.add_argument(
+        "--no-people",
+        action="store_true",
+        help="the scene alone, without people or events",
+    )
     args = parser.parse_args()
     textures = None if args.no_textures else _fetch_textures(args.textures)
     screens = None if args.no_textures else args.screens
-    print(record(args.terminal, args.out, args.trace, textures, screens))
+    print(
+        record(
+            args.terminal,
+            args.out,
+            args.trace,
+            textures,
+            screens,
+            with_people=not args.no_people,
+            bake_light=not args.no_bake,
+        )
+    )
 
 
 if __name__ == "__main__":

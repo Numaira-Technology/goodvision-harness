@@ -328,3 +328,25 @@ def test_luminaires_light_the_floor_as_gb_50034_asks(tmp_path: Path, seed: str) 
     )
     cct = {lum["cct_k"] for lum in layout["lights"]["luminaires"]}
     assert all(3300 <= k <= 4000 for k in cct), cct
+
+
+@pytest.mark.parametrize("seed", ["terminal-0", "xiangan-t1-0"])
+def test_facades_show_the_bright_outdoors(tmp_path: Path, seed: str) -> None:
+    """Renderers draw nothing outside the hall: a facade's glass must glow
+    as the outdoors seen through it, or it reads black (photo 286)."""
+    materials = importlib.import_module("materials")
+    objects, _, _ = generate(tmp_path, seed)
+    facades = [o for o in objects if o["class"] == "glass_facade"]
+    assert facades, f"seed {seed}: no glass_facade part"
+    for obj in facades:
+        look = materials.MATERIALS[obj["material"]]
+        rgb = [float(c) for c in look.rgba.split()[:3]]
+        nits = (
+            look.emission * (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) * 683
+        )
+        assert nits > 300, (
+            f"seed {seed}: {obj['name']} ({obj['material']!r}) glows {nits:.0f} "
+            "cd/m2, the outdoors through glass about 700; emissiveColor is its "
+            "colour times emission, so a dark glass needs a large emission "
+            "(materials.py 'facade_glass')"
+        )

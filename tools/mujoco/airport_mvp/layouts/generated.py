@@ -131,14 +131,14 @@ def build_hall(hall: Hall, rng: random.Random, variation: Variation) -> dict:
         "facade_landside",
         (0, -0.1, H / 2),
         (L / 2, 0.1, H / 2),
-        "glass",
+        "facade_glass",
         cls="glass_facade",
     )
     hall.box(
         "facade_airside",
         (0, D + 0.1, H / 2),
         (L / 2, 0.1, H / 2),
-        "glass",
+        "facade_glass",
         cls="glass_facade",
     )
     hall.box(

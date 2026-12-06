@@ -59,10 +59,11 @@ OAR_PITCH_M = 18.0  # measured: 13 strip skylights a side, x -108 to +108
 # ends and the blades shorten and draw in with it.
 OAR_BLADES_M = ((45, 85), (45, 83), (42, 78), (41, 72), (39, 62), (36, 56), (30, 41))
 OAR_BLADE_WIDTH_M = 3.3  # measured
-OAR_SHAFT_WIDTH_M = 1.0  # measured roughly: a dark line on the sheet
-# In plan a blade is an oar's (photos 58, 286, 331): it flares out of the
-# shaft over the first part of its length and its far end is round.
-OAR_NECK_SHARE = 0.3  # assumed from the photos' proportions
+# In plan a blade is as wide all along, both ends round (photos 51, 286,
+# and the satellite sheet's dark bars). The shaft out to the boat is a dark
+# line about 1 m wide on the roof, but from below only a thin slot (photo
+# 286's middle oar; photo 51 shows none between a blade and the boat).
+OAR_SHAFT_WIDTH_M = 0.2  # assumed from photo 286
 OAR_STEP_M = 0.5  # the outline's resolution
 # The openings' white grilles (photos 58, 286): slats across each oar and
 # one member along it; spacing and depth assumed from the photos.
@@ -299,7 +300,7 @@ def shell(hall: Hall) -> None:
         "facade_landside",
         (0, -0.1, H / 2),
         (L / 2, 0.1, H / 2),
-        "glass",
+        "facade_glass",
         cls="glass_facade",
     )
     # Airside the hall goes on over the mezzanine: no sky is seen there
@@ -562,19 +563,17 @@ class Oar:
 
     def half(self, y: float) -> float:
         """Half the opening's width at y: OAR_SHAFT_WIDTH_M along the shaft,
-        then a neck flaring to OAR_BLADE_WIDTH_M, then a round end."""
+        then the blade, OAR_BLADE_WIDTH_M all along with round ends."""
         u, length = (y - self.blade) * self.way, abs(self.tip - self.blade)
+        shaft = OAR_SHAFT_WIDTH_M / 2
         if u <= 0:
-            return OAR_SHAFT_WIDTH_M / 2 if (y - self.root) * self.way >= 0 else 0.0
+            return shaft if (y - self.root) * self.way >= 0 else 0.0
         if u >= length:
             return 0.0
-        t = min(1.0, u / OAR_NECK_SHARE * length)
-        flare = t * t * (3 - 2 * t)
-        half = (OAR_SHAFT_WIDTH_M + (OAR_BLADE_WIDTH_M - OAR_SHAFT_WIDTH_M) * flare) / 2
-        r = OAR_BLADE_WIDTH_M / 2
-        if length - u < r:
-            half = min(half, math.sqrt(max(0.0, r * r - (u - length + r) ** 2)))
-        return half
+        r = min(OAR_BLADE_WIDTH_M, length) / 2
+        d = min(u, length - u)  # from the nearer end
+        half = r if d >= r else math.sqrt(max(0.0, r * r - (r - d) ** 2))
+        return max(half, shaft) if u < r else half  # the shaft joins the end
 
     def stations(self) -> list[float]:
         """Ys along the oar where its outline turns, root to tip."""
@@ -673,14 +672,10 @@ def oars(hall: Hall) -> None:
             if h > 0.01:  # an end that is not a point
                 part((x, y, zc), (h + 0.05, 0.05, hz), "ceiling")
         # A warm LED line beside the shaft and the blade's straight part.
-        length = abs(oar.tip - oar.blade)
+        r = OAR_BLADE_WIDTH_M / 2
         for y0, y1, h in (
             (oar.root, oar.blade, OAR_SHAFT_WIDTH_M / 2),
-            (
-                oar.blade + oar.way * OAR_NECK_SHARE * length,
-                oar.tip - oar.way * OAR_BLADE_WIDTH_M / 2,
-                OAR_BLADE_WIDTH_M / 2,
-            ),
+            (oar.blade + oar.way * r, oar.tip - oar.way * r, r),
         ):
             if (y1 - y0) * oar.way > 1:
                 part(

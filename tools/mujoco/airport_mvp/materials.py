@@ -30,6 +30,10 @@ class Material:
     relief_m: float = 0.0
 
 
+# Fritted low-E glazing transmits 0.4-0.6 of visible light (assumed: half).
+# Renderers that cast no shadow from glass dim the daylight by it instead.
+GLAZING_TRANSMITTANCE = 0.5
+
 # Colours are linear RGB, as UsdPreviewSurface's diffuseColor is.
 MATERIALS: dict[str, Material] = {
     # MuJoCo's reflection is a perfect mirror of constant strength, without
@@ -47,10 +51,19 @@ MATERIALS: dict[str, Material] = {
     # colour, which daylight would light into a white sheet. A facade box
     # has two faces: 0.65 each, about 0.42 through, as double glazing.
     "glass": Material("0.03 0.04 0.04 0.35", 0.05),
-    # Fritted low-E skylight glazing: half the daylight through (opacity 0.5;
-    # such glazing transmits 0.4-0.6 of visible light; assumed). Seen from
+    # The same glass in the facade, seen from inside: the outdoors through
+    # it. Looking out level, half the view is overcast sky near the horizon
+    # (about 1500 cd/m2) and half paving lit by it (albedo 0.2 under 20,000
+    # lx: about 1300 cd/m2), through GLAZING_TRANSMITTANCE: about 700 cd/m2,
+    # far above the hall, so it reads white (photo 286). Filament draws no
+    # outdoors behind it, only black. The emission multiplies the glass's
+    # own dark colour (luminance 0.038): 27 x 0.038 x 683 = 700 cd/m2.
+    "facade_glass": Material("0.03 0.04 0.04 0.35", 0.05, emission=27.0),
+    # Fritted low-E skylight glazing (GLAZING_TRANSMITTANCE). Seen from
     # below it is the sky through it, as bright as "skylight" (photos 58, 71).
-    "skylight_glass": Material("0.92 0.92 0.92 0.5", 0.3, emission=2.9),
+    "skylight_glass": Material(
+        f"0.92 0.92 0.92 {1 - GLAZING_TRANSMITTANCE}", 0.3, emission=2.9
+    ),
     "wall": Material("0.80 0.80 0.78 1", 0.6),
     "door": Material("0.20 0.22 0.25 1", 0.3, metallic=0.6),
     "asphalt": Material("0.07 0.07 0.07 1", 0.9),  # road surface, albedo ~0.07

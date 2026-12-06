@@ -19,6 +19,7 @@ import re
 from pathlib import Path
 
 import lighting
+import materials
 import numpy as np
 import screen_content
 import world  # registers our USD schemas before any other pxr use
@@ -31,18 +32,42 @@ HEADLIGHT = 'ambient="0.42 0.42 0.42" diffuse="0.30 0.30 0.30" specular="0 0 0"'
 # Exposure. Filament's default camera (f/16, 1/125 s, ISO 100: EV100 15) is
 # metered for sunlight: an incident-light meter (EV = log2(E S / C), C = 250)
 # puts mid grey at 80,000 lx. A hall lit to its design illuminance needs
-# log2(80,000 / E) more, +8.6 EV at GB 50034's 200 lx; the camera model
-# (sensor.py) varies it per clip from there.
+# log2(80,000 / E) more: +8.6 EV at GB 50034's 200 lx without daylight.
+# By day the camera meters the floor's baked daylight too (exposure_ev); the
+# camera model (sensor.py) varies it per clip from there.
 FILAMENT_DEFAULT_LUX = 2 ** math.log2(16**2 * 125) * 250 / 100
-EXPOSURE_EV = math.log2(FILAMENT_DEFAULT_LUX / lighting.DEPARTURE_HALL_LUX)
-# Filament's image light is never shadowed: as the sky it would light every
-# surface indoors as if outdoors, flat and without shade. It stands in for
-# the hall's indirect light instead, a share of the design illuminance; the
-# sun (shadowed) and the luminaires give the direct light and its shape.
-INDIRECT_SHARE = 0.3
+
+
+def exposure_ev(indirect_lux: float = 0.0) -> float:
+    lux = lighting.DEPARTURE_HALL_LUX + indirect_lux
+    return math.log2(FILAMENT_DEFAULT_LUX / lux)
+
+
+EXPOSURE_EV = exposure_ev()
+# Glass casts no shadow here (render_route.FilamentRenderer), so the sun,
+# which reaches the hall only through glass, is dimmed by the glazing's
+# transmittance instead.
+# Indirect light. Filament draws no light between surfaces, and its image
+# light is never shadowed, the same on every surface. bake.py gathers each
+# part's skylight and interreflection by ray casting: the image light, a
+# uniform white environment, carries the hall floor's, and each part's
+# light beyond that becomes a glow of its own colour (_lit), in steps of
+# 1/GLOW_STEPS_PER_STOP stop so that parts still batch. An image light of
+# intensity 1 gives a surface 3.9 lx (read off a render against a
+# directional light, 2026-12-06); tests/test_mujoco_render.py holds it.
+FILAMENT_IBL_LUX = 3.9
+GLOW_STEPS_PER_STOP = 8
+# A world recorded without a bake: indirect light as a share of the design.
+UNBAKED_INDIRECT_LUX = 0.3 * lighting.DEPARTURE_HALL_LUX
 # A light reaches as far as it puts this much on a surface facing it;
 # MuJoCo's default range, 10 m, leaves an 18 m ceiling's light off the floor.
 LIGHT_REACH_LUX = 5.0
+# Emission. Filament's emission of 1 is 21,500 cd/m2 at any exposure, read
+# off a render (2026-12-06, MuJoCo 4.1): an emissive plane matched a
+# Lambertian one of albedo 0.5 under 200 lx (31.8 cd/m2) at 0.00148.
+# tests/test_mujoco_render.py holds it.
+FILAMENT_EMISSION_NITS = 21_500.0
+LUMINOUS_EFFICACY = 683.0  # lm/W: materials' emission 1 is 683 cd/m2
 # White balance. A camera balances for the light it sees most, here the
 # luminaires: light colours are divided by that white (the median of their
 # colour temperatures), which in a linear renderer is the camera's white
@@ -66,7 +91,7 @@ def _balanced(kelvin: float, white, scale: float = 1.0) -> str:
 
 
 FILAMENT_OPTIONS = {
-    "cg.exposure": EXPOSURE_EV,
+    "cg.exposure": EXPOSURE_EV,  # compile_mjcf meters each world's
     "ao.enabled": 1,
     "bloom.enabled": 1,
     "bloom.strength": 0.05,
@@ -80,8 +105,8 @@ FILAMENT_TEXT_OPTIONS = {"cg.tone_mapping": "pbr_neutral", "ao.quality": "high"}
 # The classic renderer draws at most 8 lights; render_route.ClassicRenderer
 # switches off all but the sun, and the headlight fills in.
 ENVIRONMENT_TEXTURE = (
-    '<texture name="environment" type="cube" builtin="gradient" '
-    'rgb1="1 0.98 0.95" rgb2="0.35 0.34 0.32" width="256" height="256"/>'
+    '<texture name="environment" type="cube" builtin="flat" '
+    'rgb1="1 1 1" rgb2="1 1 1" width="16" height="16"/>'
 )
 # Static batching: the layout's opaque, untextured geoms are merged into one
 # mesh per look, with colours rounded to BATCH_COLOUR_STEP (linear) so that
@@ -121,12 +146,32 @@ def _texture_file(look: UsdShade.Material, texture: UsdShade.Shader) -> str:
     return path
 
 
+def _glow(
+    name: str, radiance, textures: list[str], layers: list[str], opacity: float = 1.0
+) -> str:
+    """A self-luminous surface's emission, radiance per channel in units of
+    683 cd/m2 (materials.Material.emission). Filament draws emission white,
+    whatever the colour, unless an emissive texture gives it: the colour
+    becomes a flat texture and the level the scalar. It also scales a
+    see-through surface's emission by its opacity (measured: 0.35 drew 37 %),
+    so that is divided out: glass glows as bright as its material says."""
+    rgb = _fmt([c / max(radiance) for c in radiance])
+    peak = max(radiance) / opacity
+    textures.append(
+        f'<texture name="{name}_glow" type="2d" builtin="flat" rgb1="{rgb}" '
+        'width="4" height="4"/>'
+    )
+    layers.append(f'<layer texture="{name}_glow" role="emissive"/>')
+    return f'emission="{peak * LUMINOUS_EFFICACY / FILAMENT_EMISSION_NITS:.6g}"'
+
+
 def _material(look: UsdShade.Material, textures: list[str]) -> str:
     name = look.GetPrim().GetName()
     shader = UsdShade.Shader(look.GetPrim().GetChild("Surface"))
     colour = _input(shader, "diffuseColor", Gf.Vec3f(0.5))
     attrs = [f'name="{name}"']
     layers = []
+    opacity = 1.0
     emissive = _input(shader, "emissiveColor", None)
     if isinstance(emissive, UsdShade.ConnectionSourceInfo):
         # A screen's picture over a black panel: MuJoCo maps textures on
@@ -165,9 +210,9 @@ def _material(look: UsdShade.Material, textures: list[str]) -> str:
     )
     if isinstance(emissive, UsdShade.ConnectionSourceInfo):
         scale = UsdShade.Shader(emissive.source.GetPrim()).GetInput("scale").Get()
-        attrs.append(f'emission="{scale[0]:.6g}"')
+        attrs.append(_glow(name, [c * scale[0] for c in colour], textures, layers))
     elif emissive is not None and max(emissive) > 0:
-        attrs.append(f'emission="{max(emissive) / max(max(colour), 1e-6):.6g}"')
+        attrs.append(_glow(name, list(emissive), textures, layers, opacity))
     reflectance = look.GetPrim().GetAttribute("goodvision:mujoco:reflectance")
     if reflectance and reflectance.Get():
         attrs.append(f'reflectance="{reflectance.Get():.6g}"')
@@ -302,13 +347,30 @@ def _unit_shape(prim: Usd.Prim) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     )
 
 
+def world_surface(
+    prim: Usd.Prim, matrix: Gf.Matrix4d
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """A layout prim's surface in the world: points, normals, triangles."""
+    points, normals, faces = _unit_shape(prim)
+    m = np.array(matrix)  # row vectors: world = [p, 1] @ m
+    world_points = points @ m[:3, :3] + m[3, :3]
+    world_normals = normals @ np.linalg.inv(m[:3, :3]).T
+    world_normals /= np.linalg.norm(world_normals, axis=1, keepdims=True)
+    if np.linalg.det(m[:3, :3]) < 0:
+        faces = faces[:, ::-1]
+    return world_points, world_normals, faces
+
+
 def _batch_key(look_xml: str) -> str | None:
     """Looks that batch together, or None for a look kept on its own geoms:
     textured looks (their maps need MuJoCo's box mapping) and see-through
-    ones (sorted per renderable)."""
-    if "<layer" in look_xml:
+    ones (sorted per renderable). A glow's flat texture maps the same on
+    any surface, so it batches."""
+    head, _, body = look_xml.partition(">")
+    layers = re.findall(r"<layer [^>]*/>", body)
+    if any("_glow" not in layer for layer in layers):
         return None
-    attrs = dict(re.findall(r'(\w+)="([^"]*)"', look_xml))
+    attrs = dict(re.findall(r'(\w+)="([^"]*)"', head))
     attrs.pop("name")
     rgba = [float(v) for v in attrs["rgba"].split()]
     if rgba[3] < 1:
@@ -316,11 +378,12 @@ def _batch_key(look_xml: str) -> str | None:
     attrs["rgba"] = _fmt(
         [round(c / BATCH_COLOUR_STEP) * BATCH_COLOUR_STEP for c in rgba[:3]] + [1]
     )
-    return " ".join(f'{k}="{v}"' for k, v in sorted(attrs.items()))
+    key = " ".join(f'{k}="{v}"' for k, v in sorted(attrs.items()))
+    return f"{key}>{''.join(layers)}" if layers else key
 
 
 def _batches(
-    stage: Usd.Stage, looks: dict[str, str]
+    stage: Usd.Stage, looks: dict[str, str], look_of
 ) -> tuple[list[str], list[str], list[str]]:
     """The layout as merged meshes: (mesh and look assets, their geoms, the
     geoms of prims kept apart)."""
@@ -328,20 +391,13 @@ def _batches(
     groups: dict[str, list] = {}
     apart = []
     for prim in stage.GetPrimAtPath("/World/Layout").GetChildren():
-        look = _bound_look(prim)
+        look = look_of(prim)
         matrix = cache.GetLocalToWorldTransform(prim)
         key = _batch_key(looks[look])
         if key is None:
             apart.append(_geom(prim, prim.GetName(), matrix, look))
             continue
-        points, normals, faces = _unit_shape(prim)
-        m = np.array(matrix)  # row vectors: world = [p, 1] @ m
-        world_points = points @ m[:3, :3] + m[3, :3]
-        world_normals = normals @ np.linalg.inv(m[:3, :3]).T
-        world_normals /= np.linalg.norm(world_normals, axis=1, keepdims=True)
-        if np.linalg.det(m[:3, :3]) < 0:
-            faces = faces[:, ::-1]
-        groups.setdefault(key, []).append((world_points, world_normals, faces))
+        groups.setdefault(key, []).append(world_surface(prim, matrix))
     assets, geoms = [], []
     for k, (key, parts) in enumerate(groups.items()):
         offset, faces = 0, []
@@ -356,12 +412,63 @@ def _batches(
             f'normal="{" ".join(f"{v:.3f}" for v in normals.ravel())}" '
             f'face="{" ".join(map(str, np.concatenate(faces).ravel()))}"/>'
         )
-        assets.append(f'<material name="batch_{k}_look" {key}/>')
+        attrs, _, layers = key.partition(">")
+        assets.append(
+            f'<material name="batch_{k}_look" {attrs}>{layers}</material>'
+            if layers
+            else f'<material name="batch_{k}_look" {attrs}/>'
+        )
         geoms.append(
             f'<geom name="batch_{k}" type="mesh" mesh="batch_{k}" '
             f'material="batch_{k}_look"/>'
         )
     return assets, geoms, apart
+
+
+def _indirect_lux(prim: Usd.Prim) -> float | None:
+    value = prim.GetAttribute("goodvision:light:indirect")
+    return value.Get() if value and value.HasAuthoredValue() else None
+
+
+def ambient_lux(stage: Usd.Stage) -> float:
+    """The hall floor's baked indirect light: the largest floor's."""
+    best, lux = 0.0, UNBAKED_INDIRECT_LUX
+    for prim in stage.GetPrimAtPath("/World/Layout").GetChildren():
+        value = _indirect_lux(prim)
+        if value is None or world.semantic_class(prim) != "floor":
+            continue
+        size = (
+            UsdGeom.Imageable(prim)
+            .ComputeWorldBound(Usd.TimeCode.Default(), UsdGeom.Tokens.default_)
+            .ComputeAlignedRange()
+            .GetSize()
+        )
+        if size[0] * size[1] > best:
+            best, lux = size[0] * size[1], value
+    return lux
+
+
+def _lit(name: str, looks: dict[str, str], lux: float, textures: list[str]) -> str:
+    """The look name, or a variant of it glowing as lit by lux more: its own
+    colour times lux / pi, in steps of 1/GLOW_STEPS_PER_STOP stop. Textured,
+    see-through and self-luminous looks stay as they are."""
+    xml = looks[name]
+    if lux < 1 or "<layer" in xml or "emission=" in xml:
+        return name
+    attrs = dict(re.findall(r'(\w+)="([^"]*)"', xml.partition(">")[0]))
+    rgba = [float(v) for v in attrs["rgba"].split()]
+    if rgba[3] < 1 or max(rgba[:3]) <= 0:
+        return name
+    step = round(GLOW_STEPS_PER_STOP * math.log2(lux))
+    variant = f"{name}_lit{step}"
+    if variant not in looks:
+        level = 2 ** (step / GLOW_STEPS_PER_STOP) / math.pi / LUMINOUS_EFFICACY
+        layers: list[str] = []
+        glow = _glow(variant, [c * level for c in rgba[:3]], textures, layers)
+        attrs["name"] = variant
+        head = " ".join(f'{k}="{v}"' for k, v in attrs.items())
+        looks[variant] = f"<material {head} {glow}>{''.join(layers)}</material>"
+    return variant
 
 
 def _bound_look(prim: Usd.Prim) -> str:
@@ -371,7 +478,10 @@ def _bound_look(prim: Usd.Prim) -> str:
     return look.GetPrim().GetName()
 
 
-def _lights(stage: Usd.Stage) -> list[str]:
+def _lights(stage: Usd.Stage, ambient: float | None = None) -> list[str]:
+    """MJCF lights; the image light carries ambient lux (by default the
+    stage's baked floor light, ambient_lux)."""
+    ambient_lux_ = ambient_lux(stage) if ambient is None else ambient
     out = []
     white = _white_point(stage)
     for prim in stage.GetPrimAtPath("/World/Lights").GetChildren():
@@ -384,13 +494,13 @@ def _lights(stage: Usd.Stage) -> list[str]:
             out.append(
                 f'<light directional="true" pos="0 0 40" dir="{_fmt(direction)}" '
                 f'diffuse="{_balanced(SUN_CCT_K, white, SUN_CLASSIC_DIFFUSE)}" '
-                f'intensity="{intensity:g}" '
+                f'intensity="{intensity * materials.GLAZING_TRANSMITTANCE:g}" '
                 'castshadow="true"/>'
             )
         elif prim.IsA(UsdLux.DomeLight):
-            fill = INDIRECT_SHARE * lighting.DEPARTURE_HALL_LUX
+            fill = ambient_lux_ / FILAMENT_IBL_LUX
             out.append(
-                f'<light type="image" texture="environment" intensity="{fill:g}" '
+                f'<light type="image" texture="environment" intensity="{fill:.4g}" '
                 'castshadow="false"/>'
             )
         elif prim.IsA(UsdLux.SphereLight):
@@ -494,8 +604,17 @@ def compile_mjcf(stage: Usd.Stage, batch: bool = False) -> str:
         p.GetName(): _material(UsdShade.Material(p), textures)
         for p in stage.GetPrimAtPath("/World/Looks").GetChildren()
     }
+    ambient = ambient_lux(stage)
+
+    def look_of(prim: Usd.Prim) -> str:
+        base = _bound_look(prim)
+        indirect = _indirect_lux(prim)
+        if indirect is None:
+            return base
+        return _lit(base, looks, indirect - ambient, textures)
+
     if batch:
-        meshes, layout, apart = _batches(stage, looks)
+        meshes, layout, apart = _batches(stage, looks, look_of)
         layout += apart
     else:
         meshes = []
@@ -505,7 +624,7 @@ def compile_mjcf(stage: Usd.Stage, batch: bool = False) -> str:
                 prim,
                 prim.GetName(),
                 cache.GetLocalToWorldTransform(prim),
-                _bound_look(prim),
+                look_of(prim),
             )
             for prim in stage.GetPrimAtPath("/World/Layout").GetChildren()
         ]
@@ -516,11 +635,9 @@ def compile_mjcf(stage: Usd.Stage, batch: bool = False) -> str:
     # and give the camera's near and far distances in metres.
     extent = (upper - lower).GetLength() / 2
     centre = (lower + upper) / 2
+    metered = {**FILAMENT_OPTIONS, "cg.exposure": exposure_ev(ambient)}
     options = "\n    ".join(
-        [
-            f'<numeric name="filament.{k}" data="{v:g}"/>'
-            for k, v in FILAMENT_OPTIONS.items()
-        ]
+        [f'<numeric name="filament.{k}" data="{v:g}"/>' for k, v in metered.items()]
         + [
             f'<text name="filament.{k}" data="{v}"/>'
             for k, v in FILAMENT_TEXT_OPTIONS.items()
@@ -549,7 +666,7 @@ def compile_mjcf(stage: Usd.Stage, batch: bool = False) -> str:
   </asset>
   <default><geom contype="0" conaffinity="0" group="1"/></default>
   <worldbody>
-    {nl.join(_lights(stage))}
+    {nl.join(_lights(stage, ambient))}
     {nl.join(layout)}
     {nl.join(bodies)}
     {camera}

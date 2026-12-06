@@ -49,6 +49,7 @@ W 是运行记录，不是运行时。需要闭环（机器人看到事件后改
 | `GoodvisionProvenanceAPI` | 素材编号、来源、许可证、SHA-256 |
 | `GoodvisionPhotometricAPI` | 灯光的光度量：照度（lux）或发光强度（cd）。UsdLux 的 `intensity` 没有物理单位，基于物理的渲染器需要 |
 | `GoodvisionMujocoMaterialAPI` | MuJoCo 的平面镜面反射（`reflectance`），UsdPreviewSurface 没有对应项 |
+| `GoodvisionBakedLightAPI` | 布局部件的烘焙间接照度（`goodvision:light:indirect`，lux）：`bake.py` 录制时按光线投射算出天光与多次反射；不画面间光照的渲染器（Filament）据此补上，路径追踪渲染器忽略它 |
 
 层元数据（`customLayerData`）记录：场景描述的版本与 SHA-256、各写入方的随机种子、代码 git commit、usd-core 版本、扩展 schema 版本。
 

@@ -36,7 +36,7 @@ screen font, each at a pinned SHA-256, into `outputs/mujoco/assets/`.
 | Layout | `layouts/xiangan_t1.py` (fixed) or `layouts/generated.py` (seeded), built from `assets/` | `layout.json`: every part with its semantic class and material; lights |
 | Scenario | `scenario.py`, `people.py`, `variation.py`, `lighting.py` | `route.json`, `people.json`, `events.json`, `scene.json` (with the variation) |
 | Robot | `walk_robot.py` | `go1/robot-trace.csv`: camera pose every 20 ms |
-| World | `record_world.py`, `world.py`, `usd_schema/` | `world.usdc`: OpenUSD recording of geometry, people, camera and events over time |
+| World | `record_world.py`, `world.py`, `bake.py`, `usd_schema/` | `world.usdc`: OpenUSD recording of geometry, people, camera and events over time, with each part's baked indirect light |
 | Render | `render_route.py` (`world_mjcf.py`, `sensor.py`) | `walk.mp4` through the camera model, `result.json` |
 | Labels | `labels.py` | `labels.json`, `event-visibility.csv` |
 
@@ -52,7 +52,8 @@ python tools/mujoco/airport_mvp/render_route.py $T/world.usdc --plan --cut-z 6 -
 ```
 
 `--labels-only` skips the video; `record_world.py --no-textures` skips the
-downloads; leaving out `--trace` glides the camera along the route without a
+downloads, `--no-bake` the indirect light and `--no-people` the people (the
+bare scene, for judging it against photos); leaving out `--trace` glides the camera along the route without a
 gait. Axes: +X along the hall, +Y from the landside facade toward airside, +Z
 up, metres.
 
@@ -97,14 +98,25 @@ hall's floor, uniformity of at least 0.40.
 
 Filament renders the luminaires in their colour temperature, white-balanced
 to their median as a camera would, and each reaches as far as it still puts
-5 lx on a surface. The exposure is set for the design illuminance:
-Filament's default camera is metered for 80,000 lx of sunlight, so the hall
-needs +8.6 EV. The sun casts shadows, and glass casts none, so daylight
-comes in through the skylights, whose glazing glows as the sky seen through
-it. The image light stands in for indirect light, at 30 % of the design
-illuminance, because it is never shadowed. Tone mapping is Khronos PBR Neutral. These choices live in
-`world_mjcf.py`, and `tests/test_mujoco_world.py` and
-`tests/test_mujoco_render.py` hold them.
+5 lx on a surface. The sun casts shadows, and glass casts none, so daylight
+comes in through the skylights, dimmed by the glazing's transmittance (0.5).
+Glass glows as what is seen through it: the skylights the sky, the facades
+the outdoors (about 700 cd/m2), so neither reads black.
+
+Filament draws no light between surfaces. `bake.py` gathers it when the
+world is recorded: Warp casts 64 rays from points on each part (and a 2 m
+grid on the floor) and follows three bounces of the luminaires' and the
+sun's light, plus the sky through the glazing, about 12 s for Xiang'an on
+a laptop CPU. Each part keeps its indirect illuminance in lux
+(`GoodvisionBakedLightAPI`). The floor's becomes a uniform image light, and
+each part's light beyond that a glow of its own colour, in steps of 1/8
+stop so parts still batch. The exposure is metered on the floor: Filament's
+default camera is set for 80,000 lx of sunlight, so the hall needs
+log2(80,000 / (200 lx + baked floor lux)) more. Emission is calibrated (1 =
+21,500 cd/m2, scaled by opacity), as is the image light (1 = 3.9 lx). Tone
+mapping is Khronos PBR Neutral. These choices live in `world_mjcf.py` and
+`bake.py`; `tests/test_mujoco_world.py`, `tests/test_mujoco_render.py` and
+`tests/test_mujoco_bake.py` hold them.
 
 `sensor.py` applies the sensor to each rendered frame before encoding:
 - exposure, white balance and vignetting;
@@ -159,5 +171,6 @@ sees the fall for 6.8 s, the fight for 5.4 s and the knife for 23.2 s.
 | `test_mujoco_assets.py` | An asset is the same wherever it stands and however it turns; every variant keeps its parts on the island; unknown classes are refused |
 | `test_mujoco_sensor.py` | The camera model's effects, and that variations and noise reproduce from their seeds |
 | `test_mujoco_world.py` | `world.usdc` round trip: classes, places, sizes, events, camera and every joint angle match; validation refuses missing labels |
+| `test_mujoco_bake.py` | The bake against known answers: open ground gathers the sky through glass, a roof keeps it off, a surface over a lit floor gathers its reflection |
 | `test_mujoco_screens.py`, `test_mujoco_landmarks.py` | Screen pictures wrap and read correctly; Xiang'an matches its measured landmarks |
 | `test_mujoco_labels.py`, `test_mujoco_gait.py`, `test_mujoco_render.py` | Labels on small worlds and staged events; the Go1 holds the route; both renderers draw the floor ahead (needs the `sim` extra, the Go1 files and OpenGL; skip otherwise) |

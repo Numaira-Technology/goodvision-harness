@@ -71,6 +71,17 @@
       "date": "2026-12-06"
     },
     {
+      "name": "oar_blade_evenness",
+      "measure": "oar_blade_evenness",
+      "value": 1.0,
+      "uncertainty": 0.1,
+      "unit": "ratio",
+      "what": "An oar blade's narrowest width over its widest, clear of its round ends: a blade is as wide all along, it does not flare out of the shaft.",
+      "source": "Photos 51 and 286 (private contact sheet 03); Esri World Imagery, zoom 18, the blades' dark bars (xiangan-t1-survey-20261205.md)",
+      "method": "In photo 51 a blade's grille keeps its width to its round end toward the boat, narrowing only with perspective; in photo 286 the side blades do the same; on the image the bars are even within a pixel.",
+      "date": "2026-12-06"
+    },
+    {
       "name": "middle_oar_blade_length_m",
       "measure": "middle_oar_blade_length",
       "value": 40.0,

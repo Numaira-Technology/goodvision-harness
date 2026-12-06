@@ -21,7 +21,7 @@ REFERENCES = Path(__file__).resolve().parent / "references"
 # The LED band of an island's ring, without its fascia or back.
 RING_SCREEN = re.compile(r"island_(\d+)_ring_\d+")
 # An oar skylight is open where its grille's cross slats are; its blade is
-# where they are wider than the shaft (1 m).
+# where they are wider than the shaft (a thin slot).
 OAR_PART = re.compile(r"ceiling_oar_\d+")
 SHAFT_HALF_M = 0.55
 
@@ -104,6 +104,23 @@ def oar_blade_width(objects: list[dict]) -> float:
     return max(2 * s["size"][0] for b in _oar_blades(objects).values() for s in b)
 
 
+def oar_blade_evenness(objects: list[dict]) -> float:
+    """The narrowest cross slat over the widest, along each blade clear of
+    its round ends; the least over the oars. 1 for a blade as wide all along."""
+    out = 1.0
+    for slats in _oar_blades(objects).values():
+        ys = [s["pos"][1] for s in slats]
+        width = max(2 * s["size"][0] for s in slats)
+        inner = [
+            2 * s["size"][0]
+            for s in slats
+            if min(ys) + width <= s["pos"][1] <= max(ys) - width
+        ]
+        if inner:
+            out = min(out, min(inner) / max(inner))
+    return out
+
+
 def middle_oar_blade_length(objects: list[dict]) -> float:
     blades = _oar_blades(objects)
     return _blade_length(blades[min(blades, key=abs)])
@@ -121,6 +138,7 @@ MEASURES: dict[str, Callable[[list[dict]], float]] = {
     "ring_width_over_screen_bottom": ring_width_over_screen_bottom,
     "facade_to_ring_front": facade_to_ring_front,
     "oar_blade_width": oar_blade_width,
+    "oar_blade_evenness": oar_blade_evenness,
     "middle_oar_blade_length": middle_oar_blade_length,
     "end_oar_blade_length": end_oar_blade_length,
 }
