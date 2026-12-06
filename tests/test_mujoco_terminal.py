@@ -22,6 +22,7 @@ scenario = importlib.import_module("scenario")
 hall = importlib.import_module("hall")
 generated = importlib.import_module("layouts.generated")
 lighting = importlib.import_module("lighting")
+xiangan = importlib.import_module("layouts.xiangan_t1")
 people = importlib.import_module("people")
 variation = importlib.import_module("variation")
 
@@ -29,17 +30,20 @@ ROBOT_HEIGHT_M = 1.2
 CLEARANCE_M = 0.5
 ROBOT_TO_PERSON_M = 1.2
 PERSON_TO_PERSON_M = 0.6
-# Each case is a scene and a seed: a dozen generated halls; "-vary" cases
-# draw a training clip's variation (crowd, light, camera) from the seed, as
-# produce.py --mode train.
-SCENES = {"terminal": generated.GeneratedScene()}
-SEEDS = [f"terminal-{seed}" for seed in range(12)] + [
-    f"terminal-vary-{seed}" for seed in range(4)
-]
+# Each case is a scene and a seed: a dozen generated halls, and Xiang'an T1
+# with different people and events; "-vary" cases draw a training clip's
+# variation (crowd, light, camera) from the seed, as produce.py --mode train.
+SCENES = {"terminal": generated.GeneratedScene(), "xiangan-t1": xiangan.SCENE}
+SEEDS = (
+    [f"terminal-{seed}" for seed in range(12)]
+    + [f"xiangan-t1-{seed}" for seed in range(4)]
+    + [f"terminal-vary-{seed}" for seed in range(4)]
+    + [f"xiangan-t1-vary-{seed}" for seed in range(2)]
+)
 
 
 def _case(seed: int | str) -> tuple[str, object, int, object]:
-    """'terminal-vary-3' -> its directory name, scene, seed and variation; an int
+    """'xiangan-t1-3' -> its directory name, scene, seed and variation; an int
     is a generated hall."""
     if isinstance(seed, int):
         seed = f"terminal-{seed}"
@@ -296,6 +300,8 @@ GB_50034_SEEDS = [
     *(f"terminal-{seed}" for seed in range(4)),
     "terminal-10",
     "terminal-11",
+    "xiangan-t1-2",
+    "xiangan-t1-3",
 ]
 # The lumen method's direct light from new lamps: the maintained 200 lx over
 # the utilisation and maintenance factors, about 333 lx.
@@ -338,7 +344,7 @@ def test_luminaires_light_the_floor_as_gb_50034_asks(tmp_path: Path, seed: str) 
     assert all(3300 <= k <= 4000 for k in cct), cct
 
 
-@pytest.mark.parametrize("seed", ["terminal-0"])
+@pytest.mark.parametrize("seed", ["terminal-0", "xiangan-t1-0"])
 def test_glazing_is_glass_not_a_light(tmp_path: Path, seed: str) -> None:
     """A facade or skylight is described as glass; the daylight through it
     is the renderer's to add (mjcf.looks.layout_looks), or a path tracer

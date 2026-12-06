@@ -1,7 +1,7 @@
 """The check-in island: counters either side of a spine, the queue mazes in
 front of them, a head pod with its kiosks, and the LED ring above, as
-Xiang'an T1's (photos 36, 37, 39, 47, 209, 442 of the survey; the ring
-measured by structure from motion on the door-4 walk).
+Xiang'an T1's (photos 36, 37, 39, 47, 209, 442 of the survey; the ring by
+structure from motion, references/xiangan_t1/landmarks.json).
 
 One asset for every hall: CheckinIsland's dimensions and IslandLooks'
 colours are its parameters. Xiang'an fixes them; a generated hall draws
