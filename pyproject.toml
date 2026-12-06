@@ -76,12 +76,6 @@ sim = [
   # The world recording (OpenUSD); one pinned version for the whole pipeline.
   "usd-core==26.11",
 ]
-# Labels reference views for the sim's verifier (annotate_reference.py):
-# SAM 2, code and weights Apache-2.0. Tested on Apple silicon (MPS).
-reference = [
-  "sam2==1.1.0",
-  "torch==2.15.0",
-]
 neural = [
   "ultralytics==8.4.198",
   "torch==2.8.0",
