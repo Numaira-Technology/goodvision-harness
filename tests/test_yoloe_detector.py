@@ -537,3 +537,15 @@ def test_vlm1_proposer_parses_boxes_and_retries(monkeypatch, tmp_path):
     assert len(calls) == 2
     assert calls[0][1] == "Bearer ul_test"
     assert calls[0][2] == {"model": "vlm-2b", "classes": ["alcohol bottle", "knife"]}
+
+
+def test_videojev_crop_window_and_decision():
+    from tools.detector_benchmark import videojev_crop as vc
+
+    assert vc.window_times(2.0) == [0.8, 1.2, 1.6, 2.0]
+    assert vc.window_times(0.5) == [0.1, 0.5]
+    with pytest.raises(ValueError):
+        vc.window_times(0.2)
+    assert vc.decide([{"v": False}, {"v": True}], "v") == "yes"
+    assert vc.decide([{"v": None}, {"v": None}], "v") == "unknown"
+    assert vc.decide([{"v": None}, {"v": False}], "v") == "no"
