@@ -5,8 +5,8 @@ under a 360-degree LED ring, running in from the landside facade towards the
 dragon-boat skylight, which crosses the building parallel to the facade, with
 domestic security beyond it. The satellite survey fixes the plan: the boat's
 axis 128 m in from the facade, 13 strip skylights (the oars) a side at 18 m
-pitch, the islands between them. We model the middle 180 m of the 300 m
-facade: islands B-E of A-F and the boat's middle, cut by end walls.
+pitch, the islands between them. We model the whole 300 m facade, all six
+islands A-F, and the boat, its tips cut by the end walls.
 
 Everything here comes from xiangan-t1-survey-20261205.md, where each figure
 is marked stated, measured (from photos or satellite imagery) or assumed;
@@ -45,9 +45,11 @@ BOAT_HALF_LENGTH_M = 125.0  # measured: about 250 m tip to tip
 BOAT_HALF_WIDTH_M = 16.5  # measured: about 33 m at mid-length
 SECURITY_Y = BOAT_AXIS_Y + 24.0  # beyond the boat (photos 51, 173); assumed
 HALL = {
-    # The facade is 300 m; the six islands and the aisles beside the end
-    # ones take 216 m of its middle.
-    "length": 216.0,
+    # The whole roof's length, about 300 m (measured). The reference views
+    # see the hall go on east of island F (compare_views.py, 2026-12-06:
+    # a 216 m hall's end wall filled 20-31% of their frames, and none of
+    # the photos'); what is out there beyond the oars is not yet known.
+    "length": 300.0,
     "depth": SECURITY_Y + 10.0,
     "height": 18.0,  # measured roughly in photo 42
 }
@@ -168,7 +170,7 @@ LOUVRE_HALF = (0.10, 0.08)
 SPINE_HALF_M = 0.6  # the white spine under the keel skylight
 SPINE_DROP_M = 0.6
 RIB_REACH_M = 4.0  # a V rib runs this far along from the spine to a flank
-CEILING_BANDS = 60  # the roof opening follows the boat's plan in 3 m steps
+CEILING_BAND_M = 3.0  # the roof opening follows the boat's plan in 3 m steps
 # Either side of the opening the ceiling curves down into the boat's edge
 # (photos 51, 172); a straight slope this wide and deep stands for the
 # curve. Both assumed: the photos give no scale up there.
@@ -380,7 +382,8 @@ def ceiling(hall: Hall) -> None:
     A, W = BOAT_AXIS_Y, COVE_WIDTH_M
     slope = math.hypot(W, COVE_DROP_M) / 2
     openings = _oar_openings(hall)
-    edges = {-L / 2 + L * k / CEILING_BANDS for k in range(CEILING_BANDS + 1)}
+    bands = round(L / CEILING_BAND_M)
+    edges = {-L / 2 + L * k / bands for k in range(bands + 1)}
     for x0, x1, _, _ in openings:
         edges |= {x0, x1}
     edges = sorted(e for e in edges if -L / 2 <= e <= L / 2)
@@ -458,8 +461,7 @@ def boat(hall: Hall) -> None:
     Along the middle, open glazing on a white grid, with a white spine and
     V ribs under it. On each flank louvres run across the boat from the
     glazing's edge down to the gunwale, which bows out to mid-length and
-    dives toward the tips. The hall's end walls cut the boat: it is 250 m
-    long, the hall 180 m.
+    dives toward the tips. It is 250 m long, inside the 300 m hall.
     """
     L, H, A = hall.length, hall.height, BOAT_AXIS_Y
     hall.box(

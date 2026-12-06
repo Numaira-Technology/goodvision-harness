@@ -99,8 +99,9 @@ How the plan and the photos fit together, as `xiangan_t1.py` now builds it:
   the boat is assumed.
 - Island F's international counters are 13-23 (photo 284's sign), one side
   of the island: the 12 and 11 split.
-- We model the middle 180 m of the facade (islands B-E) and from the facade
-  to security, 138 m.
+- We model the whole 300 m of the facade, all six islands, and from the
+  facade to security, 138 m. (Until 2026-12-06 the middle 180 m and islands
+  B-E; the reference views end at F and see the hall go on beyond it.)
 
 ## What the hall looks like
 
