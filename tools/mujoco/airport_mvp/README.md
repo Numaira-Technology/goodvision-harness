@@ -25,7 +25,10 @@ Each clip lands in `<out>/<layout>-<seed>/run/` (`walk.mp4`, `labels.json`,
 `event-visibility.csv`, `camera-trace.csv`, `result.json`), and
 `<out>/manifest.jsonl` gets a line per clip with its events and the variation
 it was drawn with. `--mode demo` keeps the site as it looks and the camera
-ideal. A clip whose `result.json` exists is kept, so a stopped run resumes.
+ideal. A clip is reused only when its saved request (including mode and
+labels-only versus video), pipeline source fingerprint, and required artifacts
+match. Older or incomplete caches are regenerated. Labels-only manifest entries
+have `clip: null` rather than advertising a video that was not rendered.
 The first run downloads the Go1 model and policy, the floor texture and the
 screen font, each at a pinned SHA-256, into `outputs/mujoco/assets/`.
 
