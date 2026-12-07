@@ -89,12 +89,11 @@ class Scene:
         self.owner = np.concatenate(owner)
         self.albedo, self.glow = np.array(self.albedo), np.array(self.glow)
         # The hall's floor, the largest: the others (a mezzanine) are parts.
-        ends = np.cumsum(np.bincount(self.owner, minlength=len(self.prims)))
+        # Each part has its own vertex count, independent of its triangle
+        # count (a box has 24 vertices but 12 triangles, for example).
         extent = [
-            np.ptp(self.points[ends[k - 1] if k else 0 : ends[k], :2], axis=0).prod()
-            if is_floor
-            else 0.0
-            for k, is_floor in enumerate(self.floor)
+            np.ptp(p[:, :2], axis=0).prod() if is_floor else 0.0
+            for p, is_floor in zip(points, self.floor, strict=True)
         ]
         self.ground = int(np.argmax(extent))
         self.floor = np.arange(len(self.prims)) == self.ground

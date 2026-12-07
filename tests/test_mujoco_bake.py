@@ -71,3 +71,46 @@ def test_a_surface_over_a_lit_floor_receives_its_reflection(tmp_path: Path) -> N
         f"the plate gathers {lux['/World/Layout/plate']:.0f} lx under a floor "
         f"lit to {floor_lux:.0f} lx; expected {expected:.0f}"
     )
+
+
+@pytest.mark.parametrize("large_first", [False, True])
+def test_ground_is_the_largest_floor_in_either_part_order(
+    tmp_path: Path, large_first: bool
+) -> None:
+    writer = world.WorldWriter(
+        tmp_path / "floors.usdc",
+        1.0,
+        {"goodvision:seed": 0, "goodvision:gitCommit": "x"},
+    )
+    grey = writer.material("grey", (0.5, 0.5, 0.5), 1.0)
+    floors = [("small", (1, 1, 0.05)), ("large", (10, 10, 0.05))]
+    if large_first:
+        floors.reverse()
+    for name, half in floors:
+        z = 2.0 if name == "small" else -0.05
+        prim = writer.box("/World/Layout", name, (0, 0, z), half).GetPrim()
+        writer.bind(prim, grey)
+        writer.label(prim, "floor")
+    scene = bake.Scene(writer.stage, bake.lighting.Daylight(0, (0, 0, 1), 0))
+    assert scene.prims[scene.ground].GetName() == "large"
+
+
+def test_ground_selection_after_a_shape_with_more_triangles_than_vertices(
+    tmp_path: Path,
+) -> None:
+    writer = world.WorldWriter(
+        tmp_path / "sphere-floor.usdc",
+        1.0,
+        {"goodvision:seed": 0, "goodvision:gitCommit": "x"},
+    )
+    grey = writer.material("grey", (0.5, 0.5, 0.5), 1.0)
+    sphere = writer.ellipsoid("/World/Layout", "sphere", (0, 0, 2), (1, 1, 1)).GetPrim()
+    writer.bind(sphere, grey)
+    writer.label(sphere, "rock")
+    floor = writer.box(
+        "/World/Layout", "floor", (0, 0, -0.05), (10, 10, 0.05)
+    ).GetPrim()
+    writer.bind(floor, grey)
+    writer.label(floor, "floor")
+    scene = bake.Scene(writer.stage, bake.lighting.Daylight(0, (0, 0, 1), 0))
+    assert scene.prims[scene.ground].GetName() == "floor"
