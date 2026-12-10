@@ -87,7 +87,7 @@ def test_openusd_validators_find_no_errors(tmp_path: Path) -> None:
 
 def test_every_object_keeps_its_class_place_and_size(terminal: Path, compiled) -> None:
     stage, model = compiled
-    layout = json.loads((terminal / "layout.json").read_text())
+    layout = json.loads((terminal / "layout.json").read_text(encoding="utf-8"))
     data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
     for obj in layout["objects"]:
@@ -107,7 +107,9 @@ def test_every_object_keeps_its_class_place_and_size(terminal: Path, compiled) -
 
 def test_events_match_events_json(terminal: Path, compiled) -> None:
     stage, _ = compiled
-    staged = json.loads((terminal / "events.json").read_text())["events"]
+    staged = json.loads((terminal / "events.json").read_text(encoding="utf-8"))[
+        "events"
+    ]
     recorded = world.events(stage)
     assert len(recorded) == len(staged)
     for got, want in zip(recorded, staged, strict=True):
@@ -128,8 +130,12 @@ def test_people_in_mujoco_move_as_the_motion_model_says(
     between codes poses are interpolated.
     """
     stage, model = compiled
-    actors = json.loads((terminal / "people.json").read_text())["actors"]
-    staged = json.loads((terminal / "events.json").read_text())["events"]
+    actors = json.loads((terminal / "people.json").read_text(encoding="utf-8"))[
+        "actors"
+    ]
+    staged = json.loads((terminal / "events.json").read_text(encoding="utf-8"))[
+        "events"
+    ]
     frames = [0, 80, 426, 833, 1542]
     for event in staged:
         first = max(0, round(event["start_s"] * FPS) - 2)
@@ -159,7 +165,7 @@ def test_people_in_mujoco_move_as_the_motion_model_says(
 
 def test_camera_follows_the_route(terminal: Path, compiled) -> None:
     stage, model = compiled
-    route = json.loads((terminal / "route.json").read_text())
+    route = json.loads((terminal / "route.json").read_text(encoding="utf-8"))
     player = mjcf.Player(model, stage)
     data = mujoco.MjData(model)
     camera = model.body(mjcf.CAMERA_BODY).mocapid[0]
@@ -263,12 +269,12 @@ def test_the_batched_layout_stops_rays_where_its_geoms_do(terminal: Path, compil
     points along the route hit at the same distances."""
     stage, plain = compiled
     batched = mujoco.MjModel.from_xml_string(mjcf.compile_mjcf(stage, batch=True))
-    layout = json.loads((terminal / "layout.json").read_text())
+    layout = json.loads((terminal / "layout.json").read_text(encoding="utf-8"))
     assert batched.ngeom - plain.ngeom < -0.8 * len(layout["objects"]), (
         "batching left most layout geoms apart; check mjcf.looks.MjMaterial.batchable"
     )
     rng = np.random.default_rng(0)
-    route = json.loads((terminal / "route.json").read_text())
+    route = json.loads((terminal / "route.json").read_text(encoding="utf-8"))
     corners = np.array([(p["x"], p["y"]) for p in route["waypoints"]], float)
     # Points along the route, not only its corners.
     points = np.concatenate(

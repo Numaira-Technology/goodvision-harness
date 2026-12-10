@@ -134,7 +134,7 @@ def test_every_staged_event_is_seen_by_the_robot(tmp_path: Path, seed: int) -> N
     stage, model = mjcf.load(record(tmp_path, seed))
     run = tmp_path / "run"
     render.render_route(stage, model, run, WIDTH, HEIGHT, 5, video=False)
-    staged = json.loads((run / "labels.json").read_text())["events"]
+    staged = json.loads((run / "labels.json").read_text(encoding="utf-8"))["events"]
     for event in staged:
         assert event["visible_s"] >= 1.0, (
             f"seed {seed}: the robot sees the {event['type']} for only "
@@ -156,7 +156,9 @@ def test_camera_draws_from_the_floor_at_its_feet_to_the_far_wall(
         "floor and people close to the robot; record the camera with a near "
         "distance of CAMERA_NEAR_M and keep mjcf.compile's fixed <statistic extent>"
     )
-    hall = json.loads((tmp_path / f"terminal-{seed}" / "scene.json").read_text())
+    hall = json.loads(
+        (tmp_path / f"terminal-{seed}" / "scene.json").read_text(encoding="utf-8")
+    )
     diagonal = math.dist(hall["bounds_min_m"], hall["bounds_max_m"])
     assert far >= diagonal, (
         f"far plane {far:.0f} m is short of the hall {diagonal:.0f} m"

@@ -25,21 +25,22 @@ def pipeline(monkeypatch, tmp_path):
             build = args[args.index("--out") + 1]
             profile = "train" if "--vary" in args else "demo"
             (build / "scene.json").write_text(
-                json.dumps({"events": [], "variation": {"profile": profile}})
+                json.dumps({"events": [], "variation": {"profile": profile}}),
+                encoding="utf-8",
             )
             for name in ("layout.json", "people.json", "events.json", "route.json"):
-                (build / name).write_text("{}")
+                (build / name).write_text("{}", encoding="utf-8")
         if step == "walk_robot.py":
             go1 = args[args.index("--out") + 1]
             go1.mkdir()
-            (go1 / "robot-trace.csv").write_text("stub trace")
+            (go1 / "robot-trace.csv").write_text("stub trace", encoding="utf-8")
         if step == "record_world.py":
-            (args[0] / "world.usdc").write_text("stub world")
+            (args[0] / "world.usdc").write_text("stub world", encoding="utf-8")
         if step == "render_route.py":
             run = args[args.index("--out") + 1]
             run.mkdir()
-            (run / "result.json").write_text('{"frames": 2}')
-            (run / "labels.json").write_text("{}")
+            (run / "result.json").write_text('{"frames": 2}', encoding="utf-8")
+            (run / "labels.json").write_text("{}", encoding="utf-8")
             if "--labels-only" not in args:
                 (run / "walk.mp4").write_bytes(b"mock video, not a rendered clip")
 
@@ -94,7 +95,7 @@ def test_changed_source_rebuilds(tmp_path, pipeline, monkeypatch):
 def test_corrupt_marker_rebuilds(tmp_path, pipeline):
     calls, folder = pipeline
     produce.clip(tmp_path, "generated", 0, "train", False)
-    (folder / "pipeline-request.json").write_text("partial JSON")
+    (folder / "pipeline-request.json").write_text("partial JSON", encoding="utf-8")
     produce.clip(tmp_path, "generated", 0, "train", False)
     assert len(calls) == 8
 
@@ -109,7 +110,12 @@ def test_failed_rebuild_preserves_the_previous_cache(tmp_path, pipeline, monkeyp
     monkeypatch.setattr(produce, "_run", fail)
     with pytest.raises(RuntimeError, match="infrastructure failure"):
         produce.clip(tmp_path, "generated", 0, "train", False)
-    assert json.loads((folder / "pipeline-request.json").read_text())["mode"] == "demo"
+    assert (
+        json.loads((folder / "pipeline-request.json").read_text(encoding="utf-8"))[
+            "mode"
+        ]
+        == "demo"
+    )
 
 
 @pytest.mark.parametrize("missing", ["result.json", "labels.json", "walk.mp4"])
@@ -117,7 +123,7 @@ def test_old_output_cannot_satisfy_new_build(tmp_path, pipeline, monkeypatch, mi
     _, folder = pipeline
     produce.clip(tmp_path, "generated", 0, "demo", False)
     sidecar = folder / "run" / "review-notes.txt"
-    sidecar.write_text("keep me")
+    sidecar.write_text("keep me", encoding="utf-8")
     original = produce._run
 
     def omit(step, *args):
@@ -129,32 +135,42 @@ def test_old_output_cannot_satisfy_new_build(tmp_path, pipeline, monkeypatch, mi
     with pytest.raises(RuntimeError, match=f"run/{missing}"):
         produce.clip(tmp_path, "generated", 0, "train", False)
     assert (folder / "run" / missing).is_file()
-    assert sidecar.read_text() == "keep me"
-    assert json.loads((folder / "pipeline-request.json").read_text())["mode"] == "demo"
+    assert sidecar.read_text(encoding="utf-8") == "keep me"
+    assert (
+        json.loads((folder / "pipeline-request.json").read_text(encoding="utf-8"))[
+            "mode"
+        ]
+        == "demo"
+    )
     monkeypatch.setattr(produce, "_run", original)
     produce.clip(tmp_path, "generated", 0, "train", False)
-    assert sidecar.read_text() == "keep me"
-    assert json.loads((folder / "pipeline-request.json").read_text())["mode"] == "train"
+    assert sidecar.read_text(encoding="utf-8") == "keep me"
+    assert (
+        json.loads((folder / "pipeline-request.json").read_text(encoding="utf-8"))[
+            "mode"
+        ]
+        == "train"
+    )
 
 
 def test_source_fingerprint_tracks_code_and_schema_not_output(monkeypatch, tmp_path):
     monkeypatch.setattr(produce, "TOOL", tmp_path)
     source = tmp_path / "module.py"
-    source.write_text("value = 1\n")
+    source.write_text("value = 1\n", encoding="utf-8")
     first = produce._source_digest()
     for out in (tmp_path, tmp_path / "outputs", tmp_path / "usd_schema"):
         results = out / "generated-0" / "run"
         results.mkdir(parents=True)
-        (results / "labels.json").write_text("{}")
-        (results / "preview.usda").write_text("dummy")
-        (out / "manifest.jsonl").write_text("{}")
+        (results / "labels.json").write_text("{}", encoding="utf-8")
+        (results / "preview.usda").write_text("dummy", encoding="utf-8")
+        (out / "manifest.jsonl").write_text("{}", encoding="utf-8")
     assert produce._source_digest() == first
-    source.write_text("value = 2\n")
+    source.write_text("value = 2\n", encoding="utf-8")
     second = produce._source_digest()
     assert second != first
     schema = tmp_path / "usd_schema"
     schema.mkdir(exist_ok=True)
-    (schema / "plugInfo.json").write_text("{}")
+    (schema / "plugInfo.json").write_text("{}", encoding="utf-8")
     assert produce._source_digest() != second
 
 
