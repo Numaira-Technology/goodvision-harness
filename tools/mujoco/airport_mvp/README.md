@@ -187,6 +187,7 @@ an error, which a call without an encoding raises on any OS; run them the same
 way locally:
 
 ```sh
-PYTHONWARNDEFAULTENCODING=1 PYTHONWARNINGS=error::EncodingWarning \
+PYTHONWARNDEFAULTENCODING=1 \
+PYTHONWARNINGS=error::EncodingWarning,ignore::EncodingWarning:warp._src.context \
   python -m pytest tests/test_mujoco_*.py
 ```
