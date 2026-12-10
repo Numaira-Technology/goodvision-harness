@@ -1,0 +1,107 @@
+{
+  "schema": "goodvision.landmarks",
+  "version": 1,
+  "scene": "xiangan-t1",
+  "note": "Dimensions measured on the real hall, each with its source, method and uncertainty. landmarks.py measures the same quantity in a layout.json; a test requires agreement within the uncertainty. The footage is internal reference only and is not in the repo.",
+  "landmarks": [
+    {
+      "name": "ring_head_width_m",
+      "measure": "ring_head_width",
+      "value": 13.3,
+      "uncertainty": 1.5,
+      "unit": "m",
+      "what": "Outer width of an island's LED ring across the island, at its landside end (island F).",
+      "source": "Bilibili BV16Y8C6eEWG, 129-160 s (door 4 to island F), frames sampled at 3 fps",
+      "method": "SfM (ALIKED + LightGlue, COLMAP) of 96 frames; scale from a 1.5 m camera height (assumed, +-10%), consistent with a 1.4 m/s walk; circle fitted by RANSAC to points 3-8 m up near the ring (radius 6.67 m), reprojected onto frames 0114 and 0134 and seen to follow the screen's edges.",
+      "date": "2026-12-06"
+    },
+    {
+      "name": "ring_screen_bottom_m",
+      "measure": "ring_screen_bottom",
+      "value": 3.1,
+      "uncertainty": 0.35,
+      "unit": "m",
+      "what": "Height of the ring's LED screen's lower edge above the floor.",
+      "source": "as ring_head_width_m",
+      "method": "5th percentile height of the ring's fitted points above the floor plane; the circle at this height follows the screen's lower edge in frames 0114 and 0134.",
+      "date": "2026-12-06"
+    },
+    {
+      "name": "ring_screen_top_m",
+      "measure": "ring_screen_top",
+      "value": 4.0,
+      "uncertainty": 0.4,
+      "unit": "m",
+      "what": "Height of the ring's LED screen's upper edge above the floor.",
+      "source": "as ring_head_width_m",
+      "method": "95th percentile height of the ring's fitted points; the circle at this height follows the screen's upper edge in frames 0114 and 0134.",
+      "date": "2026-12-06"
+    },
+    {
+      "name": "ring_width_over_screen_bottom",
+      "measure": "ring_width_over_screen_bottom",
+      "value": 4.3,
+      "uncertainty": 0.3,
+      "unit": "1",
+      "what": "Ring head width over the screen's lower edge height: free of the assumed camera height.",
+      "source": "as ring_head_width_m",
+      "method": "Ratio of the two measurements above; the scale cancels, the uncertainty is the fit's.",
+      "date": "2026-12-06"
+    },
+    {
+      "name": "facade_to_ring_front_m",
+      "measure": "facade_to_ring_front",
+      "value": 47.5,
+      "uncertainty": 5.5,
+      "unit": "m",
+      "what": "Distance from the landside facade to the ring's landside edge, along the island.",
+      "source": "as ring_head_width_m",
+      "method": "First camera (just inside door 4, 0-3 m from the facade; assumed) to the fitted circle's centre is 52.9 m, less its 6.67 m radius, plus the camera's 0-3 m from the facade; +-10% scale.",
+      "date": "2026-12-06"
+    },
+    {
+      "name": "oar_blade_width_m",
+      "measure": "oar_blade_width",
+      "value": 3.3,
+      "uncertainty": 0.6,
+      "unit": "m",
+      "what": "Width of an oar skylight's blade, the wide glazed part over the islands' zone.",
+      "source": "Esri World Imagery, zoom 18 (0.543 m a pixel), stitched and turned onto the boat's axis (xiangan-t1-survey-20261205.md, site plan)",
+      "method": "Width across the dark glazed blades read off the image at 5x with a 5 m ruler; about 6 pixels.",
+      "date": "2026-12-06"
+    },
+    {
+      "name": "oar_blade_evenness",
+      "measure": "oar_blade_evenness",
+      "value": 1.0,
+      "uncertainty": 0.1,
+      "unit": "ratio",
+      "what": "An oar blade's narrowest width over its widest, clear of its round ends: a blade is as wide all along, it does not flare out of the shaft.",
+      "source": "Photos 51 and 286 (private contact sheet 03); Esri World Imagery, zoom 18, the blades' dark bars (xiangan-t1-survey-20261205.md)",
+      "method": "In photo 51 a blade's grille keeps its width to its round end toward the boat, narrowing only with perspective; in photo 286 the side blades do the same; on the image the bars are even within a pixel.",
+      "date": "2026-12-06"
+    },
+    {
+      "name": "middle_oar_blade_length_m",
+      "measure": "middle_oar_blade_length",
+      "value": 40.0,
+      "uncertainty": 5.0,
+      "unit": "m",
+      "what": "Length of the middle landside oar's blade, from where it widens out of the shaft to its far end.",
+      "source": "Esri World Imagery, zoom 18 (0.543 m a pixel), stitched and turned onto the boat's axis (xiangan-t1-survey-20261205.md, site plan)",
+      "method": "The blade's ends read 45 and 85 m from the boat's axis (+-3 m each); its far end is partly under a label on the measuring sheet.",
+      "date": "2026-12-06"
+    },
+    {
+      "name": "end_oar_blade_length_m",
+      "measure": "end_oar_blade_length",
+      "value": 11.0,
+      "uncertainty": 3.0,
+      "unit": "m",
+      "what": "Length of the outermost landside oar's blade (x +-108 m): the blades shorten toward the roof's ends.",
+      "source": "Esri World Imagery, zoom 18 (0.543 m a pixel), stitched and turned onto the boat's axis (xiangan-t1-survey-20261205.md, site plan)",
+      "method": "The blade's ends read 30 and 41 m from the boat's axis on both sides (+-1.5 m each).",
+      "date": "2026-12-06"
+    }
+  ]
+}

@@ -4,7 +4,7 @@ A robot dog (Unitree Go1, camera 0.66 m up) patrols an airport departure hall
 with walking and queuing people and three staged events: a fall, a fight and a
 person holding a knife. MuJoCo walks the robot and renders its camera on a
 laptop; rays label when each event is visible. The output feeds the event
-detectors.
+detectors, and Xiang'an T1 clips serve as the customer demo.
 
 What we build and why is in
 [sim-synthetic-data-20261206.md](../../../docs/architecture/sim-synthetic-data-20261206.md):
@@ -18,7 +18,7 @@ rules and varied within plausible ranges. The world recording's format is in
 ```sh
 python -m pip install '.[sim]'          # Python 3.12 (Filament needs it)
 python tools/mujoco/airport_mvp/produce.py --out outputs/mujoco/dataset \
-  --layouts generated --seeds 0-19 --mode train --jobs 4
+  --layouts xiangan-t1,generated --seeds 0-19 --mode train --jobs 4
 ```
 
 Each clip lands in `<out>/<layout>-<seed>/run/` (`walk.mp4`, `labels.json`,
@@ -36,7 +36,7 @@ screen font, each at a pinned SHA-256, into `outputs/mujoco/assets/`.
 
 | Step | Module | Writes |
 | --- | --- | --- |
-| Layout | `layouts/generated.py` (seeded), built from `assets/` | `layout.json`: every part with its semantic class and material; lights |
+| Layout | `layouts/xiangan_t1.py` (fixed) or `layouts/generated.py` (seeded), built from `assets/` | `layout.json`: every part with its semantic class and material; lights |
 | Scenario | `scenario.py`, `people.py`, `variation.py`, `lighting.py` | `route.json`, `people.json`, `events.json`, `scene.json` (with the variation) |
 | Robot | `walk_robot.py` | `go1/robot-trace.csv`: camera pose every 20 ms |
 | World | `record_world.py`, `world.py`, `bake.py`, `usd_schema/` | `world.usdc`: OpenUSD recording of geometry, people, camera and events over time, with each part's baked indirect light |
@@ -46,8 +46,8 @@ screen font, each at a pinned SHA-256, into `outputs/mujoco/assets/`.
 Run the steps one by one for a single clip:
 
 ```sh
-T=outputs/mujoco/terminal-7
-python tools/mujoco/airport_mvp/scenario.py --seed 7 --out $T   # --vary for training
+T=outputs/mujoco/xiangan-7
+python tools/mujoco/airport_mvp/scenario.py --layout xiangan-t1 --seed 7 --out $T   # --vary for training
 python tools/mujoco/airport_mvp/walk_robot.py $T/route.json --out $T/go1
 python tools/mujoco/airport_mvp/record_world.py $T --trace $T/go1/robot-trace.csv
 python tools/mujoco/airport_mvp/render_route.py $T/world.usdc --out $T/run --sensor $T/scene.json
@@ -56,28 +56,38 @@ python tools/mujoco/airport_mvp/render_route.py $T/world.usdc --plan --cut-z 6 -
 
 `--labels-only` skips the video; `record_world.py --no-textures` skips the
 downloads, `--no-bake` the indirect light and `--no-people` the people (the
-bare scene, for judging it against photos); leaving out `--trace` glides the camera along the route
-without a gait. Axes: +X along the hall, +Y from the landside facade toward
-airside, +Z up, metres.
+bare scene, for judging it against photos); leaving out `--trace` glides
+the camera along the route without a gait. Axes: +X along the hall, +Y from the landside facade toward airside, +Z
+up, metres.
 
 ## Assets and layouts
 
 An asset is built once in its own frame and placed with a
 `Pose(x, y, z, heading_deg)`. It makes its parts through `assets.Builder`
-(`box`, `cylinder`, `ellipsoid`, `strut`, `downlight`), and every part declares its
+(`box`, `cylinder`, `strut`, `downlight`), and every part declares its
 semantic class (`cls=`). The hall refuses a class that is not in
 `hall.SEMANTIC_CLASSES`, so labels never guess a class from a name. An asset's
 dimensions and options are a spec dataclass and its colours a looks dataclass,
 e.g. `CheckinIsland` (counters, queue maze, optional head `Pod` and LED
 `Ring`, kiosks) with `IslandLooks`.
 
-- `assets/` holds the elements a hall is built from, each with a spec
-  dataclass whose defaults are Xiang'an T1's
-  (`xiangan-t1-survey-20261205.md`, the customer's hall): the check-in
-  island (`checkin.py`) and the tree column (`tree_column.py`). A layout
-  says only which, with what spec, at which `Pose`.
-- `layouts/generated.py` places the island and tree column assets in a
-  seeded hall.
+- `layouts/xiangan_t1.py` is the customer's hall: six islands of 23 counters
+  under 360-degree LED rings, the dragon-boat skylight on tree columns, the
+  security e-gates and the dock wall. Positions and sizes come from public
+  posts and satellite imagery; `xiangan-t1-survey-20261205.md` gives each
+  value's source. `references/xiangan_t1/landmarks.json` and
+  `tests/test_mujoco_landmarks.py` hold the layout to the measured landmarks.
+  `compare_photos.py` renders a bare world from where each reference photo
+  was taken (`references/xiangan_t1/photo_views.json`, poses set by eye)
+  beside the photo; the photos stay outside the repo (`--photos`).
+- `assets/` holds every element a hall is built from, each with a spec
+  dataclass whose defaults are Xiang'an's: the check-in island
+  (`checkin.py`), the dragon boat (`boat.py`), oar skylights
+  (`skylight.py`), tree columns (`tree_column.py`), security
+  (`security.py`), the dock wall and boulders (`dock_wall.py`), pavilions
+  (`pavilion.py`), wayfinding signs (`signage.py`) and lifts (`lift.py`).
+  A layout says only which, with what spec, at which `Pose`.
+- `layouts/generated.py` places the same island asset in a seeded hall.
   Per seed it draws the island count (4-6), counter pitch (2.0-2.4 m), queue
   depth (4.5-7 m), aisle width, head pod and ring, zones and columns. The
   ranges come from eleven Chinese terminals and planning guidance
@@ -114,14 +124,14 @@ cd/m2), so they follow the daylight's variation and never read black.
 Filament draws no light between surfaces. `bake.py` gathers it when the world
 is recorded: Warp casts 64 rays from points on each part (and a 2 m grid on
 the floor) and follows three bounces of the luminaires' and the sun's light,
-plus the same daylight model's sky and ground through the glazing, 1.6-2.5 s
-for a generated hall of 2500-3700 parts on a laptop CPU (M3 Max). Each part keeps its indirect illuminance in lux
+plus the same daylight model's sky and ground through the glazing: on an M3
+Max, 1.6-2.5 s for a generated hall of 2500-3700 parts, about 12 s for
+Xiang'an's 12,000. Each part keeps its indirect illuminance in lux
 (`GoodvisionBakedLightAPI`). The floor's becomes a uniform image light, and
 each part's light beyond that a glow of its own colour, in steps of 1/8 stop
-so parts still batch; a world recorded without a bake assumes 60 lx. The
-exposure is metered on the floor: Filament's default camera is set for
-80,000 lx of sunlight, so the hall needs log2(80,000 / (200 lx + baked floor
-lux)) more. Emission is calibrated (1 = 21,500 cd/m2, scaled
+so parts still batch. The exposure is metered on the floor: Filament's default
+camera is set for 80,000 lx of sunlight, so the hall needs log2(80,000 / (200
+lx + baked floor lux)) more. Emission is calibrated (1 = 21,500 cd/m2, scaled
 by opacity), as is the image light (1 = 3.9 lx). Tone mapping is Khronos PBR
 Neutral. These choices live in `mjcf/` (Filament's measured units in
 `mjcf/filament.py`, materials and glows in `mjcf/looks.py`, lights in
@@ -168,16 +178,22 @@ stops if the robot falls or strays more than 0.3 m.
 MuJoCo ray to each. An event is visible when at least 30 % of its points are
 unoccluded and their box is at least 24 px. Labels need no OpenGL.
 
+On an M3 Max, Xiang'an seed 0 in training mode (a 361 s walk, 125 people,
+9032 frames at 960x540 and 25 fps) takes 38 ms a frame, of which the camera
+model is about 23 ms, and 6.3 min including labels and encoding. The robot
+sees the fall for 6.8 s, the fight for 5.4 s and the knife for 23.2 s.
+
 ## Tests
 
 | File | Checks |
 | --- | --- |
-| `test_mujoco_terminal.py` | For generated and varied seeds: the route keeps 0.5 m from obstacles; people clear obstacles, the robot and each other; events are under way and off the line when the robot passes; counters, queues and aisles are in the measured ranges; the lighting meets GB 50034 as designed; the same seed gives the same output |
-| `test_mujoco_assets.py` | Every asset is the same wherever it stands, an island however it turns; every island variant keeps its parts on it; a tree column mirrors; unknown classes are refused |
+| `test_mujoco_terminal.py` | For generated, Xiang'an and varied seeds: the route keeps 0.5 m from obstacles; people clear obstacles, the robot and each other; events are under way and off the line when the robot passes; counters, queues and aisles are in the measured ranges; the lighting meets GB 50034 as designed; the same seed gives the same output |
+| `test_mujoco_assets.py` | Every asset is the same wherever it stands, an island however it turns; every island variant keeps its parts on it; an oar's blade is as wide all along; the boat dips to its gunwale over each tree column; unknown classes are refused |
 | `test_mujoco_sensor.py` | The camera model's effects, and that variations and noise reproduce from their seeds |
 | `test_mujoco_world.py` | `world.usdc` round trip: classes, places, sizes, events, camera and every joint angle match; validation refuses missing labels |
 | `test_mujoco_bake.py` | The bake against known answers: open ground gathers the sky through glass, a roof keeps it off, a surface over a lit floor gathers its reflection |
-| `test_mujoco_screens.py` | Screen pictures wrap and read correctly |
+| `test_mujoco_photo_views.py` | Every reference photo's view stands in the hall at eye height and cites a note in the survey's sources |
+| `test_mujoco_screens.py`, `test_mujoco_landmarks.py` | Screen pictures wrap and read correctly; Xiang'an matches its measured landmarks |
 | `test_mujoco_labels.py`, `test_mujoco_gait.py`, `test_mujoco_render.py` | Labels on small worlds and staged events; the Go1 holds the route; both renderers draw the floor ahead (needs the `sim` extra, the Go1 files and OpenGL; skip otherwise) |
 
 Text files are UTF-8: every `open`, `read_text`, `write_text` and

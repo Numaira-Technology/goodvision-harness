@@ -1,7 +1,7 @@
 """Play a scenario in a scene: the patrol route, people and staged events.
 
-    python tools/mujoco/airport_mvp/scenario.py --seed 7 \
-        --out outputs/mujoco/terminal-7
+    python tools/mujoco/airport_mvp/scenario.py --layout xiangan-t1 --seed 7 \
+        --out outputs/mujoco/xiangan-7
 
 Writes layout.json (the hall as named primitives, each with a semantic class
 and a material), people.json (scripts for the walking, queuing and event
@@ -414,8 +414,10 @@ def generate(
 
 
 def layouts() -> dict:
-    """The scenes a scenario can play in, by name (None: GeneratedScene)."""
-    return {"generated": None}
+    """The scenes a scenario can play in, by name."""
+    from layouts.xiangan_t1 import SCENE as XIANGAN
+
+    return {"generated": None, XIANGAN.name: XIANGAN}
 
 
 def main() -> None:
@@ -424,7 +426,7 @@ def main() -> None:
         "--layout",
         default="generated",
         choices=sorted(layouts()),
-        help="a fixed scene, or a hall generated from the seed (the default)",
+        help="xiangan-t1, or a hall generated from the seed (the default)",
     )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out", type=Path, required=True)

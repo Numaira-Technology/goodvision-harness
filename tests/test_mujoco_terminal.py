@@ -11,9 +11,11 @@ import importlib
 import itertools
 import json
 import math
+import random
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 TOOL = Path(__file__).resolve().parents[1] / "tools/mujoco/airport_mvp"
@@ -22,6 +24,7 @@ scenario = importlib.import_module("scenario")
 hall = importlib.import_module("hall")
 generated = importlib.import_module("layouts.generated")
 lighting = importlib.import_module("lighting")
+xiangan = importlib.import_module("layouts.xiangan_t1")
 people = importlib.import_module("people")
 variation = importlib.import_module("variation")
 
@@ -29,17 +32,20 @@ ROBOT_HEIGHT_M = 1.2
 CLEARANCE_M = 0.5
 ROBOT_TO_PERSON_M = 1.2
 PERSON_TO_PERSON_M = 0.6
-# Each case is a scene and a seed: a dozen generated halls; "-vary" cases
-# draw a training clip's variation (crowd, light, camera) from the seed, as
-# produce.py --mode train.
-SCENES = {"terminal": generated.GeneratedScene()}
-SEEDS = [f"terminal-{seed}" for seed in range(12)] + [
-    f"terminal-vary-{seed}" for seed in range(4)
-]
+# Each case is a scene and a seed: a dozen generated halls, and Xiang'an T1
+# with different people and events; "-vary" cases draw a training clip's
+# variation (crowd, light, camera) from the seed, as produce.py --mode train.
+SCENES = {"terminal": generated.GeneratedScene(), "xiangan-t1": xiangan.SCENE}
+SEEDS = (
+    [f"terminal-{seed}" for seed in range(12)]
+    + [f"xiangan-t1-{seed}" for seed in range(4)]
+    + [f"terminal-vary-{seed}" for seed in range(4)]
+    + [f"xiangan-t1-vary-{seed}" for seed in range(2)]
+)
 
 
 def _case(seed: int | str) -> tuple[str, object, int, object]:
-    """'terminal-vary-3' -> its directory name, scene, seed and variation; an int
+    """'xiangan-t1-3' -> its directory name, scene, seed and variation; an int
     is a generated hall."""
     if isinstance(seed, int):
         seed = f"terminal-{seed}"
@@ -105,6 +111,120 @@ def nearest_obstacle(objects: list[dict], x: float, y: float) -> tuple[float, st
     return min((d, n) for d, n in found if d is not None)
 
 
+class ObstacleIndex:
+    """Precompute static test geometry, retaining the scalar distance oracle.
+
+    This only speeds up the test's existing axis-aligned-box / circle checks;
+    it changes neither their geometry approximation nor their sample points.
+    The input objects must stay unchanged while the index is used.
+    """
+
+    def __init__(self, objects: list[dict]) -> None:
+        # The scalar oracle is also the authority for floor/height exclusion
+        # and unsupported-shape validation, which do not depend on the query.
+        self.objects = [
+            o for o in objects if obstacle_distance(o, 0.0, 0.0) is not None
+        ]
+        if not self.objects:
+            raise ValueError("min() arg is an empty sequence")
+        self.centres = np.array([o["pos"][:2] for o in self.objects], dtype=float)
+        self.halves = np.array(
+            [
+                o["size"][:2] if o["shape"] == "box" else (0.0, 0.0)
+                for o in self.objects
+            ],
+            dtype=float,
+        )
+        self.radii = np.array(
+            [
+                0.0
+                if o["shape"] == "box"
+                else max(o["size"][:2])
+                if o["shape"] == "ellipsoid"
+                else o["size"][0]
+                for o in self.objects
+            ],
+            dtype=float,
+        )
+        self.scale = max(
+            1.0,
+            float(np.abs(self.centres).max()),
+            float(np.abs(self.halves).max()),
+            float(np.abs(self.radii).max()),
+        )
+
+    def nearest(self, x: float, y: float) -> tuple[float, str]:
+        delta = np.maximum(np.abs(self.centres - (x, y)) - self.halves, 0.0)
+        distances = np.maximum(np.hypot(delta[:, 0], delta[:, 1]) - self.radii, 0.0)
+        # Re-evaluate all possible ties with math.hypot, as before: NumPy's
+        # hypot can round differently. Keep a conservative coordinate-scaled
+        # roundoff band, including cancellation near a circle's boundary.
+        roundoff = 32 * np.finfo(float).eps * max(self.scale, abs(x), abs(y))
+        candidates = np.flatnonzero(distances <= distances.min() + roundoff)
+        return min(
+            (obstacle_distance(self.objects[i], x, y), self.objects[i]["name"])
+            for i in candidates
+        )
+
+
+def test_obstacle_index_matches_scalar_on_generic_shapes() -> None:
+    rng = random.Random(438)
+    for scale in (1e-4, 1.0, 1e4):
+        objects = []
+        for i in range(90):
+            shape = ("box", "ellipsoid", "cylinder")[i % 3]
+            size = [
+                rng.uniform(0.01, 3) * scale
+                for _ in range(3 if shape != "cylinder" else 2)
+            ]
+            objects.append(
+                {
+                    "name": f"shape-{i}",
+                    "shape": shape,
+                    "pos": [
+                        rng.uniform(-10, 10) * scale,
+                        rng.uniform(-10, 10) * scale,
+                        0.0,
+                    ],
+                    "size": size,
+                }
+            )
+        objects += [
+            {
+                "name": "floor",
+                "shape": "box",
+                "pos": [0, 0, 0],
+                "size": [100, 100, 0.1],
+            },
+            {
+                "name": "overhead",
+                "shape": "box",
+                "pos": [0, 0, 10],
+                "size": [100, 100, 1],
+            },
+        ]
+        index = ObstacleIndex(objects)
+        for _ in range(100):
+            x, y = (rng.uniform(-20, 20) * scale for _ in range(2))
+            assert index.nearest(x, y) == nearest_obstacle(objects, x, y)
+
+
+def test_obstacle_index_keeps_scalar_tie_breaking_and_validation() -> None:
+    objects = [
+        {"name": name, "shape": "box", "pos": [0, 0, 0], "size": [1, 1, 1]}
+        for name in ("z", "a")
+    ]
+    index = ObstacleIndex(objects)
+    for point in ((0, 0), (1, 1), (4, 5)):
+        assert index.nearest(*point) == nearest_obstacle(objects, *point)
+    with pytest.raises(ValueError, match="empty sequence"):
+        ObstacleIndex([])
+    with pytest.raises(ValueError, match="obstacle_distance"):
+        ObstacleIndex(
+            [{"name": "unknown", "shape": "unknown", "pos": [0, 0, 0], "size": [1]}]
+        )
+
+
 def robot_at(route: dict, t: float) -> tuple[float, float]:
     waypoints = route["waypoints"]
     for a, b in itertools.pairwise(waypoints):
@@ -132,12 +252,13 @@ def test_max_seconds_cuts_the_route_where_the_robot_is_then(tmp_path: Path) -> N
 @pytest.mark.parametrize("seed", SEEDS)
 def test_patrol_route_keeps_clear_of_obstacles(tmp_path: Path, seed: str) -> None:
     geoms, route, _ = generate(tmp_path, seed)
+    obstacles = ObstacleIndex(geoms)
     for a, b in itertools.pairwise(route["waypoints"]):
         steps = max(1, int(math.hypot(b["x"] - a["x"], b["y"] - a["y"]) / 0.1))
         for k in range(steps + 1):
             x = a["x"] + (b["x"] - a["x"]) * k / steps
             y = a["y"] + (b["y"] - a["y"]) * k / steps
-            distance, name = nearest_obstacle(geoms, x, y)
+            distance, name = obstacles.nearest(x, y)
             assert distance >= CLEARANCE_M, (
                 f"seed {seed}: route point ({x:.2f}, {y:.2f}) is {distance:.2f} m "
                 f"from {name}; move the obstacle or the aisle in "
@@ -148,6 +269,7 @@ def test_patrol_route_keeps_clear_of_obstacles(tmp_path: Path, seed: str) -> Non
 @pytest.mark.parametrize("seed", SEEDS)
 def test_people_stand_and_walk_clear_of_obstacles(tmp_path: Path, seed: str) -> None:
     geoms, _, actors = generate(tmp_path, seed)
+    obstacles = ObstacleIndex(geoms)
     checked_loops = set()
     for actor in actors:
         if actor["kind"] == "stand":
@@ -166,7 +288,7 @@ def test_people_stand_and_walk_clear_of_obstacles(tmp_path: Path, seed: str) -> 
                     for k in range(steps + 1)
                 ]
         for x, y in points:
-            distance, name = nearest_obstacle(geoms, x, y)
+            distance, name = obstacles.nearest(x, y)
             assert distance >= people.BODY_RADIUS_M, (
                 f"seed {seed}: {actor['name']} at ({x:.2f}, {y:.2f}) is "
                 f"{distance:.2f} m from {name}; move the loop or queue spot in "
@@ -220,6 +342,7 @@ def test_every_event_is_staged_ahead_of_the_robot(tmp_path: Path, seed: str) -> 
 def test_fallen_body_lies_clear(tmp_path: Path, seed: str) -> None:
     """The whole lying body, not just the feet, keeps clear of obstacles."""
     geoms, route, actors = generate(tmp_path, seed)
+    obstacles = ObstacleIndex(geoms)
     for actor in actors:
         if actor.get("event", {}).get("type") != "fall":
             continue
@@ -229,7 +352,7 @@ def test_fallen_body_lies_clear(tmp_path: Path, seed: str) -> None:
         head = (feet[0] + length * math.cos(yaw), feet[1] + length * math.sin(yaw))
         body = segment_points(feet, head, 0.1)
         for x, y in body:
-            distance, name = nearest_obstacle(geoms, x, y)
+            distance, name = obstacles.nearest(x, y)
             assert distance >= 0.2, (
                 f"seed {seed}: {actor['name']} lies {distance:.2f} m from {name}; "
                 "fall along the corridor, on its free side"
@@ -314,6 +437,8 @@ GB_50034_SEEDS = [
     *(f"terminal-{seed}" for seed in range(4)),
     "terminal-10",
     "terminal-11",
+    "xiangan-t1-2",
+    "xiangan-t1-3",
 ]
 # The lumen method's direct light from new lamps: the maintained 200 lx over
 # the utilisation and maintenance factors, about 333 lx.
@@ -358,7 +483,7 @@ def test_luminaires_light_the_floor_as_gb_50034_asks(tmp_path: Path, seed: str) 
     assert all(3300 <= k <= 4000 for k in cct), cct
 
 
-@pytest.mark.parametrize("seed", ["terminal-0"])
+@pytest.mark.parametrize("seed", ["terminal-0", "xiangan-t1-0"])
 def test_glazing_is_glass_not_a_light(tmp_path: Path, seed: str) -> None:
     """A facade or skylight is described as glass; the daylight through it
     is the renderer's to add (mjcf.looks.layout_looks), or a path tracer

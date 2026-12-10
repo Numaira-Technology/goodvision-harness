@@ -1,7 +1,7 @@
 """Produce clips: the whole pipeline for many seeds, one command.
 
     python tools/mujoco/airport_mvp/produce.py --out outputs/mujoco/dataset \
-        --layouts generated --seeds 0-19 --mode train --jobs 4
+        --layouts xiangan-t1,generated --seeds 0-19 --mode train --jobs 4
 
 For each layout and seed it plays the scenario (scenario.py), walks the
 Go1 along the route (walk_robot.py), records the world (record_world.py)
@@ -168,7 +168,7 @@ def clip(out: Path, layout: str, seed: int, mode: str, labels_only: bool) -> dic
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--layouts", default="generated")
+    parser.add_argument("--layouts", default="xiangan-t1,generated")
     parser.add_argument("--seeds", default="0", help="e.g. 0-19 or 0,3,7")
     parser.add_argument("--mode", choices=("train", "demo"), default="train")
     parser.add_argument("--jobs", type=int, default=1, help="clips in parallel")

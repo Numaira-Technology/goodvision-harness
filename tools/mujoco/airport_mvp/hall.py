@@ -3,8 +3,8 @@ and a material, in the units and axes every module shares.
 
 Axes: +X along the hall (landside entrance at -X), +Y from the landside
 facade (y = 0) toward airside, +Z up. Units are metres. A Scene (a layout
-recipe: layouts/generated.py) fills a Hall by placing assets (assets/);
-scenario.py plays people, events and the patrol in it.
+recipe: layouts/generated.py, layouts/xiangan_t1.py) fills a Hall by placing
+assets (assets/); scenario.py plays people, events and the patrol in it.
 Needs only the standard library.
 """
 

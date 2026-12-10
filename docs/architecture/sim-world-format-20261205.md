@@ -114,7 +114,7 @@ W 是运行记录，不是运行时。需要闭环（机器人看到事件后改
 ## 实施状态
 
 - `record_world.py` 写出 `world.usdc`；MuJoCo（`mjcf/` 包）、渲染和标注都只读它。往返测试（`tests/test_mujoco_world.py`）检查每个物体的类别、位置和尺寸，事件与 `events.json` 一致，视频帧时刻每个人的位置、朝向、关节角与 `people.py` 一致，两层校验都没有错误。
-- 意图层分成场景和情景：场景（`layouts/` 里的布局配方，实现 `hall.Scene`）给出大厅的物体和导航标注；情景（`scenario.py`）只读这些标注，放巡逻路线、行人和事件。按 seed 生成的大厅是第一个场景；翔安 T1 的固定布局是另一个，共用同一套情景和测试。
+- 意图层分成场景和情景：场景（`layouts/` 里的布局配方，实现 `hall.Scene`）给出大厅的物体和导航标注；情景（`scenario.py`）只读这些标注，放巡逻路线、行人和事件。翔安 T1 和按 seed 生成的大厅是两个场景，共用同一套情景和测试。
 - 间接光：`record_world.py` 调 `bake.py` 用光线投射算出每个零件的间接照度，记在 `GoodvisionBakedLightAPI` 的 `goodvision:light:indirect`（lx）；`--no-bake` 不算。玻璃在 W 里只是玻璃，不带发光：透过它看到的室外亮度属于渲染器，MuJoCo 适配器（`mjcf/looks.py`）按 `lighting.Daylight` 补上，路径追踪器不需要补。
 - 屏幕内容：layout 第 4 版起物体可带 `screen` 字段。`record_world.py` 用 `screen_content.py` 画出画面，写成 `UsdPreviewSurface` 的 `emissiveColor` 贴图；MuJoCo 用画面的平均颜色加同样的发光强度。
 
