@@ -39,7 +39,7 @@ def _known_gap(name: str) -> list:
 def objects(tmp_path_factory: pytest.TempPathFactory) -> list[dict]:
     out = tmp_path_factory.mktemp("xiangan-t1")
     scenario.generate(out, seed=0, scene=xiangan.SCENE)
-    return json.loads((out / "layout.json").read_text())["objects"]
+    return json.loads((out / "layout.json").read_text(encoding="utf-8"))["objects"]
 
 
 @pytest.mark.parametrize(
@@ -82,7 +82,8 @@ def test_an_unknown_measure_says_how_to_add_one(tmp_path: Path, monkeypatch) -> 
                     }
                 ],
             }
-        )
+        ),
+        encoding="utf-8",
     )
     monkeypatch.setattr(landmarks, "REFERENCES", tmp_path)
     with pytest.raises(ValueError, match=r"landmarks\.MEASURES"):

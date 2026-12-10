@@ -52,7 +52,9 @@ class PhotoView:
 
 
 def photo_views(scene: str = "xiangan_t1") -> list[PhotoView]:
-    data = json.loads((REFERENCES / scene / "photo_views.json").read_text())
+    data = json.loads(
+        (REFERENCES / scene / "photo_views.json").read_text(encoding="utf-8")
+    )
     if data.get("schema") != "goodvision.photo_views" or data.get("version") != 1:
         raise ValueError(f"{scene}/photo_views.json: not goodvision.photo_views v1")
     return [

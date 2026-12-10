@@ -146,7 +146,7 @@ MEASURES: dict[str, Callable[[list[dict]], float]] = {
 
 def load(scene: str) -> list[dict]:
     path = REFERENCES / scene.replace("-", "_") / "landmarks.json"
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8"))
     if data.get("schema") != "goodvision.landmarks" or data.get("version") != 1:
         raise ValueError(f"{path}: not goodvision.landmarks version 1")
     for landmark in data["landmarks"]:
@@ -185,7 +185,7 @@ def main() -> None:
     parser.add_argument("layout", type=Path, help="the scene generator's layout.json")
     parser.add_argument("--scene", default="xiangan-t1")
     args = parser.parse_args()
-    objects = json.loads(args.layout.read_text())["objects"]
+    objects = json.loads(args.layout.read_text(encoding="utf-8"))["objects"]
     for row in compare(objects, load(args.scene)):
         mark = "ok " if row["agrees"] else "OFF"
         print(

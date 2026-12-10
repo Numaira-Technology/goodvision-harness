@@ -31,7 +31,7 @@ SURVEY = TOOL / "xiangan-t1-survey-20261205.md"
 def hall_bounds(tmp_path_factory: pytest.TempPathFactory):
     out = tmp_path_factory.mktemp("xiangan-t1")
     scenario.generate(out, seed=0, scene=xiangan.SCENE)
-    objects = json.loads((out / "layout.json").read_text())["objects"]
+    objects = json.loads((out / "layout.json").read_text(encoding="utf-8"))["objects"]
     boxes = [o for o in objects if o["shape"] == "box"]  # floor, walls, roof
     corners = np.array([c for o in boxes for c in landmarks._corners(o)])
     return corners.min(axis=0), corners.max(axis=0)
@@ -66,7 +66,7 @@ def test_each_view_stands_in_the_hall(view, hall_bounds) -> None:
 
 @pytest.mark.parametrize("view", VIEWS, ids=[v.photo for v in VIEWS])
 def test_each_view_cites_a_listed_source(view) -> None:
-    sources = SURVEY.read_text().split("## Sources", 1)[1]
+    sources = SURVEY.read_text(encoding="utf-8").split("## Sources", 1)[1]
     assert f"- {view.note} " in sources, (
         f"photo {view.photo}'s note {view.note} is not in the survey's Sources; "
         "add it there with its title and the photo numbers taken from it"
