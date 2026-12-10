@@ -358,16 +358,24 @@ def generate(
         # Its own stream, so lighting leaves the hall, people and route alone.
         "lights": light_hall(hall, random.Random(f"{seed}-lights"), scene, variation),
     }
-    (out / "layout.json").write_text(json.dumps(layout_doc, indent=1) + "\n")
-    (out / "people.json").write_text(json.dumps({"actors": actors}, indent=2) + "\n")
-    (out / "events.json").write_text(json.dumps({"events": staged}, indent=2) + "\n")
+    (out / "layout.json").write_text(
+        json.dumps(layout_doc, indent=1) + "\n", encoding="utf-8"
+    )
+    (out / "people.json").write_text(
+        json.dumps({"actors": actors}, indent=2) + "\n", encoding="utf-8"
+    )
+    (out / "events.json").write_text(
+        json.dumps({"events": staged}, indent=2) + "\n", encoding="utf-8"
+    )
     route = {
         "camera_height_m": variation.camera_height_m,
         "camera_pitch_deg": variation.camera_pitch_deg,
         "speed_m_s": speed,
         "waypoints": waypoints,
     }
-    (out / "route.json").write_text(json.dumps(route, indent=2) + "\n")
+    (out / "route.json").write_text(
+        json.dumps(route, indent=2) + "\n", encoding="utf-8"
+    )
     report = {
         "seed": seed,
         "islands": hall.islands,
@@ -383,7 +391,9 @@ def generate(
         "bounds_min_m": [-hall.length / 2 - 0.4, -0.2, -0.1],
         "bounds_max_m": [hall.length / 2 + 0.4, hall.depth + 0.2, hall.height + 0.2],
     }
-    (out / "scene.json").write_text(json.dumps(report, indent=2) + "\n")
+    (out / "scene.json").write_text(
+        json.dumps(report, indent=2) + "\n", encoding="utf-8"
+    )
     return report
 
 

@@ -51,6 +51,7 @@ def _git_commit() -> str:
             text=True,
             check=True,
             cwd=Path(__file__).parent,
+            encoding="utf-8",
         ).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return "unknown"
@@ -352,17 +353,21 @@ def record(
     and move (people.Body, people.Motion). Without people the world is the
     scene alone, for judging it against photos: no people, no events.
     """
-    layout = json.loads((terminal / "layout.json").read_text())
+    layout = json.loads((terminal / "layout.json").read_text(encoding="utf-8"))
     if layout.get("version") not in LAYOUT_VERSIONS:
         raise ValueError(
             f"{terminal}/layout.json is v{layout.get('version')}; this recorder reads "
             f"{LAYOUT_VERSIONS}. Generate the terminal again with scenario.py"
         )
-    actors = json.loads((terminal / "people.json").read_text())["actors"]
-    staged = json.loads((terminal / "events.json").read_text())["events"]
+    actors = json.loads((terminal / "people.json").read_text(encoding="utf-8"))[
+        "actors"
+    ]
+    staged = json.loads((terminal / "events.json").read_text(encoding="utf-8"))[
+        "events"
+    ]
     if not with_people:
         actors, staged = [], []
-    route = json.loads((terminal / "route.json").read_text())
+    route = json.loads((terminal / "route.json").read_text(encoding="utf-8"))
     poses = (
         camera_track.trace_poses(trace)
         if trace

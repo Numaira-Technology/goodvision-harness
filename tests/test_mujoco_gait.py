@@ -51,7 +51,7 @@ def test_go1_keeps_to_the_route_and_its_clock(
 ) -> None:
     out = tmp_path / f"terminal-{seed}"
     scenario.generate(out, seed=seed)
-    route = json.loads((out / "route.json").read_text())
+    route = json.loads((out / "route.json").read_text(encoding="utf-8"))
     summary = walk_robot.walk(route, assets, out / "go1", max_seconds=WALK_S)
 
     assert summary["max_path_error_m"] <= walk_robot.MAX_PATH_ERROR_M
@@ -62,7 +62,7 @@ def test_go1_keeps_to_the_route_and_its_clock(
     )
     assert height["std"] > 0.001, "the camera no longer moves with the gait"
 
-    with (out / "go1" / "robot-trace.csv").open() as handle:
+    with (out / "go1" / "robot-trace.csv").open(encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
     for row in rows:
         t = float(row["t_s"])
@@ -82,7 +82,7 @@ def test_trace_drives_the_recorded_camera(tmp_path: Path, assets: Path) -> None:
     world = importlib.import_module("world")
     out = tmp_path / "terminal-1"
     scenario.generate(out, seed=1)
-    route = json.loads((out / "route.json").read_text())
+    route = json.loads((out / "route.json").read_text(encoding="utf-8"))
     walk_robot.walk(route, assets, out / "go1", max_seconds=4.0)
     trace = out / "go1" / "robot-trace.csv"
     poses = camera_track.trace_poses(trace)

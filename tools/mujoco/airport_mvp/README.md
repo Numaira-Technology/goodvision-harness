@@ -171,3 +171,14 @@ unoccluded and their box is at least 24 px. Labels need no OpenGL.
 | `test_mujoco_world.py` | `world.usdc` round trip: classes, places, sizes, events, camera and every joint angle match; validation refuses missing labels |
 | `test_mujoco_screens.py` | Screen pictures wrap and read correctly |
 | `test_mujoco_labels.py`, `test_mujoco_gait.py`, `test_mujoco_render.py` | Labels on small worlds and staged events; the Go1 holds the route; both renderers draw the floor ahead (needs the `sim` extra, the Go1 files and OpenGL; skip otherwise) |
+
+Text files are UTF-8: every `open`, `read_text`, `write_text` and
+`subprocess.run(text=True)` here names `encoding="utf-8"`, since Windows reads
+text as cp1252 by default. CI runs the sim tests with an `EncodingWarning` as
+an error, which a call without an encoding raises on any OS; run them the same
+way locally:
+
+```sh
+PYTHONWARNDEFAULTENCODING=1 PYTHONWARNINGS=error::EncodingWarning \
+  python -m pytest tests/test_mujoco_*.py
+```

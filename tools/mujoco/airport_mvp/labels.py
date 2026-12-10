@@ -172,7 +172,9 @@ class EventLabeler:
 
     def write(self, out: Path, fps: float) -> dict:
         out.mkdir(parents=True, exist_ok=True)
-        with (out / "event-visibility.csv").open("w", newline="") as handle:
+        with (out / "event-visibility.csv").open(
+            "w", newline="", encoding="utf-8"
+        ) as handle:
             writer = csv.writer(handle)
             writer.writerow(
                 [
@@ -210,5 +212,7 @@ class EventLabeler:
             "min_box_px": MIN_BOX_PX,
             "events": self.summary(fps),
         }
-        (out / "labels.json").write_text(json.dumps(labels, indent=2) + "\n")
+        (out / "labels.json").write_text(
+            json.dumps(labels, indent=2) + "\n", encoding="utf-8"
+        )
         return labels

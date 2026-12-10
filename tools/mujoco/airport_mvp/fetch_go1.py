@@ -115,7 +115,9 @@ def fetch(out: Path) -> Path:
         },
         "files": {name: url for name, (url, _) in FILES.items()},
     }
-    (out / "SOURCE.json").write_text(json.dumps(source, indent=2) + "\n")
+    (out / "SOURCE.json").write_text(
+        json.dumps(source, indent=2) + "\n", encoding="utf-8"
+    )
     return out
 
 
