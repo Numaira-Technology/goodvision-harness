@@ -70,6 +70,7 @@ checks describe that delivery, not subsequent source changes.
 | `vlm_benchmark/local_model.sh` | Package/install/start/check a pinned local Qwen3.8 27B W4A16 service on a 4090, then run the mode benchmark. [Guide](../docs/guides/vlm-local-model.md). |
 | `vlm_simple_jev_benchmark.py` | Compare Simple Jev direct vision with Qwen event-only and full JSON; see below. |
 | `vlm_delivery_probe.py` | Independently receive real VLM/general/event SSE, poll SAM/face progress, and pull live/annotated MJPEG; preserve arrival times and pending positive observations. |
+| `mujoco/airport_mvp` | Produce labelled synthetic patrol clips: airport halls (Xiang'an T1 or seeded) built from modular assets, people with staged fall, fight and weapon events, a simulated Unitree Go1 walking the patrol, its camera rendered in MuJoCo through a camera model, and when each event is visible. One command (`produce.py`) runs layouts x seeds into a dataset manifest. [Guide](mujoco/airport_mvp/README.md). |
 
 Model/GPU/service runs need the corresponding environment and authorized inputs.
 Protocol success is not model accuracy. See the

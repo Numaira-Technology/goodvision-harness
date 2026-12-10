@@ -187,6 +187,31 @@ jobs:
       - name: Check offline adapter and worker contracts
         run: python -m pytest tests/test_sam3_onnx.py tests/test_sam3_onnx_package.py workers/detector_rich_label/test_contract.py
 
+  mujoco-sim:
+    name: MuJoCo terminal scenes, labels and Go1 gait (no GPU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install the simulation extra
+        run: python -m pip install '.[dev,sim]'
+      - name: Fetch the pinned Go1 model and walking policy
+        run: python tools/mujoco/airport_mvp/fetch_go1.py
+      - name: Check generated scenes, people, events, labels and the Go1 gait
+        env:
+          MUJOCO_GO1_REQUIRED: '1'
+          # A text open/read/write/subprocess without encoding= reads cp1252 on
+          # Windows: fail it here, on every run, whatever the file holds.
+          # Fix: pass encoding="utf-8". Subprocesses inherit both variables.
+          PYTHONWARNDEFAULTENCODING: '1'
+          PYTHONWARNINGS: error::EncodingWarning
+        run: python -m pytest tests/test_mujoco_*.py
+
   preview-browser:
     name: Preview layouts and live recordings (Chromium)
     runs-on: ubuntu-latest

@@ -1,0 +1,63 @@
+#usda 1.0
+(
+    doc = """Codeless schemas of the goodvision world recording, version 1.
+    Written by hand in the form usdGenSchema produces; see
+    docs/architecture/sim-world-format-20261205.md. Bump WORLD_SCHEMA_VERSION
+    in world.py with any change here."""
+)
+
+class "GoodvisionInstanceAPI" (
+    doc = "Instance id of an entity, unique within one world recording."
+)
+{
+    int goodvision:instanceId = 0 (
+        doc = "1, 2, 3 ... unique per world; renderers write it into the instance-id pass."
+    )
+}
+
+class "GoodvisionProvenanceAPI" (
+    doc = "Where an asset comes from and under which licence."
+)
+{
+    token goodvision:assetId (doc = "Asset library id; each renderer resolves it to its own file.")
+    string goodvision:assetSource (doc = "URL or generator that produced the asset.")
+    token goodvision:licence (doc = "SPDX id or licence name; must allow ML training.")
+}
+
+class "GoodvisionLensAPI" (
+    doc = "Lens model of a UsdGeomCamera, applied by the sensor stage to frames and labels alike."
+)
+{
+    token goodvision:lens:model = "pinhole" (
+        allowedTokens = ["pinhole", "opencv", "kannala_brandt"]
+        doc = "opencv: k1 k2 p1 p2 k3 k4 k5 k6, the order of MuJoCo camera distortion."
+    )
+    float[] goodvision:lens:distortion (doc = "Coefficients of the lens model; empty for pinhole.")
+}
+
+class "GoodvisionPhotometricAPI" (
+    doc = "Photometric intensity of a UsdLux light: lux for distant and dome lights, candela for spots."
+)
+{
+    float goodvision:photometric:intensity = 0
+    token goodvision:photometric:unit = "lux" (allowedTokens = ["lux", "candela"])
+}
+
+class "GoodvisionMujocoMaterialAPI" (
+    doc = "MuJoCo-only material hints with no UsdPreviewSurface input."
+)
+{
+    float goodvision:mujoco:reflectance = 0 (doc = "Planar mirror reflection of MuJoCo materials.")
+}
+
+class GoodvisionEvent "GoodvisionEvent" (
+    doc = "A staged event: what happens, when, and who takes part."
+)
+{
+    token goodvision:eventType (doc = "fall, fight or weapon")
+    double goodvision:startTime (doc = "Seconds from the start of the recording.")
+    double goodvision:endTime (doc = "Seconds from the start of the recording.")
+    double goodvision:robotPassesTime (doc = "Seconds; when the patrol passes the event.")
+    double2 goodvision:position (doc = "Event centre on the floor, metres.")
+    rel goodvision:actors (doc = "The people taking part.")
+}
