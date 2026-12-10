@@ -70,7 +70,7 @@ def seeds(spec: str) -> list[int]:
 
 def _run(step: str, *args) -> None:
     command = [sys.executable, str(TOOL / step), *map(str, args)]
-    done = subprocess.run(command, capture_output=True, text=True)
+    done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8")
     if done.returncode != 0:
         raise RuntimeError(f"{step} failed:\n{done.stderr[-2000:]}")
 
@@ -150,8 +150,8 @@ def clip(out: Path, layout: str, seed: int, mode: str, labels_only: bool) -> dic
     }
     if not _cache_matches(folder, request):
         _rebuild(out, folder, request)
-    scene = json.loads((folder / "scene.json").read_text())
-    result = json.loads((run / "result.json").read_text())
+    scene = json.loads((folder / "scene.json").read_text(encoding="utf-8"))
+    result = json.loads((run / "result.json").read_text(encoding="utf-8"))
     return {
         "clip": None if labels_only else f"{folder.name}/run/walk.mp4",
         "labels": f"{folder.name}/run/labels.json",
@@ -188,7 +188,7 @@ def main() -> None:
             )
         )
     lines = [json.dumps(e, ensure_ascii=False) for e in entries]
-    (args.out / "manifest.jsonl").write_text("\n".join(lines) + "\n")
+    (args.out / "manifest.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"{len(entries)} clips; manifest at {args.out / 'manifest.jsonl'}")
 
 

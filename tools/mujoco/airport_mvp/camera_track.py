@@ -50,7 +50,7 @@ def route_poses(route: dict, rate_hz: float) -> list[Pose]:
 
 def trace_poses(path: Path) -> list[Pose]:
     """Camera poses recorded by walk_robot.py, one row per video frame."""
-    with path.open() as handle:
+    with path.open(encoding="utf-8") as handle:
         return [
             (
                 float(row["t_s"]),

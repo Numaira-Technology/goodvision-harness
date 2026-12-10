@@ -114,6 +114,7 @@ def _git_commit() -> str | None:
             text=True,
             check=True,
             cwd=Path(__file__).parent,
+            encoding="utf-8",
         ).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return None
@@ -265,7 +266,7 @@ def render_route(
         container.mux(stream.encode())
         container.close()
     total_s = time.perf_counter() - began
-    (out / "camera-trace.csv").write_text("\n".join(trace) + "\n")
+    (out / "camera-trace.csv").write_text("\n".join(trace) + "\n", encoding="utf-8")
     staged = labeler.write(out, fps)["events"] if events else []
     meta = world.metadata(stage)
     result = {
@@ -291,7 +292,9 @@ def render_route(
         "git_commit": _git_commit(),
         "host": f"{platform.system()} {platform.machine()}",
     }
-    (out / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+    (out / "result.json").write_text(
+        json.dumps(result, indent=2) + "\n", encoding="utf-8"
+    )
     return result
 
 
@@ -327,7 +330,7 @@ def main() -> None:
     args = parser.parse_args()
     camera_model = sensor.IDEAL
     if args.sensor is not None:
-        doc = json.loads(args.sensor.read_text())
+        doc = json.loads(args.sensor.read_text(encoding="utf-8"))
         camera_model = sensor.Sensor.from_json(
             doc.get("variation", {}).get("sensor", doc)
         )

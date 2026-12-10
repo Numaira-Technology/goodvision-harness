@@ -190,7 +190,7 @@ jobs:
   mujoco-sim:
     name: MuJoCo terminal scenes, labels and Go1 gait (no GPU)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -205,7 +205,14 @@ jobs:
       - name: Check generated scenes, people, events, labels and the Go1 gait
         env:
           MUJOCO_GO1_REQUIRED: '1'
-        run: python -m pytest tests/test_mujoco_terminal.py tests/test_mujoco_world.py tests/test_mujoco_labels.py tests/test_mujoco_gait.py tests/test_mujoco_render.py
+          # A text open/read/write/subprocess without encoding= reads cp1252 on
+          # Windows: fail it here, on every run, whatever the file holds.
+          # Fix: pass encoding="utf-8". Subprocesses inherit both variables.
+          # Later filters win: warp (the bake's ray caster) opens its own
+          # kernel cache without one, which is not ours to fix.
+          PYTHONWARNDEFAULTENCODING: '1'
+          PYTHONWARNINGS: error::EncodingWarning,ignore::EncodingWarning:warp._src.context
+        run: python -m pytest tests/test_mujoco_*.py
 
   preview-browser:
     name: Preview layouts and live recordings (Chromium)

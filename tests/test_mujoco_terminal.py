@@ -60,15 +60,17 @@ def generate(tmp_path: Path, seed: int | str) -> tuple[list[dict], dict, list[di
     name, scene, number, vary = _case(seed)
     out = tmp_path / name
     scenario.generate(out, seed=number, scene=scene, variation=vary)
-    objects = json.loads((out / "layout.json").read_text())["objects"]
-    route = json.loads((out / "route.json").read_text())
-    actors = json.loads((out / "people.json").read_text())["actors"]
+    objects = json.loads((out / "layout.json").read_text(encoding="utf-8"))["objects"]
+    route = json.loads((out / "route.json").read_text(encoding="utf-8"))
+    actors = json.loads((out / "people.json").read_text(encoding="utf-8"))["actors"]
     return objects, route, actors
 
 
 def staged_events(tmp_path: Path, seed: int | str) -> list[dict]:
     name = _case(seed)[0]
-    return json.loads((tmp_path / name / "events.json").read_text())["events"]
+    return json.loads((tmp_path / name / "events.json").read_text(encoding="utf-8"))[
+        "events"
+    ]
 
 
 def segment_points(a: tuple, b: tuple, step: float) -> list[tuple[float, float]]:
@@ -233,6 +235,20 @@ def robot_at(route: dict, t: float) -> tuple[float, float]:
     return last["x"], last["y"]
 
 
+def test_max_seconds_cuts_the_route_where_the_robot_is_then(tmp_path: Path) -> None:
+    _, route, _ = generate(tmp_path, 0)
+    full = route["waypoints"]
+    # Shorter than the first leg: dropping waypoints left only the start.
+    limit = full[1]["t_s"] / 2
+    report = scenario.generate(tmp_path / "short", seed=0, max_seconds=limit, events=())
+    cut = json.loads((tmp_path / "short" / "route.json").read_text(encoding="utf-8"))
+    cut = cut["waypoints"]
+    assert report["route_s"] == pytest.approx(limit, abs=1e-3)
+    assert cut[0] == full[0] and len(cut) == 2
+    for key in ("x", "y"):
+        assert cut[1][key] == pytest.approx((full[0][key] + full[1][key]) / 2, abs=1e-3)
+
+
 @pytest.mark.parametrize("seed", SEEDS)
 def test_patrol_route_keeps_clear_of_obstacles(tmp_path: Path, seed: str) -> None:
     geoms, route, _ = generate(tmp_path, seed)
@@ -354,7 +370,9 @@ def test_fallen_body_lies_clear(tmp_path: Path, seed: str) -> None:
 def test_events_can_be_turned_off(tmp_path: Path) -> None:
     report = scenario.generate(tmp_path / "quiet", seed=3, events=())
     assert report["events"] == []
-    actors = json.loads((tmp_path / "quiet" / "people.json").read_text())["actors"]
+    actors = json.loads(
+        (tmp_path / "quiet" / "people.json").read_text(encoding="utf-8")
+    )["actors"]
     assert not any("event" in a for a in actors)
 
 
@@ -363,9 +381,9 @@ def test_same_seed_gives_same_scene_route_and_people(tmp_path: Path) -> None:
     second = generate(tmp_path / "b", 5)
     assert first[0] == second[0]
     layout = "terminal-5/layout.json"
-    assert (tmp_path / "a" / layout).read_text() == (
+    assert (tmp_path / "a" / layout).read_text(encoding="utf-8") == (
         tmp_path / "b" / layout
-    ).read_text()
+    ).read_text(encoding="utf-8")
     assert first[1:] == second[1:]
     assert staged_events(tmp_path / "a", 5) == staged_events(tmp_path / "b", 5)
 
@@ -440,7 +458,9 @@ def test_luminaires_light_the_floor_as_gb_50034_asks(tmp_path: Path, seed: str) 
     downlights, 384-400 lx), and light the floor evenly enough.
     """
     generate(tmp_path, seed)
-    layout = json.loads((tmp_path / _case(seed)[0] / "layout.json").read_text())
+    layout = json.loads(
+        (tmp_path / _case(seed)[0] / "layout.json").read_text(encoding="utf-8")
+    )
     hall = layout["hall"]
     margin = 6.0  # the walls' half spacing; edges are lit by daylight and walls
     xs = [

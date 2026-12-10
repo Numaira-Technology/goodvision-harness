@@ -91,6 +91,22 @@ def _timed(
     return waypoints
 
 
+def truncate_route(waypoints: list[dict], max_seconds: float) -> list[dict]:
+    """The route up to max_seconds, ending where the robot is then: the last
+    leg is cut, not dropped, since a leg can take longer than max_seconds."""
+    if max_seconds <= 0:
+        raise ValueError(f"max_seconds must be positive, got {max_seconds}")
+    kept = [w for w in waypoints if w["t_s"] <= max_seconds]
+    if len(kept) == len(waypoints) or kept[-1]["t_s"] == max_seconds:
+        return kept
+    a, b = kept[-1], waypoints[len(kept)]
+    f = (max_seconds - a["t_s"]) / (b["t_s"] - a["t_s"])
+    end = {"t_s": round(max_seconds, 3)}
+    for key in ("x", "y", "yaw_deg"):
+        end[key] = round(a[key] + f * (b[key] - a[key]), 3)
+    return [*kept, end]
+
+
 SHIRTS = [
     "0.80 0.20 0.20 1",
     "0.20 0.35 0.75 1",
@@ -336,7 +352,7 @@ def generate(
     layout = scene.build(hall, rng, variation)
     waypoints = patrol_route(hall, layout, speed, turn_s=1.5)
     if max_seconds is not None:
-        waypoints = [w for w in waypoints if w["t_s"] <= max_seconds]
+        waypoints = truncate_route(waypoints, max_seconds)
     # People draw from their own stream, so adding them leaves the hall and
     # route of an existing seed unchanged.
     actors = place_people(
@@ -358,16 +374,24 @@ def generate(
         # Its own stream, so lighting leaves the hall, people and route alone.
         "lights": light_hall(hall, random.Random(f"{seed}-lights"), scene, variation),
     }
-    (out / "layout.json").write_text(json.dumps(layout_doc, indent=1) + "\n")
-    (out / "people.json").write_text(json.dumps({"actors": actors}, indent=2) + "\n")
-    (out / "events.json").write_text(json.dumps({"events": staged}, indent=2) + "\n")
+    (out / "layout.json").write_text(
+        json.dumps(layout_doc, indent=1) + "\n", encoding="utf-8"
+    )
+    (out / "people.json").write_text(
+        json.dumps({"actors": actors}, indent=2) + "\n", encoding="utf-8"
+    )
+    (out / "events.json").write_text(
+        json.dumps({"events": staged}, indent=2) + "\n", encoding="utf-8"
+    )
     route = {
         "camera_height_m": variation.camera_height_m,
         "camera_pitch_deg": variation.camera_pitch_deg,
         "speed_m_s": speed,
         "waypoints": waypoints,
     }
-    (out / "route.json").write_text(json.dumps(route, indent=2) + "\n")
+    (out / "route.json").write_text(
+        json.dumps(route, indent=2) + "\n", encoding="utf-8"
+    )
     report = {
         "seed": seed,
         "islands": hall.islands,
@@ -383,7 +407,9 @@ def generate(
         "bounds_min_m": [-hall.length / 2 - 0.4, -0.2, -0.1],
         "bounds_max_m": [hall.length / 2 + 0.4, hall.depth + 0.2, hall.height + 0.2],
     }
-    (out / "scene.json").write_text(json.dumps(report, indent=2) + "\n")
+    (out / "scene.json").write_text(
+        json.dumps(report, indent=2) + "\n", encoding="utf-8"
+    )
     return report
 
 

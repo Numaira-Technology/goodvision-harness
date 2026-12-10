@@ -87,7 +87,10 @@ def floor_dir(out: Path) -> Path:
 def is_complete(out: Path) -> bool:
     """Built, and with this module's BUILD parameters."""
     source = floor_dir(out) / "SOURCE.json"
-    return source.exists() and json.loads(source.read_text()).get("build") == BUILD
+    return (
+        source.exists()
+        and json.loads(source.read_text(encoding="utf-8")).get("build") == BUILD
+    )
 
 
 def _download(out: Path) -> bytes:
@@ -200,7 +203,9 @@ def fetch(out: Path) -> Path:
         "atlas": f"{FLOOR_ATLAS_TILES} x {FLOOR_ATLAS_TILES} tiles, fetch_textures.py",
         "build": BUILD,
     }
-    (target / "SOURCE.json").write_text(json.dumps(source, indent=2) + "\n")
+    (target / "SOURCE.json").write_text(
+        json.dumps(source, indent=2) + "\n", encoding="utf-8"
+    )
     return target
 
 

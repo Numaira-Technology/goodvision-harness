@@ -142,5 +142,5 @@ def load(world_path: Path, mjcf_out: Path | None = None, batch: bool = False):
     xml = compile_mjcf(stage, batch)
     if mjcf_out is not None:
         mjcf_out.parent.mkdir(parents=True, exist_ok=True)
-        mjcf_out.write_text(xml)
+        mjcf_out.write_text(xml, encoding="utf-8")
     return stage, mujoco.MjModel.from_xml_string(xml)

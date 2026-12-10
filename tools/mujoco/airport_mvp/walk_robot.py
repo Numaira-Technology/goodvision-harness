@@ -211,7 +211,7 @@ def walk(
     out.mkdir(parents=True, exist_ok=True)
     header = ["t_s", "x", "y", "z", "qw", "qx", "qy", "qz"]
     header += ["trunk_z_m", "roll_deg", "pitch_deg", "yaw_deg", "path_error_m"]
-    with (out / "robot-trace.csv").open("w", newline="") as handle:
+    with (out / "robot-trace.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(header)
         writer.writerows([[f"{v:.5f}" for v in row] for row in rows])
@@ -231,7 +231,9 @@ def walk(
         "max_path_error_m": round(float(table[:, 12].max()), 3),
         "mean_path_error_m": round(float(table[:, 12].mean()), 3),
     }
-    (out / "walk.json").write_text(json.dumps(summary, indent=2) + "\n")
+    (out / "walk.json").write_text(
+        json.dumps(summary, indent=2) + "\n", encoding="utf-8"
+    )
     return summary
 
 
@@ -247,7 +249,7 @@ def main() -> None:
     )
     parser.add_argument("--max-seconds", type=float)
     args = parser.parse_args()
-    route = json.loads(args.route.read_text())
+    route = json.loads(args.route.read_text(encoding="utf-8"))
     assets = fetch_go1.fetch(args.assets)
     print(json.dumps(walk(route, assets, args.out, args.max_seconds), indent=2))
 
