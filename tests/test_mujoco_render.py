@@ -117,7 +117,8 @@ def test_the_luminaires_alone_light_the_floor(tmp_path: Path) -> None:
 
     out = tmp_path / "terminal-0"
     scenario.generate(out, seed=0)
-    stage = world.open_world(record_world.record(out))
+    # The luminaires alone: no baked daylight to meter the exposure for.
+    stage = world.open_world(record_world.record(out, bake_light=False))
     xml = mjcf.compile_mjcf(stage, True)
     xml = re.sub(r'<light (directional="true"|type="image")[^>]*/>', "", xml)
     model = mujoco.MjModel.from_xml_string(xml)
@@ -194,7 +195,7 @@ def _mean_rgb(xml: str) -> np.ndarray:
 
 
 def test_image_light_gives_its_calibrated_illuminance() -> None:
-    """The ambient light is an image light of intensity E / 3.9: it
+    """The baked ambient light is an image light of intensity E / 3.9: it
     must light a surface as a directional light of E lux would."""
     lux = 200.0
     look = '<material name="m" rgba="0.5 0.5 0.5 1" roughness="1"/>'

@@ -12,7 +12,7 @@ import lighting
 # metered for sunlight: an incident-light meter (EV = log2(E S / C), C = 250)
 # puts mid grey at 80,000 lx. A hall lit to its design illuminance needs
 # log2(80,000 / E) more: +8.6 EV at GB 50034's 200 lx without daylight.
-# The camera meters the floor's indirect light too (exposure_ev); the
+# By day the camera meters the floor's baked daylight too (exposure_ev); the
 # camera model (sensor.py) varies it per clip from there.
 FILAMENT_DEFAULT_LUX = 2 ** math.log2(16**2 * 125) * 250 / 100
 
@@ -44,7 +44,7 @@ FILAMENT_OPTIONS = {
 # 120/111/109) at an indoor exposure.
 FILAMENT_TEXT_OPTIONS = {"cg.tone_mapping": "pbr_neutral", "ao.quality": "high"}
 # The image light's environment: uniform white, so it lights every surface
-# alike (its level is the floor's indirect light, looks.ambient_lux).
+# alike (its level is the baked floor light, looks.ambient_lux).
 ENVIRONMENT_TEXTURE = (
     '<texture name="environment" type="cube" builtin="flat" '
     'rgb1="1 1 1" rgb2="1 1 1" width="16" height="16"/>'

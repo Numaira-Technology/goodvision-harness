@@ -49,6 +49,7 @@ W 是运行记录，不是运行时。需要闭环（机器人看到事件后改
 | `GoodvisionProvenanceAPI` | 素材编号、来源、许可证、SHA-256 |
 | `GoodvisionPhotometricAPI` | 灯光的光度量：照度（lux）或发光强度（cd）。UsdLux 的 `intensity` 没有物理单位，基于物理的渲染器需要 |
 | `GoodvisionMujocoMaterialAPI` | MuJoCo 的平面镜面反射（`reflectance`），UsdPreviewSurface 没有对应项 |
+| `GoodvisionBakedLightAPI` | 布局部件的烘焙间接照度（`goodvision:light:indirect`，lux）：`bake.py` 录制时按光线投射算出天光与多次反射；不画面间光照的渲染器（Filament）据此补上，路径追踪渲染器忽略它 |
 
 层元数据（`customLayerData`）记录：场景描述的版本与 SHA-256、各写入方的随机种子、代码 git commit、usd-core 版本、扩展 schema 版本。
 
@@ -114,7 +115,7 @@ W 是运行记录，不是运行时。需要闭环（机器人看到事件后改
 
 - `record_world.py` 写出 `world.usdc`；MuJoCo（`mjcf/` 包）、渲染和标注都只读它。往返测试（`tests/test_mujoco_world.py`）检查每个物体的类别、位置和尺寸，事件与 `events.json` 一致，视频帧时刻每个人的位置、朝向、关节角与 `people.py` 一致，两层校验都没有错误。
 - 意图层分成场景和情景：场景（`layouts/` 里的布局配方，实现 `hall.Scene`）给出大厅的物体和导航标注；情景（`scenario.py`）只读这些标注，放巡逻路线、行人和事件。按 seed 生成的大厅是第一个场景；翔安 T1 的固定布局是另一个，共用同一套情景和测试。
-- 玻璃在 W 里只是玻璃，不带发光：透过它看到的室外亮度属于渲染器，MuJoCo 适配器（`mjcf/looks.py`）按 `lighting.Daylight` 补上，路径追踪器不需要补。
+- 间接光：`record_world.py` 调 `bake.py` 用光线投射算出每个零件的间接照度，记在 `GoodvisionBakedLightAPI` 的 `goodvision:light:indirect`（lx）；`--no-bake` 不算。玻璃在 W 里只是玻璃，不带发光：透过它看到的室外亮度属于渲染器，MuJoCo 适配器（`mjcf/looks.py`）按 `lighting.Daylight` 补上，路径追踪器不需要补。
 - 屏幕内容：layout 第 4 版起物体可带 `screen` 字段。`record_world.py` 用 `screen_content.py` 画出画面，写成 `UsdPreviewSurface` 的 `emissiveColor` 贴图；MuJoCo 用画面的平均颜色加同样的发光强度。
 
 ## 证据（2026-12-05 调研）

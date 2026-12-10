@@ -345,6 +345,7 @@ def record(
     body: people.Body = people.CAPSULES,
     motion: people.Motion = people.SCRIPTED,
     with_people: bool = True,
+    bake_light: bool = True,
 ) -> Path:
     """Write terminal/world.usdc (or out) and return its path.
 
@@ -352,6 +353,7 @@ def record(
     screens show their flat colour. body and motion are how people look
     and move (people.Body, people.Motion). Without people the world is the
     scene alone, for judging it against photos: no people, no events.
+    bake_light bakes the layout's indirect light into it (bake.py).
     """
     layout = json.loads((terminal / "layout.json").read_text(encoding="utf-8"))
     if layout.get("version") not in LAYOUT_VERSIONS:
@@ -391,6 +393,10 @@ def record(
     looks = Looks(writer, floor_textures, screens)
     _layout(writer, layout, looks)
     _lights(writer, layout["lights"])
+    if bake_light:
+        import bake
+
+        bake.bake(writer.stage, seed=layout["seed"])
     add_clips(writer, actors, duration_s, motion)
     for actor in actors:
         add_person(writer, actor, looks, duration_s, body, motion)
@@ -443,6 +449,11 @@ def main() -> None:
         help="plain floor and flat-colour screens; no download",
     )
     parser.add_argument(
+        "--no-bake",
+        action="store_true",
+        help="leave out the baked indirect light (bake.py)",
+    )
+    parser.add_argument(
         "--no-people",
         action="store_true",
         help="the scene alone, without people or events",
@@ -458,6 +469,7 @@ def main() -> None:
             textures,
             screens,
             with_people=not args.no_people,
+            bake_light=not args.no_bake,
         )
     )
 

@@ -39,7 +39,7 @@ screen font, each at a pinned SHA-256, into `outputs/mujoco/assets/`.
 | Layout | `layouts/generated.py` (seeded), built from `assets/` | `layout.json`: every part with its semantic class and material; lights |
 | Scenario | `scenario.py`, `people.py`, `variation.py`, `lighting.py` | `route.json`, `people.json`, `events.json`, `scene.json` (with the variation) |
 | Robot | `walk_robot.py` | `go1/robot-trace.csv`: camera pose every 20 ms |
-| World | `record_world.py`, `world.py`, `usd_schema/` | `world.usdc`: OpenUSD recording of geometry, people, camera and events over time |
+| World | `record_world.py`, `world.py`, `bake.py`, `usd_schema/` | `world.usdc`: OpenUSD recording of geometry, people, camera and events over time, with each part's baked indirect light |
 | Render | `render_route.py` (`mjcf/`, `sensor.py`) | `walk.mp4` through the camera model, `result.json` |
 | Labels | `labels.py` | `labels.json`, `event-visibility.csv` |
 
@@ -55,8 +55,8 @@ python tools/mujoco/airport_mvp/render_route.py $T/world.usdc --plan --cut-z 6 -
 ```
 
 `--labels-only` skips the video; `record_world.py --no-textures` skips the
-downloads and `--no-people` the people (the bare scene, for judging it
-against photos); leaving out `--trace` glides the camera along the route
+downloads, `--no-bake` the indirect light and `--no-people` the people (the
+bare scene, for judging it against photos); leaving out `--trace` glides the camera along the route
 without a gait. Axes: +X along the hall, +Y from the landside facade toward
 airside, +Z up, metres.
 
@@ -111,15 +111,22 @@ since Filament draws nothing outside, `mjcf/looks.py` makes facades and
 skylights glow as the outdoors through them (by day about 1000 and 3000
 cd/m2), so they follow the daylight's variation and never read black.
 
-Filament draws no light between surfaces; a uniform image light stands in
-for it, at an assumed 60 lx on every surface. The exposure is metered on the
-floor: Filament's default camera is set for 80,000 lx of sunlight, so the
-hall needs log2(80,000 / (200 lx + 60 lx)) more. Emission is calibrated (1 = 21,500 cd/m2, scaled
+Filament draws no light between surfaces. `bake.py` gathers it when the world
+is recorded: Warp casts 64 rays from points on each part (and a 2 m grid on
+the floor) and follows three bounces of the luminaires' and the sun's light,
+plus the same daylight model's sky and ground through the glazing, 1.6-2.5 s
+for a generated hall of 2500-3700 parts on a laptop CPU (M3 Max). Each part keeps its indirect illuminance in lux
+(`GoodvisionBakedLightAPI`). The floor's becomes a uniform image light, and
+each part's light beyond that a glow of its own colour, in steps of 1/8 stop
+so parts still batch; a world recorded without a bake assumes 60 lx. The
+exposure is metered on the floor: Filament's default camera is set for
+80,000 lx of sunlight, so the hall needs log2(80,000 / (200 lx + baked floor
+lux)) more. Emission is calibrated (1 = 21,500 cd/m2, scaled
 by opacity), as is the image light (1 = 3.9 lx). Tone mapping is Khronos PBR
 Neutral. These choices live in `mjcf/` (Filament's measured units in
 `mjcf/filament.py`, materials and glows in `mjcf/looks.py`, lights in
-`mjcf/lights.py`); `tests/test_mujoco_world.py` and
-`tests/test_mujoco_render.py` hold them.
+`mjcf/lights.py`) and `bake.py`; `tests/test_mujoco_world.py`,
+`tests/test_mujoco_render.py` and `tests/test_mujoco_bake.py` hold them.
 
 `sensor.py` applies the sensor to each rendered frame before encoding:
 - exposure, white balance and vignetting;
@@ -169,6 +176,7 @@ unoccluded and their box is at least 24 px. Labels need no OpenGL.
 | `test_mujoco_assets.py` | Every asset is the same wherever it stands, an island however it turns; every island variant keeps its parts on it; a tree column mirrors; unknown classes are refused |
 | `test_mujoco_sensor.py` | The camera model's effects, and that variations and noise reproduce from their seeds |
 | `test_mujoco_world.py` | `world.usdc` round trip: classes, places, sizes, events, camera and every joint angle match; validation refuses missing labels |
+| `test_mujoco_bake.py` | The bake against known answers: open ground gathers the sky through glass, a roof keeps it off, a surface over a lit floor gathers its reflection |
 | `test_mujoco_screens.py` | Screen pictures wrap and read correctly |
 | `test_mujoco_labels.py`, `test_mujoco_gait.py`, `test_mujoco_render.py` | Labels on small worlds and staged events; the Go1 holds the route; both renderers draw the floor ahead (needs the `sim` extra, the Go1 files and OpenGL; skip otherwise) |
 
@@ -179,6 +187,7 @@ an error, which a call without an encoding raises on any OS; run them the same
 way locally:
 
 ```sh
-PYTHONWARNDEFAULTENCODING=1 PYTHONWARNINGS=error::EncodingWarning \
+PYTHONWARNDEFAULTENCODING=1 \
+PYTHONWARNINGS=error::EncodingWarning,ignore::EncodingWarning:warp._src.context \
   python -m pytest tests/test_mujoco_*.py
 ```
