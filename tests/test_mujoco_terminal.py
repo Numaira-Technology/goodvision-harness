@@ -115,6 +115,20 @@ def robot_at(route: dict, t: float) -> tuple[float, float]:
     return last["x"], last["y"]
 
 
+def test_max_seconds_cuts_the_route_where_the_robot_is_then(tmp_path: Path) -> None:
+    _, route, _ = generate(tmp_path, 0)
+    full = route["waypoints"]
+    # Shorter than the first leg: dropping waypoints left only the start.
+    limit = full[1]["t_s"] / 2
+    report = scenario.generate(tmp_path / "short", seed=0, max_seconds=limit, events=())
+    cut = json.loads((tmp_path / "short" / "route.json").read_text(encoding="utf-8"))
+    cut = cut["waypoints"]
+    assert report["route_s"] == pytest.approx(limit, abs=1e-3)
+    assert cut[0] == full[0] and len(cut) == 2
+    for key in ("x", "y"):
+        assert cut[1][key] == pytest.approx((full[0][key] + full[1][key]) / 2, abs=1e-3)
+
+
 @pytest.mark.parametrize("seed", SEEDS)
 def test_patrol_route_keeps_clear_of_obstacles(tmp_path: Path, seed: str) -> None:
     geoms, route, _ = generate(tmp_path, seed)
