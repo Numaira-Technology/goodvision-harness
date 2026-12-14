@@ -87,6 +87,8 @@ def fetch(cast: Path, source: Path | None = None):
     folder = cast.parent / "avatars"
     folder.mkdir(exist_ok=True)
     roles = json.loads(cast.read_text(encoding="utf-8"))
+    if isinstance(roles, dict):
+        roles = roles.values()
     license_file = folder / "LICENSE.md"
     license_text = (
         license_file.read_bytes() if license_file.is_file() else read("LICENSE.md")
@@ -95,7 +97,7 @@ def fetch(cast: Path, source: Path | None = None):
         raise ValueError("Rocketbox licence changed")
     if not license_file.is_file():
         license_file.write_bytes(license_text)
-    for model in sorted({r["model"] for r in roles.values()}):
+    for model in sorted({r["model"] for r in roles if "skin" not in r}):
         out = folder / archive(model)
         if out.exists():
             continue
