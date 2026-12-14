@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+from zipfile import ZipFile
 
 import numpy as np
 import people
@@ -24,6 +25,8 @@ def assign(actors: list[dict], file: Path, seed: int = 0):
         if file.is_dir()
         else json.loads(file.read_text(encoding="utf-8"))
     )
+    if isinstance(roles, list):
+        roles = assets.seeded_cast(actors, seed, roles)
     unknown = roles.keys() - {a["name"] for a in actors}
     if unknown:
         raise ValueError(f"Unknown actors in {file}: {sorted(unknown)}")
@@ -75,7 +78,11 @@ def assign(actors: list[dict], file: Path, seed: int = 0):
             actor["walk_in_s"] = lead
         if "pack" in role and role["pack"] not in FABRIC:
             raise ValueError(f"{name}: pack must be one of {sorted(FABRIC)}")
-        if extra := set(role) - {"model", "build", "grey", "pack"}:
+        if "skin" in role:
+            skin = Path(role["skin"])
+            if skin.name != role["skin"] or skin.suffix != ".usdz":
+                raise ValueError(f"{name}: expected a local .usdz filename")
+        if extra := set(role) - {"model", "build", "grey", "pack", "skin"}:
             raise ValueError(f"{name}: unknown appearance fields {sorted(extra)}")
         actor["appearance"] = role
         result.append(actor)
@@ -121,7 +128,6 @@ def _surface(writer, path, part, key):
     )
     name = f"skin_{key}_{part.name}"
     texture = writer.path.parent / "avatars" / (name + ".png")
-    texture.parent.mkdir(exist_ok=True)
     part.color.save(texture)
     look = writer.material(
         name,
@@ -131,6 +137,47 @@ def _surface(writer, path, part, key):
         texture_metres=1.0,
     )
     writer.bind(mesh.GetPrim(), look)
+
+
+def _reuse_skin(writer, target, package, key, selected):
+    """Copy only the fitted surface of a T1 export, never its recorded motion."""
+    import world
+
+    src = Usd.Stage.Open(str(package))
+    (person,) = src.GetPrimAtPath("/World/People").GetChildren()
+    recipe = json.loads(person.GetCustomDataByKey("goodvision:appearance"))
+    for field, default in (("model", None), ("pack", None), ("build", 1), ("grey", 0)):
+        if recipe.get(field, default) != selected.get(field, default):
+            raise ValueError(f"{package.name} was fitted with a different {field}")
+    skeleton = person.GetChild("Skeleton")
+    rig = target.GetParent().GetChild("Skeleton")
+    for attr in ("joints", "bindTransforms"):
+        if skeleton.GetAttribute(attr).Get() != rig.GetAttribute(attr).Get():
+            raise ValueError(f"{package.name} uses a different skeleton")
+    dest = writer.stage.GetRootLayer()
+    meshes = list(person.GetChild("Appearance").GetChildren())
+    if not meshes:
+        raise ValueError(f"{package.name} has no fitted meshes")
+    with ZipFile(package) as archive:
+        for mesh in meshes:
+            path = target.GetPath().AppendChild(mesh.GetName())
+            if not Sdf.CopySpec(src.GetRootLayer(), mesh.GetPath(), dest, path):
+                raise ValueError(f"Missing mesh {mesh.GetName()} in {package.name}")
+            name = f"skin_{key}_{mesh.GetName()}"
+            texture = writer.path.parent / "avatars" / f"{name}.png"
+            mat = world.bound_look(mesh).GetPrim()
+            image = mat.GetChild("diffuseColorTexture").GetAttribute("inputs:file")
+            texture.write_bytes(archive.read(image.Get().path))
+            shader = mat.GetChild("Surface")
+            look = writer.material(
+                name,
+                (1, 1, 1),
+                shader.GetAttribute("inputs:roughness").Get(),
+                shader.GetAttribute("inputs:metallic").Get(),
+                textures={"diffuseColor": texture},
+                texture_metres=1,
+            )
+            writer.bind(writer.stage.GetPrimAtPath(path), look)
 
 
 class TravelerBody(people.CapsuleBody):
@@ -199,6 +246,14 @@ class TravelerBody(people.CapsuleBody):
             return
         self.appearances[recipe] = scope.GetPath()
         key = hashlib.sha256(recipe.encode()).hexdigest()[:16]
+        folder = writer.path.parent / "avatars"
+        folder.mkdir(exist_ok=True)
+        license_file = folder / "LICENSE.md"
+        if not license_file.exists():
+            license_file.write_bytes((self.folder / "LICENSE.md").read_bytes())
+        if "skin" in spec:
+            _reuse_skin(writer, scope.GetPrim(), self.folder / spec["skin"], key, spec)
+            return
         source, names, parts = avatar.unpack(self.folder / assets.archive(model))
         avatar.fit(parts, source, names, bind, spec.get("build", 1.0))
         if "pack" in spec:
@@ -208,9 +263,6 @@ class TravelerBody(people.CapsuleBody):
             avatar.finish(part, spec.get("grey", 0.0))
             if len(part.faces):
                 _surface(writer, scope.GetPath(), part, key)
-        license_file = writer.path.parent / "avatars" / "LICENSE.md"
-        if not license_file.exists():
-            license_file.write_bytes((self.folder / "LICENSE.md").read_bytes())
 
 
 def fit_contacts(prim, event):

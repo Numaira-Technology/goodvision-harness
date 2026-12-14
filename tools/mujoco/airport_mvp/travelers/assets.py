@@ -134,10 +134,14 @@ MODELS = {
 }
 
 
-def seeded_cast(actors, seed):
+def seeded_cast(actors, seed, roster=None):
     """Use the same assignment for one-off recordings and batch generation."""
-    file = Path(__file__).parent / "roster.json"
-    roster = json.loads(file.read_text(encoding="utf-8"))
+    if roster is None:
+        file = Path(__file__).parent / "roster.json"
+        roster = json.loads(file.read_text(encoding="utf-8"))
+    if not roster:
+        raise ValueError("Expected at least one traveler")
+    roster = list(roster)
     random.Random(seed).shuffle(roster)
     roles = {}
     for actor in actors:

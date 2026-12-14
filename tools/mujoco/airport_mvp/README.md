@@ -170,6 +170,13 @@ For a batch, add `--cast "$T/avatars"` to `produce.py` after preparing the full
 roster once. Each scene uses its own seed and saves its textures beside the
 world. Use `--cast "$T/cast.json"` to keep specific assignments when the
 target scenes share those role names. Omitting the option keeps the old bodies.
+
+A cast can also be a JSON list, assigned by seed. To reuse a fitted T1 traveler,
+set `"skin": "Kavi-T1.usdz"` on its role and put the export in `avatars/` next
+to the JSON with its `LICENSE.md`. Match the model, build, grey and pack.
+Only its surfaces transfer. The new scene controls motion and events. Use a
+new filename in the JSON when revising a skin so batch results refresh.
+
 For example, give a free-standing actor this value:
 
 ```json
