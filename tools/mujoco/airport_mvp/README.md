@@ -151,11 +151,49 @@ videos (robot41).
 
 ## People and events
 
-People are an eleven-joint skeleton (`people.SKELETON`). A `people.Body`
-dresses it; today that is capsule, sphere and box proxies. A `people.Motion`
-moves it; today that is scripted walk, stand and event curves.
-`record_world.py` writes both as UsdSkel. Skinned bodies and motion capture
-plug into these two interfaces once their licences are cleared.
+The default body uses eleven joints and proxy shapes. For textured travelers,
+run this after generating the terminal and Go1 trace above. Blender 4.5 only
+runs during preparation. It downloads the selected [MIT Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox/blob/0943055db6ec570bcef9f2c8b41c9e5467c808f9/LICENSE.md)
+assets, verifies their digests and keeps them and the license under `$T/avatars`.
+Pass `--source /path/to/Microsoft-Rocketbox` for an offline checkout.
+
+```sh
+P=tools/mujoco/airport_mvp
+blender -b --factory-startup --python-exit-code 1 --python "$P/fetch_travelers.py" -- "$T/cast.json" --people "$T/people.json" --seed 7
+python "$P/record_world.py" "$T" --trace "$T/go1/robot-trace.csv" --cast "$T/cast.json"
+python "$P/export_traveler.py" "$T/world.usdc" walker_0_0 "$T/walker.usdz" --start 0 --end 5
+```
+
+`--people` creates a new cast using `travelers/roster.json`. Omit it to prepare
+an edited cast. Each key is an actor from `people.json`. A partial cast works.
+For a batch, add `--cast "$T/avatars"` to `produce.py` after preparing the full
+roster once. Each scene uses its own seed and saves its textures beside the
+world. Use `--cast "$T/cast.json"` to keep specific assignments when the
+target scenes share those role names. Omitting the option keeps the old bodies.
+
+A cast can also be a JSON list, assigned by seed. To reuse a fitted T1 traveler,
+set `"skin": "Kavi-T1.usdz"` on its role and put the export in `avatars/` next
+to the JSON with its `LICENSE.md`. Match the model, build, grey and pack.
+Only its surfaces transfer. The new scene controls motion and events. Use a
+new filename in the JSON when revising a skin so batch results refresh.
+
+For example, give a free-standing actor this value:
+
+```json
+{"model":"Male_Adult_10","height_m":1.78,"build":1.1,"grey":0.1,"pack":"ocean",
+ "walk_in_s":1.4,"action":{"type":"laces","start_s":8,"mirror":true}}
+```
+
+The new body adds ankles, wrists and a head joint. MuJoCo draws native skins
+and labels use separate ray proxies. Walkers keep their paths. A staged fall
+keeps its label. Unassigned roles and other events keep the default body.
+Optional actions (`wave`, `watch`, `squat`, `kneel`, `laces`, `stumble`, `directions`)
+carry no event label. Use `directions` for a five-second open-hand gesture and
+`mirror: true` for the opposite side. Recheck clearance after changing size or path.
+Add a gesture to `travelers/motion.py` in `ACTIONS`. The USDZ carries one
+animated UsdSkel, textures and license, Z up in metres at 50 Hz. Reference
+it in a USD stage such as Isaac Sim and play the timeline. Poses are
+scripted, with no dynamic character controller.
 
 Walkers loop beside the patrol corridors; others stand at counters or in
 queue mazes. Each event gets its own straight stretch of the patrol, sits

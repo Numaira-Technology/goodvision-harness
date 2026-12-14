@@ -178,8 +178,10 @@ def _lights(writer: world.WorldWriter, lights: dict) -> None:
         )
 
 
-def _joints() -> tuple[list[str], list]:
-    return [j for j, _ in people.SKELETON], [t for _, t in people.SKELETON]
+def _joints(motion):
+    # Original motion providers use the stock rig and shared clip names.
+    rig = getattr(motion, "skeleton", people.SKELETON)
+    return [j for j, _ in rig], [t for _, t in rig], getattr(motion, "clip_prefix", "")
 
 
 def add_clips(
@@ -189,7 +191,7 @@ def add_clips(
     motion: people.Motion = people.SCRIPTED,
 ) -> None:
     """The shared walk and stand clips, long enough for every person."""
-    joints, rest = _joints()
+    joints, rest, prefix = _joints(motion)
     codes_per_cycle = world.TIME_CODES_PER_SECOND  # one stride per clip second
     cycles = 1.0
     for actor in actors:
@@ -200,7 +202,7 @@ def add_clips(
                 1 + (actor["offset_m"] % stride + actor["speed"] * duration_s) / stride,
             )
     writer.motion_clip(
-        "walk",
+        prefix + "walk",
         joints,
         rest,
         (
@@ -212,7 +214,7 @@ def add_clips(
     step = world.TIME_CODES_PER_SECOND // 10
     end = world.code(duration_s + 2 * math.pi / 0.7 + 1)
     writer.motion_clip(
-        "stand",
+        prefix + "stand",
         joints,
         rest,
         (
@@ -260,31 +262,49 @@ def add_person(
     motion: people.Motion = people.SCRIPTED,
 ) -> None:
     name, scale = actor["name"], actor["scale"]
-    joints, rest = _joints()
+    joints, rest, prefix = _joints(motion)
     root, skel = writer.person(name, joints, rest, scale)
     bind = {j.rsplit("/", 1)[-1]: [0.0, 0.0, 0.0] for j in joints}
-    for joint, translation in people.SKELETON:
+    for joint, translation in zip(joints, rest, strict=True):
         name_j = joint.rsplit("/", 1)[-1]
         if "/" in joint:
             base = bind[joint.rsplit("/", 2)[-2]]
             bind[name_j] = [b + t for b, t in zip(base, translation, strict=True)]
     body.dress(writer, root, actor, bind, looks)
 
-    event = actor.get("event")
+    event = actor.get("event") or actor.get("activity")
     if event is None and actor["kind"] == "loop":
         stride = people.WALK_STRIDE_M * scale
         rate = actor["speed"] / stride  # strides per second = clip seconds per second
         writer.person_motion_from_clip(
-            skel, "walk", world.code((actor["offset_m"] % stride) / stride), rate
+            skel,
+            prefix + "walk",
+            world.code((actor["offset_m"] % stride) / stride),
+            rate,
         )
         corners = _loop_corners(actor, duration_s)
         previous = None
-        for t in [0.0, *corners, duration_s]:
-            # A walker turns at once at a corner: the old heading up to it,
-            # the new one from it on.
+        times = [0.0, *corners, duration_s]
+        turn = getattr(motion, "turn_s", 0.0)
+        for i, t in enumerate(times):
             before = motion.state(actor, max(t - 1e-6, 0.0))
             after = motion.state(actor, t + 1e-6)
             position = (after["x"], after["y"], 0.0)
+            if 0 < i < len(times) - 1 and turn and t < duration_s:
+                # Change heading over a step, retaining the exact path and clock.
+                span = min(turn, t - times[i - 1], times[i + 1] - t) / 2
+                yaw = before["yaw_deg"]
+                delta = (after["yaw_deg"] - yaw + 180) % 360 - 180
+                for j in range(-3, 4):
+                    at = t + span * j / 3
+                    point = motion.state(actor, at)
+                    f = (j + 3) / 6
+                    angle = yaw + delta * f * f * (3 - 2 * f)
+                    previous = _continuous(people.heading_quat(angle, 0.0), previous)
+                    writer.person_pose(
+                        root, world.code(at), (point["x"], point["y"], 0.0), previous
+                    )
+                continue
             if t in corners:
                 previous = _continuous(
                     people.heading_quat(before["yaw_deg"], 0.0), previous
@@ -295,7 +315,9 @@ def add_person(
         return
     if event is None and actor["kind"] == "stand":
         seed = actor.get("sway_seed", 0.0)
-        writer.person_motion_from_clip(skel, "stand", world.code(seed / 0.7), 1.0)
+        writer.person_motion_from_clip(
+            skel, prefix + "stand", world.code(seed / 0.7), 1.0
+        )
         step = 1 / STAND_YAW_RATE_HZ
         for k in range(math.ceil(duration_s / step) + 1):
             t = k * step
@@ -320,8 +342,12 @@ def add_person(
     end = {
         "fall": start + event.get("duration_s", 0.0) + FALL_SETTLE_S,
         "fight": event.get("end_s", start),
-    }.get(event["type"], start)
-    codes |= set(range(math.floor(world.code(start)), math.ceil(world.code(end)) + 1))
+    }.get(event["type"], start + event.get("duration_s", 0.0))
+    start -= actor.get("walk_in_s", 0.0)
+    if actor.get("appearance"):
+        end = min(end, duration_s)
+        start = min(start, duration_s)
+    codes.update(range(math.floor(world.code(start)), math.ceil(world.code(end)) + 1))
     codes.add(math.ceil(world.code(duration_s)))
     samples = []
     for c in sorted(codes):
@@ -346,6 +372,7 @@ def record(
     motion: people.Motion = people.SCRIPTED,
     with_people: bool = True,
     bake_light: bool = True,
+    cast: Path | None = None,
 ) -> Path:
     """Write terminal/world.usdc (or out) and return its path.
 
@@ -354,6 +381,7 @@ def record(
     and move (people.Body, people.Motion). Without people the world is the
     scene alone, for judging it against photos: no people, no events.
     bake_light bakes the layout's indirect light into it (bake.py).
+    cast maps selected roles to prepared travelers, leaving the rest alone.
     """
     layout = json.loads((terminal / "layout.json").read_text(encoding="utf-8"))
     if layout.get("version") not in LAYOUT_VERSIONS:
@@ -376,6 +404,11 @@ def record(
         else camera_track.route_poses(route, world.TIME_CODES_PER_SECOND)
     )
     duration_s = poses[-1][0]
+    if cast and actors:
+        from travelers.body import TravelerBody, assign, fit_contacts
+        from travelers.motion import TravelerMotion
+
+        actors = assign(actors, cast, layout["seed"])
     hall = layout["hall"]
     writer = world.WorldWriter(
         out or terminal / "world.usdc",
@@ -397,9 +430,23 @@ def record(
         import bake
 
         bake.bake(writer.stage, seed=layout["seed"])
-    add_clips(writer, actors, duration_s, motion)
+    if not cast or any("appearance" not in a for a in actors):
+        add_clips(writer, actors, duration_s, motion)
+    if cast and actors:
+        writer.stage.SetFramesPerSecond(world.TIME_CODES_PER_SECOND)
+        featured = [a for a in actors if "appearance" in a]
+        dressed = TravelerBody(cast if cast.is_dir() else cast.parent / "avatars")
+        animated = TravelerMotion()
+        add_clips(writer, featured, duration_s, animated)
     for actor in actors:
-        add_person(writer, actor, looks, duration_s, body, motion)
+        if cast and "appearance" in actor:
+            add_person(writer, actor, looks, duration_s, dressed, animated)
+            fit_contacts(
+                writer.stage.GetPrimAtPath("/World/People/" + actor["name"]),
+                actor.get("event") or actor.get("activity"),
+            )
+        else:
+            add_person(writer, actor, looks, duration_s, body, motion)
     far = 2 * math.hypot(hall["length"], hall["depth"], hall["height"]) / 2 + 10
     writer.camera(CAMERA_FOVY_DEG, CAMERA_ASPECT, CAMERA_NEAR_M, far, CAMERA_AXES)
     for t, position, quat in poses:
@@ -458,6 +505,11 @@ def main() -> None:
         action="store_true",
         help="the scene alone, without people or events",
     )
+    parser.add_argument(
+        "--cast",
+        type=Path,
+        help="assignments JSON or a prepared avatars directory for seeded roles",
+    )
     args = parser.parse_args()
     textures = None if args.no_textures else _fetch_textures(args.textures)
     screens = None if args.no_textures else args.screens
@@ -470,6 +522,7 @@ def main() -> None:
             screens,
             with_people=not args.no_people,
             bake_light=not args.no_bake,
+            cast=args.cast,
         )
     )
 

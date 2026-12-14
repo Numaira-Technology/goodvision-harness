@@ -49,6 +49,33 @@ def pipeline(monkeypatch, tmp_path):
     return calls, folder
 
 
+def test_cast_images_survive_publish_and_missing_images_rebuild(
+    tmp_path, pipeline, monkeypatch
+):
+    calls, folder = pipeline
+    original = produce._run
+    cast = tmp_path / "cast.json"
+    cast.write_text("{}", encoding="utf-8")
+
+    def dressed(step, *args):
+        original(step, *args)
+        if step == "record_world.py":
+            assert args[-2:] == ("--cast", cast)
+            images = args[0] / "avatars"
+            images.mkdir()
+            (images / "skin.png").write_bytes(b"texture")
+
+    monkeypatch.setattr(produce, "_run", dressed)
+    for i in range(4):
+        if i == 2:
+            (folder / "avatars/skin.png").unlink()
+        if i == 3:
+            cast.write_text('{"walker":{"model":"example"}}', encoding="utf-8")
+        produce.clip(tmp_path, "generated", 0, "train", False, cast=cast)
+        assert (folder / "avatars/skin.png").read_bytes() == b"texture"
+        assert sum(step == "record_world.py" for step, _ in calls) == (1, 1, 2, 3)[i]
+
+
 def test_same_completed_request_is_reused(tmp_path, pipeline):
     calls, _ = pipeline
     a = produce.clip(tmp_path, "generated", 0, "train", False)
