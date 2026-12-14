@@ -85,7 +85,9 @@ def test_mixed_scene_and_portable_second_actor(tmp_path):
         encoding="utf-8",
     )
     file = record.record(tmp_path, cast=cast, bake_light=False)
-    stage, model = mjcf.load(file)
+    xml = tmp_path / "run" / "scene.xml"
+    stage, model = mjcf.load(file, xml)
+    assert str(tmp_path.resolve()) not in xml.read_text(encoding="utf-8")
     assert not world.validate(stage)
     assert model.nskin == 2
     assert not stage.GetPrimAtPath(f"/World/People/{plain}/Appearance")

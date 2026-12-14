@@ -15,11 +15,15 @@ from . import assets, avatar
 from .daypack import FABRIC, daypack
 
 
-def assign(actors: list[dict], file: Path):
+def assign(actors: list[dict], file: Path, seed: int = 0):
     """Assign appearances explicitly, independent of scenario labels."""
     from .motion import ACTIONS
 
-    roles = json.loads(file.read_text(encoding="utf-8"))
+    roles = (
+        assets.seeded_cast(actors, seed)
+        if file.is_dir()
+        else json.loads(file.read_text(encoding="utf-8"))
+    )
     unknown = roles.keys() - {a["name"] for a in actors}
     if unknown:
         raise ValueError(f"Unknown actors in {file}: {sorted(unknown)}")

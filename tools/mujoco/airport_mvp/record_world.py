@@ -408,7 +408,7 @@ def record(
         from travelers.body import TravelerBody, assign, fit_contacts
         from travelers.motion import TravelerMotion
 
-        actors = assign(actors, cast)
+        actors = assign(actors, cast, layout["seed"])
     hall = layout["hall"]
     writer = world.WorldWriter(
         out or terminal / "world.usdc",
@@ -435,7 +435,7 @@ def record(
     if cast and actors:
         writer.stage.SetFramesPerSecond(world.TIME_CODES_PER_SECOND)
         featured = [a for a in actors if "appearance" in a]
-        dressed = TravelerBody(cast.parent / "avatars")
+        dressed = TravelerBody(cast if cast.is_dir() else cast.parent / "avatars")
         animated = TravelerMotion()
         add_clips(writer, featured, duration_s, animated)
     for actor in actors:
@@ -506,7 +506,9 @@ def main() -> None:
         help="the scene alone, without people or events",
     )
     parser.add_argument(
-        "--cast", type=Path, help="optional traveler assignments (JSON)"
+        "--cast",
+        type=Path,
+        help="assignments JSON or a prepared avatars directory for seeded roles",
     )
     args = parser.parse_args()
     textures = None if args.no_textures else _fetch_textures(args.textures)

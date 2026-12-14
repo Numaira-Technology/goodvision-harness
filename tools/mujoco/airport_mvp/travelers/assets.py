@@ -1,5 +1,9 @@
 """The immutable Rocketbox subset used here. Model files stay outside Git."""
 
+import json
+import random
+from pathlib import Path
+
 SOURCE = (
     "https://raw.githubusercontent.com/microsoft/Microsoft-Rocketbox/"
     "0943055db6ec570bcef9f2c8b41c9e5467c808f9/"
@@ -128,6 +132,18 @@ MODELS = {
         "4d34c9c86dd2538bf142086018c483127df7d2a690632b0f493efe8593aabe36",
     ),
 }
+
+
+def seeded_cast(actors, seed):
+    """Use the same assignment for one-off recordings and batch generation."""
+    file = Path(__file__).parent / "roster.json"
+    roster = json.loads(file.read_text(encoding="utf-8"))
+    random.Random(seed).shuffle(roster)
+    roles = {}
+    for actor in actors:
+        if (actor.get("event") or {}).get("type") in {None, "fall"}:
+            roles[actor["name"]] = dict(roster[len(roles) % len(roster)])
+    return roles
 
 
 def files(model):

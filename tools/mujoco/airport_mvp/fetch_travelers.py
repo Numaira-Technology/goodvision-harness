@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import random
 import sys
 import tempfile
 import urllib.request
@@ -15,19 +14,13 @@ import numpy as np
 
 # Blender --python does not add the script's directory to the module path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from travelers.assets import LICENSE_SHA, MODELS, SOURCE, archive, files
+from travelers.assets import LICENSE_SHA, MODELS, SOURCE, archive, files, seeded_cast
 
 
 def make_cast(people: Path, cast: Path, seed: int):
     """Balance the roster across roles. Keep labels and motion in the scenario."""
     actors = json.loads(people.read_text(encoding="utf-8"))["actors"]
-    file = Path(__file__).parent / "travelers" / "roster.json"
-    roster = json.loads(file.read_text(encoding="utf-8"))
-    random.Random(seed).shuffle(roster)
-    roles = {}
-    for actor in actors:
-        if (actor.get("event") or {}).get("type") in {None, "fall"}:
-            roles[actor["name"]] = roster[len(roles) % len(roster)]
+    roles = seeded_cast(actors, seed)
     cast.parent.mkdir(parents=True, exist_ok=True)
     # A human may already have edited the assignments and activities.
     with cast.open("x", encoding="utf-8") as out:

@@ -49,7 +49,9 @@ def _camera(stage: Usd.Stage) -> tuple[str, float, float]:
     return xml, near, far
 
 
-def compile_mjcf(stage: Usd.Stage, batch: bool = False) -> str:
+def compile_mjcf(
+    stage: Usd.Stage, batch: bool = False, *, relative_to: Path | None = None
+) -> str:
     """MJCF text of the world, for MuJoCo's classic renderer and Filament.
 
     batch merges the static layout into a mesh per look (_batches): the
@@ -79,7 +81,7 @@ def compile_mjcf(stage: Usd.Stage, batch: bool = False) -> str:
         )
     textures, materials_xml = [], []
     for look in used.values():
-        t, m = look.xml()
+        t, m = look.xml(relative_to)
         textures += t
         materials_xml.append(m)
     ambient = ambient_lux(stage)
@@ -142,8 +144,9 @@ def load(world_path: Path, mjcf_out: Path | None = None, batch: bool = False):
     import mujoco
 
     stage = world.open_world(world_path)
-    xml = compile_mjcf(stage, batch)
     if mjcf_out is not None:
+        xml = compile_mjcf(stage, batch, relative_to=mjcf_out.resolve().parent)
         mjcf_out.parent.mkdir(parents=True, exist_ok=True)
         mjcf_out.write_text(xml, encoding="utf-8")
-    return stage, mujoco.MjModel.from_xml_string(xml)
+        return stage, mujoco.MjModel.from_xml_path(str(mjcf_out))
+    return stage, mujoco.MjModel.from_xml_string(compile_mjcf(stage, batch))

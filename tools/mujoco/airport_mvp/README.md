@@ -166,6 +166,10 @@ python "$P/export_traveler.py" "$T/world.usdc" walker_0_0 "$T/walker.usdz" --sta
 
 `--people` creates a new cast using `travelers/roster.json`. Omit it to prepare
 an edited cast. Each key is an actor from `people.json`. A partial cast works.
+For a batch, add `--cast "$T/avatars"` to `produce.py` after preparing the full
+roster once. Each scene uses its own seed and saves its textures beside the
+world. Use `--cast "$T/cast.json"` to keep specific assignments when the
+target scenes share those role names. Omitting the option keeps the old bodies.
 For example, give a free-standing actor this value:
 
 ```json
