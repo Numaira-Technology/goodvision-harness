@@ -25,6 +25,7 @@ from .bodies import person_body
 from .geometry import batches, fmt, geom, layout_bounds
 from .lights import HEADLIGHT, lights
 from .looks import ambient_lux, layout_looks, looks
+from .skins import skins
 
 CAMERA_BODY = "robot_camera"
 CAMERA_NAME = "front"
@@ -82,9 +83,10 @@ def compile_mjcf(stage: Usd.Stage, batch: bool = False) -> str:
         textures += t
         materials_xml.append(m)
     ambient = ambient_lux(stage)
-    bodies = [
-        person_body(p) for p in stage.GetPrimAtPath("/World/People").GetChildren()
-    ]
+    people = stage.GetPrimAtPath("/World/People").GetChildren()
+    bodies = [person_body(p) for p in people]
+    skin_xml = "".join(xml for p in people for xml in skins(p))
+    deformable = f"<deformable>{skin_xml}</deformable>" if skin_xml else ""
     camera, near, far = _camera(stage)
     lower, upper = layout_bounds(stage)
     # MuJoCo's clip planes are fractions of the model extent; fix the extent
@@ -130,6 +132,7 @@ def compile_mjcf(stage: Usd.Stage, batch: bool = False) -> str:
     {nl.join(bodies)}
     {camera}
   </worldbody>
+  {deformable}
 </mujoco>
 """
 
