@@ -240,6 +240,51 @@ def _laces(q, t):
     return x, height - 0.92
 
 
+def _directions(q, t):
+    # A gate agent acknowledges the traveler, indicates the way and returns to idle.
+    if t >= 5.0:
+        return 0.0, 0.0
+    ready = _ease(t, 0, 0.72) * (1 - _ease(t, 1.98, 2.96))
+    extend = _ease(t, 1.81, 3.27) * (1 - _ease(t, 4.03, 4.92))
+    lift = _ease(t, 1.68, 2.32) * (1 - _ease(t, 2.37, 3.18))
+    glance = _ease(t, 2.12, 2.84) * (1 - _ease(t, 3.32, 4.0))
+    nod = _ease(t, 1.22, 1.54) * (1 - _ease(t, 1.56, 1.91))
+    # Offset the two resting wrists in depth and height to clear the opposite cuff.
+    pose = q.copy()
+    pose["chest"] = _q()
+    _reach(
+        pose,
+        "l",
+        [0.155, -0.123, -0.344],
+        [-0.48, 0.19, -0.92],
+        [0.065, -0.632, -0.781],
+        -0.53,
+    )
+    _reach(
+        pose,
+        "r",
+        [0.245, 0.119, -0.375],
+        [-0.55, -0.175, -0.98],
+        [0.095, 0.69, -0.74],
+        0.43,
+    )
+    pose = _blend(q, pose, ready)
+    cue = pose.copy()
+    cue["chest"] = _q()
+    _reach(
+        cue,
+        "r",
+        [0.38 + 0.08 * extend, -0.08 - 0.14 * extend, -0.27 * (1 - extend)],
+        [0, -0.44, -0.98],
+        [0.97, -0.45, 0.2],
+        -1.43,
+    )
+    cue["chest"] = _q(0.015, 0.027, -0.34)
+    q.update(_blend(pose, cue, extend + 0.29 * lift * (1 - extend)))
+    q["head"] = _q(0.02 + 0.17 * nod, yaw=-0.57 * glance + 0.25 * extend)
+    return 0.0, 0.0
+
+
 def _wave(q, t):
     raise_hand = _ease(t, 0.0, 0.66) * (1 - _ease(t, 2.18, 2.86))
     sweep = 0.39 * sin(8 * t) * _ease(t, 0.5, 0.78) * (1 - _ease(t, 2.0, 2.4))
@@ -331,6 +376,7 @@ ACTIONS = {
     "squat": (_squat, 3.4),
     "laces": (_laces, 3.9),
     "wave": (_wave, 2.9),
+    "directions": (_directions, 5.0),
     "stumble": (_stumble, 2.0),
     "watch": (_watch, 2.8),
 }

@@ -180,8 +180,9 @@ For example, give a free-standing actor this value:
 The new body adds ankles, wrists and a head joint. MuJoCo draws native skins
 and labels use separate ray proxies. Walkers keep their paths. A staged fall
 keeps its label. Unassigned roles and other events keep the default body.
-Optional actions (`wave`, `watch`, `squat`, `kneel`, `laces`, `stumble`) carry no
-event label. Check clearance for any added approach or change in size.
+Optional actions (`wave`, `watch`, `squat`, `kneel`, `laces`, `stumble`, `directions`)
+carry no event label. Use `directions` for a five-second open-hand gesture and
+`mirror: true` for the opposite side. Recheck clearance after changing size or path.
 Add a gesture to `travelers/motion.py` in `ACTIONS`. The USDZ carries one
 animated UsdSkel, textures and license, Z up in metres at 50 Hz. Reference
 it in a USD stage such as Isaac Sim and play the timeline. Poses are
