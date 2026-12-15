@@ -45,6 +45,7 @@ class Ring:
     soffit_inner_m: float = 0.3
     downlight_pitch_m: float = 1.5  # along the brim (photo 209); assumed
     downlight_lm: float = 1500.0
+    rear_throw_m: float = 0.0  # aim the rear pair into the cross aisle
     downlight_beam_deg: float = 30.0
     cables: int = 6  # hanging its landside end from the column (photos 36, 47)
     cable_z: float = 9.0  # where they leave the column; assumed
@@ -647,7 +648,11 @@ def _ring(kit: Builder, spec: CheckinIsland, looks: IslandLooks, k, letter) -> N
             angle = start + math.pi * i / count
             lamps.append((r * math.cos(angle), yc + r * math.sin(angle)))
     for i, (lx, ly) in enumerate(lamps):
-        kit.downlight((lx, ly, z), *lamp)
+        if ring.rear_throw_m and ly > yb and abs(lx) < ring.downlight_pitch_m:
+            # The low canopy shadows the transition to the high ceiling.
+            kit.downlight((lx, ly, z), *lamp, aim=(-lx, ring.rear_throw_m, -z))
+        else:
+            kit.downlight((lx, ly, z), *lamp)
         kit.cylinder(
             f"trim_{i}",
             lx,

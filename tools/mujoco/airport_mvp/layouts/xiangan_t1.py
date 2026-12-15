@@ -88,7 +88,7 @@ ISLANDS = len(ISLAND_LETTERS)
 # its centre. Display, collision and the patrol share these dimensions.
 ISLAND = assets.CheckinIsland(
     pod=assets.Pod(y=-3.35, radius=4.45, wall_radius=2.52),
-    ring=assets.Ring(lit=True, end_segments=48, brim_m=0.08),
+    ring=assets.Ring(lit=True, end_segments=48, brim_m=0.08, rear_throw_m=2.5),
     kiosk_pitch=1.13,
 )
 ISLAND_LOOKS = assets.IslandLooks()
