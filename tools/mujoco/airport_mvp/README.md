@@ -22,9 +22,12 @@ with Python 3.12 and the project's sim dependencies installed.
 
 ```sh
 python tools/mujoco/airport_mvp/produce.py --out outputs/mujoco/current \
-  --layouts xiangan-t1 --seeds 0 --mode demo --web --labels-only
+  --layouts xiangan-t1 --seeds 0 --mode demo --web --stills --labels-only
 ```
 
+For `--stills`, put Blender on PATH or install it at
+`outputs/mujoco/assets/blender/Blender.app/Contents/MacOS/Blender` (tested with
+Blender 5.1.1). Omit `--stills` for a faster WebGL-only preview without Blender.
 Open `outputs/mujoco/current/xiangan-t1-0/web/replay.html` for the hall and a
 12-second single-person Go1 replay. See the [viewer guide](xiangan_web/README.md).
 Omit `--labels-only` to render the full camera video. The interactive preview
@@ -37,6 +40,35 @@ labels and the browser export all consume this recording. For a geometry check
 in Blender import `/World/Layout` from that USD. Treat the recording, both
 layout JSON files, the HTML and any Blender imports as disposable outputs.
 Keep changes to site dimensions and object placement in the authoring files.
+
+### Rendering a still
+
+The viewer's **光追静帧** button (P) opens seven offline Cycles views.
+Use the left and right arrows or the numbered controls, and H for a clean view.
+The default export keeps 2304 × 1296 PNGs under `stills/` and embeds JPEG
+previews in the portable HTML. Rebuild the whole viewer after changing a
+preset. Rendering one custom-size still for inspection is also possible.
+
+```sh
+python tools/mujoco/airport_mvp/render_stills.py \
+  outputs/mujoco/current/xiangan-t1-0/world.usdc \
+  --views island --width 3840 --samples 160 --out outputs/mujoco/inspection
+```
+
+The [review cameras](review_views.py) follow named USD parts. The browser and
+[Cycles adapter](cycles_scene.py) share [layout_bridge.py](layout_bridge.py)
+for world transforms, material bindings, screen UVs, intensity and cone aim.
+The adapter uses Blender's mesh and shader APIs to tessellate the recorded
+primitives, convert the photometric units to relative exposure, and trace
+architectural views. It chooses an available Cycles GPU, with CPU fallback
+or explicit `--cpu`. No hand-maintained Blender file is needed. Each PNG has
+a matching USD digest. A stale set is rejected during HTML packaging.
+
+The stills show architecture only. Exposure is chosen per camera. The
+browser uses recorded indirect light, two irradiance planes, a local
+reflection probe and a mirrored floor. Neither is a calibrated measurement.
+The patrol uses the recorded Go1 pose and a simplified actor. Labels come
+from the simulation camera, never from the seven architecture views.
 
 ## Produce a dataset
 
