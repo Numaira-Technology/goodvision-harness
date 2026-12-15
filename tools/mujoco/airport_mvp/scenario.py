@@ -19,7 +19,7 @@ import math
 import random
 from pathlib import Path
 
-from hall import COUNTER_FACE_M, SIDE, Hall, Scene, counter_ys, frange, maze_rows
+from hall import COUNTER_FACE_M, SIDE, Hall, Scene, frange, maze_rows
 from layouts.generated import GeneratedScene
 from lighting import light_hall
 from variation import DEMO, Variation
@@ -200,7 +200,7 @@ def place_people(
         for side in (-1, 1):
             face = cx + side * COUNTER_FACE_M
             facing = 180.0 if side > 0 else 0.0
-            desks = counter_ys(hall, y0)
+            desks = [y0 + dy for dy in hall.island.row(side)]
             # The served passenger stands 0.7 m from the desk.
             places = [
                 (face + side * 0.7, y, facing)

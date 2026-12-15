@@ -26,7 +26,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-VERSION = 10  # bump when the drawing changes; files are named with it
+VERSION = 11  # bump when the drawing changes; files are named with it
 PX_PER_M = 128
 MIN_PX = 256  # a small screen's short side, so its text stays legible
 MAX_PX = 8192  # but no picture is raised past this on its long side
@@ -91,6 +91,8 @@ def image(out: Path, screen: dict) -> Path:
         "totem": _totem,
         "counter": _counter,
         "fids": _fids,
+        "welcome": _welcome,
+        "access": _access,
         "lift": _lift,
     }.get(screen["content"])
     if draw is None:
@@ -172,6 +174,19 @@ def _ring(font_path: Path, w: int, h: int, label: str) -> Image.Image:
             WHITE,
         ),
     ]
+    if label in {"C", "F"}:
+        panels = [
+            ((195, 220, 249), (246, 251, 255), ("厦门航空   XIAMENAIR",), XIAMEN_BLUE),
+            (
+                (11, 59, 146),
+                (3, 124, 194),
+                (
+                    f"{label}    经济舱   Economy Class",
+                    "值机与行李托运    CHECK-IN & BAG DROP",
+                ),
+                WHITE,
+            ),
+        ]
     picture = Image.new("RGB", (w, h))
     count = max(1, round(w / (PANEL_M * PX_PER_M)))  # whole panels round the ring
     edges = [round(w * n / count) for n in range(count + 1)]
@@ -335,22 +350,71 @@ def _totem(font_path: Path, w: int, h: int, label: str) -> Image.Image:
     return picture
 
 
-def _counter(font_path: Path, w: int, h: int, label: str) -> Image.Image:
-    """A check-in counter's display: its number on white over a blue band
-    naming the service, as over the counters in photos 37 and 284."""
-    picture = Image.new("RGB", (w, h), (248, 250, 252))
-    draw = ImageDraw.Draw(picture)
-    draw.rectangle((0, h * 0.62, w, h), fill=XIAMEN_BLUE)
-    big = ImageFont.truetype(str(font_path), int(h * 0.45))
-    width = draw.textlength(label, font=big)
-    draw.text(((w - width) / 2, h * 0.04), label, font=big, fill=XIAMEN_BLUE)
+def _welcome(font_path, w, h, label):
+    picture = _gradient(w, h, (14, 38, 73), (17, 112, 136))
     _caption(
         picture,
         font_path,
-        ("国内值机", "Domestic Check-in"),
+        ("欢迎来到厦门", "WELCOME TO XIAMEN"),
         WHITE,
-        (0, h * 0.62, w, h),
-        0.5,
+        (0, 0, w, h),
+        0.22,
+    )
+    return picture
+
+
+def _access(font_path, w, h, label):
+    picture = Image.new("RGB", (w, h), (177, 42, 35))
+    draw = ImageDraw.Draw(picture)
+    line = round(w * 0.054)
+    draw.ellipse((0.39 * w, 0.10 * h, 0.53 * w, 0.24 * h), fill=WHITE)
+    draw.line(
+        [
+            (0.46 * w, 0.30 * h),
+            (0.49 * w, 0.56 * h),
+            (0.68 * w, 0.56 * h),
+            (0.79 * w, 0.77 * h),
+            (0.86 * w, 0.74 * h),
+        ],
+        fill=WHITE,
+        width=line,
+    )
+    draw.line((0.46 * w, 0.41 * h, 0.64 * w, 0.41 * h), fill=WHITE, width=line)
+    draw.arc((0.2 * w, 0.39 * h, 0.68 * w, 0.87 * h), 17, 245, fill=WHITE, width=line)
+    return picture
+
+
+def _counter(font_path, w, h, label):
+    picture = _gradient(w, h, (13, 47, 95), (5, 110, 170))
+    draw = ImageDraw.Draw(picture)
+    draw.rectangle((0, 0, w, h * 0.26), fill=(16, 30, 50))
+    _caption(
+        picture,
+        font_path,
+        ("厦门航空  XIAMENAIR" if label.startswith(("C", "F")) else "值机   CHECK-IN",),
+        WHITE,
+        (0, 0, w * 0.64, h * 0.26),
+        0.35,
+    )
+    _caption(
+        picture, font_path, (label,), (223, 247, 148), (w * 0.68, 0, w, h * 0.26), 0.55
+    )
+    _caption(
+        picture,
+        font_path,
+        ("经济舱", "ECONOMY CLASS"),
+        WHITE,
+        (0, 0.27 * h, w, 0.82 * h),
+        0.34,
+    )
+    draw.rectangle((0, 0.82 * h, w, h), fill=(3, 39, 80))
+    _caption(
+        picture,
+        font_path,
+        ("值机与行李托运   CHECK-IN & BAG DROP",),
+        WHITE,
+        (0, 0.82 * h, w, h),
+        0.35,
     )
     return picture
 

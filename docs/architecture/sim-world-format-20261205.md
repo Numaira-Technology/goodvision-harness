@@ -23,6 +23,10 @@
 
 W 是运行记录，不是运行时。需要闭环（机器人看到事件后改变路线）时，闭环发生在仿真层，W 只记录结果，所以核心不受影响。
 
+### 翔安 T1 的建模入口与记录（2026-12-15）
+
+场地只在 [layouts/xiangan_t1.py](../../tools/mujoco/airport_mvp/layouts/xiangan_t1.py) 排布，构件只在 [assets/](../../tools/mujoco/airport_mvp/assets/) 定义。每次运行[生成命令](../../tools/mujoco/airport_mvp/README.md#one-xiangan-model)，`record_world.py --go1` 将展开的布局写入 `/World/Layout`，用该层的实例和尺寸计算碰撞，再把实际轨迹、人物与事件写到同一份 USD。网页漫游、巡逻回放、渲染和标注从这份记录派生。Blender 可以导入它检查几何。输出目录里的文件不作为建模输入，历史版本交给 Git。
+
 ### W 用 OpenUSD 的标准部分
 
 - 几何：`UsdGeom`（Mesh、基本体、原生实例化）。

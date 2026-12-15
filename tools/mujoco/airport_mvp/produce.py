@@ -3,8 +3,8 @@
     python tools/mujoco/airport_mvp/produce.py --out outputs/mujoco/dataset \
         --layouts xiangan-t1,generated --seeds 0-19 --mode train --jobs 4
 
-For each layout and seed it plays the scenario (scenario.py), walks the
-Go1 along the route (walk_robot.py), records the world (record_world.py)
+For each layout and seed it plays the scenario (scenario.py), records the
+world while the Go1 walks that same stage (record_world.py --go1)
 and renders the robot camera through the clip's camera model with its
 labels (render_route.py). Each clip lands in <out>/<layout>-<seed>/ and
 gets one line in <out>/manifest.jsonl: its video, labels, events and the
@@ -15,6 +15,7 @@ them (a background or people ablation, say).
 (variation.sample); --mode demo keeps the site as it looks and the camera
 ideal (variation.DEMO). A clip is reused only when its saved request and
 source fingerprint match and all requested artifacts still exist.
+--web adds the interactive Xiang'an viewer.
 """
 
 from __future__ import annotations
@@ -37,6 +38,8 @@ SOURCE_GLOBS = (
     "mjcf/*.py",
     "usd_schema/plugInfo.json",
     "usd_schema/generatedSchema.usda",
+    "xiangan_web/*.js",
+    "xiangan_web/*.html",
 )
 MARKER = "pipeline-request.json"
 REQUIRED_OUTPUTS = (
@@ -57,6 +60,7 @@ OTHER_OUTPUTS = (
     "run/scene.xml",
 )
 VIDEO = "run/walk.mp4"
+WEB = ("web/replay.html", "web/track.json", "web/layout.json")
 
 
 def seeds(spec: str) -> list[int]:
@@ -86,8 +90,14 @@ def _source_digest() -> str:
     return digest.hexdigest()
 
 
-def _required_outputs(labels_only: bool) -> tuple[str, ...]:
-    return REQUIRED_OUTPUTS if labels_only else (*REQUIRED_OUTPUTS, VIDEO)
+def _required_outputs(request: dict) -> tuple[str, ...]:
+    video = () if request["labels_only"] else (VIDEO,)
+    return (*REQUIRED_OUTPUTS, *video, *(WEB if request["web"] else ()))
+
+
+def _unrequested_outputs(request: dict) -> tuple[str, ...]:
+    video = (VIDEO,) if request["labels_only"] else ()
+    return (*video, *(() if request["web"] else WEB))
 
 
 def _cache_matches(folder: Path, request: dict) -> bool:
@@ -96,7 +106,7 @@ def _cache_matches(folder: Path, request: dict) -> bool:
     except (OSError, ValueError):
         return False
     return saved == request and all(
-        (folder / name).is_file() for name in _required_outputs(request["labels_only"])
+        (folder / name).is_file() for name in _required_outputs(request)
     )
 
 
@@ -110,19 +120,25 @@ def _rebuild(out: Path, folder: Path, request: dict) -> None:
         vary = ["--vary"] if request["mode"] == "train" else []
         _run("scenario.py", "--layout", request["layout"], "--seed", request["seed"],
              "--out", build, *vary)  # fmt: skip
-        _run("walk_robot.py", build / "route.json", "--out", build / "go1")
-        _run("record_world.py", build, "--trace", build / "go1/robot-trace.csv")
+        _run("record_world.py", build, "--go1")
+        if request["web"]:
+            _run("preview_fall.py", build / "world.usdc", "--ground-arms",
+                 "--out", build / "web")  # fmt: skip
         only = ["--labels-only"] if request["labels_only"] else []
         _run("render_route.py", build / "world.usdc", "--out", run,
              "--sensor", build / "scene.json", *only)  # fmt: skip
-        required = _required_outputs(request["labels_only"])
+        required = _required_outputs(request)
         missing = [name for name in required if not (build / name).is_file()]
         if missing:
             raise RuntimeError(f"pipeline finished without: {', '.join(missing)}")
+        if _source_digest() != request["source_digest"]:
+            raise RuntimeError(
+                "Scene sources changed during production. Rebuild before reuse."
+            )
         (build / MARKER).write_text(
             json.dumps(request, sort_keys=True) + "\n", encoding="utf-8"
         )
-        for parent in (folder, folder / "run", folder / "go1"):
+        for parent in (folder, folder / "run", folder / "go1", folder / "web"):
             if parent.is_symlink():
                 raise ValueError(f"refusing to publish through a symlink: {parent}")
         # Invalidate just before publication, not during an unsuccessful build.
@@ -132,28 +148,37 @@ def _rebuild(out: Path, folder: Path, request: dict) -> None:
             if source.is_file():
                 target.parent.mkdir(parents=True, exist_ok=True)
                 source.replace(target)
+        # Do not leave a previous build's optional output in the active slot.
+        for name in _unrequested_outputs(request):
+            (folder / name).unlink(missing_ok=True)
 
 
-def clip(out: Path, layout: str, seed: int, mode: str, labels_only: bool) -> dict:
+def clip(
+    out: Path, layout: str, seed: int, mode: str, labels_only: bool, web: bool = False
+) -> dict:
     """Run one clip's pipeline; return its manifest entry."""
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", layout):
         raise ValueError(f"invalid layout name: {layout!r}")
     folder = out / f"{layout}-{seed}"
     run = folder / "run"
     request = {
-        "schema": 1,
+        "schema": 2,
         "layout": layout,
         "seed": seed,
         "mode": mode,
         "labels_only": labels_only,
+        "web": web,
         "source_digest": _source_digest(),
     }
     if not _cache_matches(folder, request):
         _rebuild(out, folder, request)
+    key = hashlib.sha256(json.dumps(request, sort_keys=True).encode("utf-8"))
     scene = json.loads((folder / "scene.json").read_text(encoding="utf-8"))
     result = json.loads((run / "result.json").read_text(encoding="utf-8"))
     return {
         "clip": None if labels_only else f"{folder.name}/run/walk.mp4",
+        "viewer": f"{folder.name}/web/replay.html" if web else None,
+        "build_sha256": key.hexdigest(),
         "labels": f"{folder.name}/run/labels.json",
         "layout": layout,
         "seed": seed,
@@ -175,7 +200,14 @@ def main() -> None:
     parser.add_argument(
         "--labels-only", action="store_true", help="labels without video (fast)"
     )
+    parser.add_argument(
+        "--web",
+        action="store_true",
+        help="Add the Xiang'an interactive viewer and Go1 replay",
+    )
     args = parser.parse_args()
+    if args.web and args.layouts != "xiangan-t1":
+        parser.error("--web requires --layouts xiangan-t1")
     args.out.mkdir(parents=True, exist_ok=True)
     work = dict.fromkeys(
         (lay, s) for lay in args.layouts.split(",") for s in seeds(args.seeds)
@@ -183,7 +215,9 @@ def main() -> None:
     with ThreadPoolExecutor(args.jobs) as pool:
         entries = list(
             pool.map(
-                lambda w: clip(args.out, w[0], w[1], args.mode, args.labels_only),
+                lambda w: clip(
+                    args.out, w[0], w[1], args.mode, args.labels_only, args.web
+                ),
                 work,
             )
         )

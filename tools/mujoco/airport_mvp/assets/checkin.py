@@ -90,6 +90,14 @@ class CheckinIsland:
     oak_posts: bool = True  # light-oak posts between counter positions
     head_sign: bool = False  # a sign board over the island's head
 
+    def row(self, side: int) -> list[float]:
+        """Desk centres for both geometry and the people standing at it."""
+        count = self.counters_west if side < 0 else self.counters - self.counters_west
+        available = counter_offsets(self.length, self.counter_pitch)
+        if not 0 <= count <= len(available):
+            raise ValueError(f"{count} counters do not fit on this row")
+        return available[:count]
+
     def ring_ends(self) -> tuple[float, float, float]:
         """The ring's half width and the local y of its landside and far
         arcs' centres."""
@@ -103,9 +111,9 @@ class CheckinIsland:
         if self.ring is None:
             return False
         half_w, ya, yb = self.ring_ends()
-        inner, outer = half_w - self.ring.soffit_inner_m, half_w + self.ring.brim_m
+        outer = half_w + self.ring.brim_m
         dy = max(ya - y, 0.0, y - yb)
-        return inner < math.hypot(x, dy) < outer
+        return math.hypot(x, dy) < outer
 
 
 @dataclass(frozen=True)
@@ -146,9 +154,7 @@ def checkin_island(
         face = side * COUNTER_FACE_M
         kit.box(f"bulkhead_{SIDE[side]}", (face - side * 0.5, span / 2, 3.05),
                 (0.5, span / 2, 0.35), white, cls="bulkhead")  # fmt: skip
-        ys = counter_offsets(span, spec.counter_pitch)
-        if side > 0:
-            ys = ys[: spec.counters - len(ys)]
+        ys = spec.row(side)
         for n, y in enumerate(ys):
             number = n + 1 + (spec.counters_west if side > 0 else 0)
             _counter(kit, spec, looks, side, n, face, y, f"{letter}{number}")
@@ -166,24 +172,149 @@ def checkin_island(
 
 def _counter(kit: Builder, spec, looks, side, n, face, y, label) -> None:
     s = SIDE[side]
-    kit.box(f"desk_{s}_{n}", (face - side * 0.9, y, 0.53), (0.9, 0.55, 0.53),
-            ("laminate", looks.panel), cls="checkin_counter")  # fmt: skip
-    kit.box(f"scale_{s}_{n}", (face - side * 0.45, y + 0.97, 0.18),
-            (0.45, 0.4, 0.18), ("rubber", None), cls="baggage_scale")  # fmt: skip
-    kit.box(f"screen_{s}_{n}", (face - side * 1.5, y, 1.25), (0.03, 0.25, 0.18),
-            ("screen", None), cls="monitor")  # fmt: skip
-    kit.box(  # the counter's number over it, facing the passengers
-        f"display_{s}_{n}",
-        (face - side * 0.05, y, 2.45),
-        (0.45, 0.04, 0.25),
+    key = f"{s}_{n}"
+    cx = face - side * 0.9
+    kit.box(
+        f"desk_{key}",
+        (cx, y, 0.53),
+        (0.9, 0.55, 0.53),
+        ("laminate", looks.panel),
+        cls="checkin_counter",
+    )
+    kit.box(
+        f"worktop_{key}",
+        (cx, y, 1.09),
+        (0.93, 0.58, 0.03),
+        ("laminate", WHITE),
+        cls="partition",
+    )
+    kit.box(
+        f"plinth_{key}",
+        (face, y, 0.16),
+        (0.012, 0.54, 0.16),
+        ("oak", None),
+        cls="partition",
+    )
+    kit.box(
+        f"toe_{key}",
+        (face, y, 0.045),
+        (0.016, 0.54, 0.045),
+        ("steel", "0.52 0.30 0.13 1"),
+        cls="partition",
+    )
+    # Size the baggage lane from the space between neighbouring worktops.
+    by = y + spec.counter_pitch / 2
+    half = min(0.4, (spec.counter_pitch - 1.18) / 2)
+    kit.box(
+        f"scale_{key}",
+        (cx, by, 0.18),
+        (0.94, half, 0.18),
+        ("rubber", None),
+        cls="baggage_scale",
+    )
+    for t in (-1, 1):
+        kit.box(
+            f"rail_{key}_{SIDE[t]}",
+            (cx, by + t * (half - 0.02), 0.38),
+            (0.96, 0.02, 0.105),
+            ("steel", None),
+            cls="baggage_belt",
+        )
+    for i in range(3):
+        rx = face - side * (0.09 * i)
+        kit.strut(
+            f"roller_{key}_{i}",
+            (rx, by - half + 0.04, 0.382),
+            (rx, by + half - 0.04, 0.382),
+            0.035,
+            ("steel", None),
+            cls="baggage_belt",
+        )
+    kit.box(
+        f"status_{key}",
+        (face + side * 0.045, by, 0.18),
+        (0.01, 0.11, 0.01),
+        ("display", "0.1 0.95 0.65 1"),
+        cls="monitor",
+    )
+    _monitor(kit, key, face - side * 0.5, y, 1.12, side * 90)
+    if spec.oak_posts:
+        kit.box(
+            f"oak_{key}",
+            (cx - 0.56 * side, y, 1.91),
+            (0.135, 0.265, 0.79),
+            ("oak", None),
+            cls="partition",
+        )
+        kit.box(
+            f"bracket_{key}",
+            (cx, y, 2.32),
+            (0.81, 0.07, 0.055),
+            ("steel", None),
+            cls="partition",
+        )
+    kit.box(
+        f"housing_{key}",
+        (face - side * 0.12, y, 2.32),
+        (0.06, 0.535, 0.32),
+        ("screen", None),
+        cls="monitor",
+    )
+    kit.box(
+        f"display_{key}",
+        (face - side * 0.05, y, 2.32),
+        (0.51, 0.01, 0.293),
         ("display", None),
         cls="display",
         yaw_deg=90.0 * side,
-        screen={"content": "counter", "label": label, "width_m": 0.9, "height_m": 0.5},
+        screen={
+            "content": "counter",
+            "label": label,
+            "width_m": 1.02,
+            "height_m": 0.586,
+        },
     )
-    if spec.oak_posts:  # desk line to bulkhead, between counter positions
-        kit.box(f"oak_{s}_{n}", (face - side * 1.75, y + spec.counter_pitch / 2, 1.35),
-                (0.15, 0.15, 1.35), ("oak", None), cls="partition")  # fmt: skip
+
+
+def _monitor(kit, key, x, y, top, yaw):
+    """A desk-mounted passenger screen. Local -Y faces the passenger."""
+    a = math.radians(yaw)
+    dark = ("screen", "0.012 0.018 0.025 1")
+    kit.box(
+        f"stand_{key}",
+        (x, y, top + 0.012),
+        (0.14, 0.09, 0.012),
+        dark,
+        cls="monitor",
+        yaw_deg=yaw,
+    )
+    kit.cylinder(
+        f"stem_{key}",
+        x,
+        y,
+        0.032,
+        0.135,
+        ("steel", None),
+        cls="monitor",
+        z0=top + 0.024,
+    )
+    kit.box(
+        f"screen_{key}",
+        (x, y, top + 0.295),
+        (0.26, 0.039, 0.16),
+        dark,
+        cls="monitor",
+        yaw_deg=yaw,
+    )
+    kit.box(
+        f"welcome_{key}",
+        (x + 0.043 * math.sin(a), y - 0.043 * math.cos(a), top + 0.295),
+        (0.24, 0.004, 0.14),
+        ("display", None),
+        cls="monitor",
+        yaw_deg=yaw,
+        screen={"content": "welcome", "width_m": 0.48, "height_m": 0.28},
+    )
 
 
 def _queue(kit: Builder, spec, looks, side, face) -> None:
@@ -194,6 +325,15 @@ def _queue(kit: Builder, spec, looks, side, face) -> None:
     for r, offset in enumerate(maze_offsets(spec.queue_depth)):
         qx = face + side * offset
         for n, y in enumerate(posts):
+            kit.cylinder(
+                f"foot_{s}_{r}_{n}",
+                qx,
+                y,
+                0.16,
+                0.046,
+                ("steel", None),
+                cls="stanchion",
+            )
             kit.cylinder(f"post_{s}_{r}_{n}", qx, y, 0.035, 1.0, ("steel", None),
                          cls="stanchion")  # fmt: skip
         y_a, y_b = posts[0], posts[-1]
@@ -209,12 +349,63 @@ def _queue(kit: Builder, spec, looks, side, face) -> None:
 def _pod(kit: Builder, spec: CheckinIsland, looks: IslandLooks) -> None:
     pod, ring = spec.pod, spec.ring
     py, white = pod.y, ("laminate", looks.panel)
-    kit.cylinder("pod_plinth", 0, py, pod.radius - 0.04, pod.plinth_m, ("oak", None),
-                 cls="information_desk")  # fmt: skip
-    kit.cylinder("pod", 0, py, pod.radius, pod.counter_m - pod.plinth_m - 0.04, white,
-                 cls="information_desk", z0=pod.plinth_m)  # fmt: skip
-    kit.cylinder("pod_top", 0, py, pod.radius + 0.05, 0.04, white,  # a little proud
-                 cls="information_desk", z0=pod.counter_m - 0.04)  # fmt: skip
+    # Tangent panels form one curved desk with a lowered centre. Same
+    # primitives in collision, visibility and every visual representation.
+    count = 64
+    step = 1.24 * math.pi / count
+    depth = min(0.62, pod.radius - pod.wall_radius - 0.06)
+    for i in range(count):
+        angle = (i + 0.5 - count / 2) * step
+        yaw = math.degrees(angle)
+        sn, cs = math.sin(angle), math.cos(angle)
+        height = pod.counter_m - 0.32 * max(0, min(1, (0.29 - abs(angle)) / 0.09))
+        for part, r, d, low, high, look in (
+            (
+                "plinth",
+                pod.radius - 0.054,
+                depth - 0.054,
+                0,
+                pod.plinth_m,
+                ("steel", "0.57 0.35 0.15 1"),
+            ),
+            ("panel", pod.radius, depth, pod.plinth_m, height - 0.03, white),
+            (
+                "top",
+                pod.radius + 0.012,
+                depth + 0.032,
+                height - 0.03,
+                height,
+                ("laminate", WHITE),
+            ),
+        ):
+            mid = r - d / 2
+            kit.box(
+                f"pod_{part}_{i}",
+                (mid * sn, py - mid * cs, (low + high) / 2),
+                (r * math.tan(step / 2) + 0.001, d / 2, (high - low) / 2),
+                look,
+                cls="information_desk",
+                yaw_deg=yaw,
+            )
+    kit.box(
+        "pod_access",
+        (0, py - pod.radius - 0.013, 0.45),
+        (0.15, 0.012, 0.15),
+        ("display", None),
+        cls="sign",
+        screen={"content": "access", "width_m": 0.3, "height_m": 0.3},
+    )
+    for side in (-1, 1):
+        a = side * 0.39
+        r = pod.radius - depth / 2
+        _monitor(
+            kit,
+            "pod_" + SIDE[side],
+            r * math.sin(a),
+            py - r * math.cos(a),
+            pod.counter_m,
+            math.degrees(a),
+        )
     soffit_z = ring.z[0] - ring.soffit_m if ring else 3.0
     core_top = soffit_z - pod.gap_m
     kit.cylinder("pod_wall", 0, py, pod.wall_radius, core_top,
@@ -257,30 +448,44 @@ def _pod(kit: Builder, spec: CheckinIsland, looks: IslandLooks) -> None:
                 ring.downlight_beam_deg,
                 aim=(-offset * c, -offset * s, -drop),
             )
-    kit.box(  # the flight-information screen on the core's landside face
-        "pod_screen",
-        (0, py - pod.wall_radius - 0.05, 2.45),
-        (0.55, 0.03, 0.75),
-        ("led_screen", "0.05 0.12 0.30 1"),
-        cls="monitor",
-        screen={"content": "fids", "width_m": 1.1, "height_m": 1.5},
-    )
+    # Continuous UV slices of a single curved departures board.
+    slices = 24
+    r = pod.wall_radius + 0.047
+    h = core_top - 0.93
+    for i in range(slices):
+        a = ((i + 0.5) / slices - 0.5) * 1.66
+        kit.box(
+            f"pod_screen_{i}",
+            (r * math.sin(a), py - r * math.cos(a), 0.91 + h / 2),
+            ((r + 0.03) * math.tan(0.83 / slices) + 0.001, 0.027, h / 2),
+            ("led_screen", "0.05 0.12 0.30 1"),
+            cls="monitor",
+            yaw_deg=math.degrees(a),
+            screen={
+                "content": "fids",
+                "width_m": 1.66 * r,
+                "height_m": h,
+                "u0": i / slices,
+                "u1": (i + 1) / slices,
+            },
+        )
 
 
 def _kiosks(kit: Builder, spec: CheckinIsland, looks: IslandLooks) -> None:
     """Kiosks either side of the head, a self check-in totem at the west end."""
     inner = (spec.pod.radius if spec.pod else 0.0) + 1.2
+    y = spec.pod.y + 0.9 if spec.pod else -1.0
     n = 0
     for side in (-1, 1):
         for i in range(spec.kiosks_per_side):
-            _kiosk(kit, looks, n, side * (inner + i * spec.kiosk_pitch), -1.0)
+            _kiosk(kit, looks, n, side * (inner + i * spec.kiosk_pitch), y)
             n += 1
     x = -inner - spec.kiosks_per_side * spec.kiosk_pitch
-    kit.box("totem", (x, -1.0, 1.25), (0.3, 0.08, 1.25), ("sign", looks.sign),
+    kit.box("totem", (x, y, 1.25), (0.3, 0.08, 1.25), ("sign", looks.sign),
             cls="sign")  # fmt: skip
     kit.box(  # its lit face (photo 442: "自助值机 Self Check-in")
         "totem_face",
-        (x, -1.09, 1.25),
+        (x, y - 0.09, 1.25),
         (0.28, 0.01, 1.2),
         ("display", looks.sign),
         cls="sign",
@@ -296,15 +501,44 @@ def _kiosk(kit: Builder, looks: IslandLooks, n: int, x: float, y: float) -> None
     kit.cylinder(f"kiosk_base_{n}", x, y, 0.24, 0.04, white, cls="kiosk")
     kit.box(f"kiosk_stem_{n}", (x, y + 0.03, 0.5), (0.15, 0.11, 0.46), white,
             cls="kiosk")  # fmt: skip
-    kit.box(f"kiosk_{n}", (x, y, 1.27), (0.23, 0.17, 0.33), white, cls="kiosk")
+    kit.box(
+        f"kiosk_{n}",
+        (x, y, 1.27),
+        (0.296, 0.22, 0.36),
+        white,
+        cls="kiosk",
+        euler_deg=(-10, 0, 0),
+    )
+    kit.box(
+        f"kiosk_tray_{n}",
+        (x, y - 0.15, 0.924),
+        (0.30, 0.3, 0.024),
+        ("steel", None),
+        cls="kiosk",
+    )
+    kit.box(
+        f"kiosk_slot_{n}",
+        (x, y - 0.265, 1.025),
+        (0.155, 0.013, 0.022),
+        ("screen", None),
+        cls="kiosk",
+    )
+    kit.box(
+        f"kiosk_bezel_{n}",
+        (x, y - 0.215, 1.347),
+        (0.263, 0.021, 0.2),
+        ("screen", None),
+        cls="kiosk",
+        euler_deg=(-10, 0, 0),
+    )
     kit.box(
         f"kiosk_screen_{n}",
-        (x, y - 0.19, 1.36),
-        (0.19, 0.01, 0.17),
+        (x, y - 0.239, 1.351),
+        (0.244, 0.004, 0.18),
         ("led_screen", "0.20 0.45 0.85 1"),
         cls="kiosk",
-        euler_deg=(-20.0, 0.0, 0.0),
-        screen={"content": "kiosk", "width_m": 0.38, "height_m": 0.34},
+        euler_deg=(-10.0, 0.0, 0.0),
+        screen={"content": "kiosk", "width_m": 0.488, "height_m": 0.36},
     )
 
 
@@ -351,7 +585,11 @@ def _ring(kit: Builder, spec: CheckinIsland, looks: IslandLooks, k, letter) -> N
         kit.box(
             f"ring_{n}",
             (x + offset * out[0], y + offset * out[1], (z0 + z1) / 2),
-            (half_len, ring.screen_m / 2, (z1 - z0) / 2),
+            (
+                half_len + (0.004 if half_len < side else 0),
+                ring.screen_m / 2,
+                (z1 - z0) / 2,
+            ),
             ("led_screen", colour) if ring.lit else ("screen", None),
             cls="led_screen",
             yaw_deg=yaw,
@@ -361,7 +599,7 @@ def _ring(kit: Builder, spec: CheckinIsland, looks: IslandLooks, k, letter) -> N
         kit.box(f"ring_fascia_{n}", (x, y, z1 + ring.fascia_m / 2),
                 (half_len, 0.06, ring.fascia_m / 2), ("steel", looks.ring_fascia),
                 cls="led_screen", yaw_deg=yaw)  # fmt: skip
-    # The white soffit band under the ring, open in the middle. An arc's
+    # The white soffit band under the ring, around the canopy. An arc's
     # segments overlap at the band's inner edge; every other one stands 2 mm
     # proud above and below, so overlapping coplanar faces never fight.
     soffit_z, depth = z0 - ring.soffit_m, ring.soffit_m
@@ -376,18 +614,60 @@ def _ring(kit: Builder, spec: CheckinIsland, looks: IslandLooks, k, letter) -> N
                 soffit_z + depth / 2), (half_len, width / 2, depth / 2 + proud),
                 ("plaster", looks.panel), cls="bulkhead",
                 yaw_deg=round(heading, 3))  # fmt: skip
+    # The opaque ceiling inside the LED band hides the upper support beams.
+    kit.box(
+        "canopy",
+        (0, (ya + yb) / 2, soffit_z + 0.085),
+        (inner + 0.02, side, 0.08),
+        ("plaster", looks.panel),
+        cls="bulkhead",
+    )
+    for i, y in enumerate((ya, yb)):
+        kit.cylinder(
+            f"canopy_end_{i}",
+            0,
+            y,
+            inner + 0.02,
+            0.14,
+            ("plaster", looks.panel),
+            cls="bulkhead",
+            z0=soffit_z + 0.009,
+        )
     # Downlights along the middle of the brim, all the way round.
-    r = half_w + ring.brim_m / 2 - 0.2
+    r = middle
     z = soffit_z - 0.02
     lamp = (ring.downlight_lm, ring.downlight_beam_deg)
+    lamps = []
     for sx in (-1, 1):
         for y in frange(ya, yb, ring.downlight_pitch_m):
-            kit.downlight((sx * r, y, z), *lamp)
+            lamps.append((sx * r, y))
     for yc, start in ((yb, 0.0), (ya, math.pi)):
         count = round(math.pi * r / ring.downlight_pitch_m)
         for i in range(1, count):
             angle = start + math.pi * i / count
-            kit.downlight((r * math.cos(angle), yc + r * math.sin(angle), z), *lamp)
+            lamps.append((r * math.cos(angle), yc + r * math.sin(angle)))
+    for i, (lx, ly) in enumerate(lamps):
+        kit.downlight((lx, ly, z), *lamp)
+        kit.cylinder(
+            f"trim_{i}",
+            lx,
+            ly,
+            0.097,
+            0.031,
+            ("screen", None),
+            cls="luminaire",
+            z0=z - 0.01,
+        )
+        kit.cylinder(
+            f"lamp_{i}",
+            lx,
+            ly,
+            0.07,
+            0.012,
+            ("linear_led", "1 .91 .8 1"),
+            cls="luminaire",
+            z0=z - 0.021,
+        )
     for n in range(ring.cables):  # from the column through the pod
         angle = math.pi + math.pi * (n + 0.5) / ring.cables
         kit.strut(f"cable_{n}", (0, ya, ring.cable_z),
@@ -398,6 +678,16 @@ def _ring(kit: Builder, spec: CheckinIsland, looks: IslandLooks, k, letter) -> N
             ya - ring.letter_face_from_pod_m,
             ring.letter_half_m,
             ring.letter_z_m,
+        )
+        kit.cylinder(
+            "letter_mount",
+            0,
+            face_y + half,
+            0.13,
+            lz - half - z0,
+            ("steel", None),
+            cls="beam",
+            z0=z0,
         )
         kit.box("letter", (0, face_y + half, lz), (half, half, half),
                 ("sign", looks.sign), cls="sign")  # fmt: skip
