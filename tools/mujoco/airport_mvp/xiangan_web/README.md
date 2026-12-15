@@ -6,12 +6,20 @@
 
 ```sh
 python tools/mujoco/airport_mvp/produce.py --out outputs/mujoco/current \
-  --layouts xiangan-t1 --seeds 0 --mode demo --web --labels-only
+  --layouts xiangan-t1 --seeds 0 --mode demo --web --stills --labels-only
 ```
+
+`--stills` 使用 Blender Cycles 渲染七个机位。脚本优先找 PATH 中的 `blender`，也支持仓库下的 `outputs/mujoco/assets/blender/Blender.app/Contents/MacOS/Blender`。本机已用 Blender 5.1.1 验证。要快速迭代，可去掉 `--stills`，仅生成实时预览和巡逻回放。
 
 打开 `outputs/mujoco/current/xiangan-t1-0/web/replay.html`。浏览器需要支持 WebGL 2。数字 1 至 7 切换视角，拖动转向，WASD 移动，C 切换视高，M 打开平面图。点「Go1 巡逻」进入同一场景的单人回放。网页已内嵌 Three.js、贴图和轨迹，可以离线打开。
 
 `--labels-only` 保留整段标注并跳过整段 MP4。去掉它即可生成完整视频。脚本按源码与参数决定是否重建，生成物统一写到上述目录。几何、材质和坐标只在[主流程](../README.md)的源文件中修改。不要直接编辑导出的 HTML、JSON、USD 或 Blender 导入副本。旧版源码可从 Git 恢复。
+
+## 看光追静帧
+
+点「光追静帧」或按 P 进入，再按 P 返回漫游。数字键选机位，左右方向键翻页，H 隐藏界面。直接打开 `replay.html#photo` 可以从 F 值机岛的光追画面开始。静帧使用预设机位，切换时会回到所选机位。完整 PNG 位于同级的 `../stills/`。网页内嵌 JPEG，便于离线分享。
+
+场景几何、材质、屏幕贴图、灯具参数和相机预设在两个渲染器之间共享。WebGL 通过两层光照图、局部环境反射和地面镜像实现实时预览。Cycles 用光线追踪计算间接光，按机位设定曝光。两种画面的色调与反射会有差别。静帧只展示建筑，人物动作在巡逻模式中查看。航显为模拟班次。
 
 ## 数据流
 
