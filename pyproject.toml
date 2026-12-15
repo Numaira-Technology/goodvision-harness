@@ -68,6 +68,14 @@ decision3 = [
 video = [
   "av==17.1.0",
 ]
+# Grey-box terminal simulation in tools/mujoco/airport_mvp; renders on a CPU.
+sim = [
+  "mujoco==4.1.0",
+  "av==17.1.0",
+  "onnxruntime>=1.20,<2",
+  # The world recording (OpenUSD); one pinned version for the whole pipeline.
+  "usd-core==26.11",
+]
 neural = [
   "ultralytics==8.4.198",
   "torch==2.8.0",

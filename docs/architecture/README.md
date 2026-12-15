@@ -28,3 +28,5 @@
 | [三层架构与并行优化](parallel-latency-design-20260916.md) | 显示、判断与后台整理的职责划分 |
 | [SAM 实时队列方案](sam-realtime-speed-plan-20260920.md) | 有界队列实验及其限制 |
 | [通用事件注入](generic-event-injection-20260926.md) | 可配置事件词表、prompt 与生命周期 |
+| [仿真世界的存储格式](sim-world-format-20261205.md) | 合成数据管线的场景描述、仿真与 OpenUSD 世界记录三层，及扩展 schema 和约定 |
+| [仿真合成数据](sim-synthetic-data-20261206.md) | 背景只做到认得出，力气放在相机模型、人物和事件动作，场景用模块化资产搭建并结构化随机；管线模块与资产接口 |
