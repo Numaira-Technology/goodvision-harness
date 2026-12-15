@@ -7,6 +7,7 @@ import json
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import PurePosixPath
 from tempfile import NamedTemporaryFile
 from urllib.request import urlopen
 
@@ -14,19 +15,47 @@ from cell import ROOT
 from compare.source import extract, fp, here, models, verify
 
 
-def fetch(row):
+def download_spec(row):
     repo, revision = models[row["id"]][1:3]
     prefix = f"https://github.com/{repo}/blob/{revision}/"
+    if not row["source"].startswith(prefix):
+        raise ValueError(f"Unexpected model source: {row['source']}")
+    filename = row["file"]
+    relative = PurePosixPath(filename)
+    if (
+        not relative.name
+        or relative.is_absolute()
+        or ".." in relative.parts
+        or "\\" in filename
+        or ":" in filename
+    ):
+        raise ValueError(f"Invalid model path: {filename}")
+
+    # Resolve only existing directories. On Windows, resolving a missing path
+    # while another worker creates its parents can give inconsistent roots.
+    root = fp(row["id"])
+    root.mkdir(parents=True, exist_ok=True)
+    base = parent = root.resolve(strict=True)
+    for part in relative.parts[:-1]:
+        folder = parent / part
+        folder.mkdir(exist_ok=True)
+        parent = folder.resolve(strict=True)
+        if not parent.is_relative_to(base):
+            raise ValueError(f"Model directory outside root: {filename}")
+    target = parent / relative.name
+    if target.is_symlink():
+        raise ValueError(f"Unexpected model symlink: {filename}")
     upstream = row["source"].removeprefix(prefix)
-    base = fp(row["id"]).resolve()
-    target = (base / row["file"]).resolve()
-    if not row["source"].startswith(prefix) or not target.is_relative_to(base):
-        raise ValueError(f"Invalid model path: {row['file']}")
+    url = f"https://raw.githubusercontent.com/{repo}/{revision}/{upstream}"
+    return target, url, row["sha256"]
+
+
+def fetch(spec):
+    target, url, expected = spec
     if target.is_file():
-        if hashlib.sha256(target.read_bytes()).hexdigest() != row["sha256"]:
+        if hashlib.sha256(target.read_bytes()).hexdigest() != expected:
             raise ValueError(f"Local model differs from manifest: {target}")
         return
-    url = f"https://raw.githubusercontent.com/{repo}/{revision}/{upstream}"
     for attempt in range(4):
         try:
             with urlopen(url, timeout=35) as response:
@@ -36,12 +65,18 @@ def fetch(row):
             if attempt == 3:
                 raise
             time.sleep(2**attempt)
-    if hashlib.sha256(data).hexdigest() != row["sha256"]:
+    if hashlib.sha256(data).hexdigest() != expected:
         raise ValueError(f"SHA-256 mismatch: {url}")
-    target.parent.mkdir(exist_ok=True, parents=True)
     with NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
         tmp.write(data)
     os.replace(tmp.name, target)
+
+
+def fetch_models(rows):
+    # CS66 and CS612 share a directory. Finish validation and setup before I/O.
+    specs = [download_spec(row) for row in rows]
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        list(pool.map(fetch, specs))
 
 
 def display_mesh(path):
@@ -88,13 +123,7 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
     if not args.offline:
-        with ThreadPoolExecutor(max_workers=5) as pool:
-            list(
-                pool.map(
-                    fetch,
-                    json.loads((here / "checksums.json").read_text(encoding="utf-8")),
-                )
-            )
+        fetch_models(json.loads((here / "checksums.json").read_text(encoding="utf-8")))
     verify()
     if not args.models_only:
         build()
