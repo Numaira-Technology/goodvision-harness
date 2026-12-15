@@ -1,15 +1,16 @@
 import csv
 import json
 import unittest
+from unittest.mock import patch
 
 import mujoco as mj
-from cell import ROOT
+from cell import HZ, ROOT, TOTAL
 from physics import make_model
 from position_matrix import GRID
 from rig import models
 from stations import JOBS, base_params, parameters
 from workbench import pose
-from workcycle import simulate, summarize
+from workcycle import cycle, plan, simulate, summarize
 
 
 class JobTests(unittest.TestCase):
@@ -92,6 +93,24 @@ class JobTests(unittest.TestCase):
         low = simulate(dict(arm="piper", j5_deg=35), False)
         self.assertIn("J5", low["blocked"])
         self.assertNotIn("metrics", low)
+
+    def test_solver_fault_is_not_a_planning_verdict(self):
+        with patch("workcycle.plan", side_effect=ValueError("invalid solver state")):
+            with self.assertRaisesRegex(ValueError, "invalid solver state"):
+                simulate(dict(arm="elite"), False)
+
+    def test_gripper_strikes_next_piece(self):
+        c = parameters(dict(job=1, count=2)) | dict(arm="elite")
+        # Execute the second pocket's path while the first item is active.
+        second = plan(c)[-(round(HZ * TOTAL) + 1) :]
+        result = cycle(c, second, False)
+        contacts = [(t, i) for t, i, what in result["events"] if what == "工件碰夹爪"]
+        self.assertEqual({i for _, i in contacts}, {1, 2})
+        self.assertEqual(len({t for t, _ in contacts}), 1)
+        self.assertLess(contacts[0][0], TOTAL)
+        for item in result["items"]:
+            self.assertIn("工件碰夹爪", item["collisions"])
+            self.assertFalse(item["passed"])
 
     def test_multiple_failures(self):
         a = simulate(dict(job=3, arm="elite", part_dx_mm=8, clearance_mm=14), False)[
