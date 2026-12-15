@@ -1,0 +1,18 @@
+{
+  "source": "演示假设，非现场实测",
+  "shell_mm": [96, 36, 100],
+  "mass_g": 100,
+  "pick_mm": [300, -120],
+  "drop_mm": [300, 120],
+  "base_mm": 120,
+  "lift_mm": 75,
+  "grip_below_rim_mm": 22,
+  "open_mm": 66,
+  "pad_mu": 0.55,
+  "force_per_pad_N": 4.0,
+  "part_dx_mm": 0,
+  "measured_dx_mm": 0,
+  "xy_tolerance_mm": 3,
+  "angle_tolerance_deg": 3,
+  "goal_gap_mm": 2
+}

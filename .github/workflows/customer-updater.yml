@@ -27,8 +27,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Install build tools
@@ -37,7 +37,7 @@ jobs:
         run: python -m pytest -o addopts= -q tests/test_customer_docker_update.py tests/test_customer_runtime.py tests/test_customer_update_manual.py tests/test_customer_update_manual_gui.py tests/test_docker_update.py
       - name: Build standalone updater
         run: python -c "from pathlib import Path; from tools.package_customer_docker_update import build_executable; build_executable(Path('dist/windows-updater'))"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: windows-updater-${{ github.sha }}
           path: dist/windows-updater/Update.exe

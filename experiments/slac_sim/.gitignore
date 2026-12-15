@@ -1,0 +1,13 @@
+.venv/
+node_modules/
+outputs/
+__pycache__/
+.ruff_cache/
+# Pinned upstream inputs and local browser build
+assets/meshes/
+assets/piper_description.urdf
+compare/models/
+compare/meshes.json
+live-mesh.json
+workbench.bundle.js
+compare/credits.txt

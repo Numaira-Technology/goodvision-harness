@@ -22,8 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
           cache: pip
@@ -42,7 +42,7 @@ jobs:
           PY
       - name: Check repository hygiene
         run: python tools/check_repo_hygiene.py
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
       - name: Install test dependencies
@@ -52,7 +52,7 @@ jobs:
       - name: Run regression suite (no models or service credentials)
         # Leave time to upload evidence before the unchanged 20-minute job limit.
         run: python tools/ci_regression.py run --shard ${{ matrix.shard }} --shards 2 --seconds 960 --output outputs/ci/linux-${{ matrix.shard }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: regression-linux-${{ matrix.shard }}
@@ -69,11 +69,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           pattern: regression-linux-*
           path: outputs/ci-downloaded
@@ -91,8 +91,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
           cache: pip
@@ -111,7 +111,7 @@ jobs:
           PY
       - name: Check repository hygiene
         run: python tools/check_repo_hygiene.py
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
       - name: Install test dependencies
@@ -142,7 +142,7 @@ jobs:
           Get-Content "$evidence/stdout.log" -Tail 80
           Get-Content "$evidence/stderr.log" -Tail 80
           exit $testExitCode
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: regression-windows-${{ matrix.shard }}
@@ -158,11 +158,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           pattern: regression-windows-*
           path: outputs/ci-windows-downloaded
@@ -176,8 +176,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
           cache: pip
@@ -192,8 +192,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
           cache: pip
@@ -212,7 +212,7 @@ jobs:
         run: |
           mkdir -p outputs/preview-browser
           python -m pytest tests/test_vlm_monitor.py tests/test_vlm_preview_tracking.py tests/test_tracked_grounding_browser.py --basetemp=outputs/preview-browser/tests -q
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: preview-browser-evidence
@@ -227,7 +227,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Build the deployment gateway image
         run: docker build --target analysis-gateway -t goodvision-analysis-gateway:verification .
       - name: Prepare the private relay key with controller permissions

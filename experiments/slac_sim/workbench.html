@@ -1,0 +1,1766 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>三工位 MuJoCo 实验台</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        --ink: #142f41;
+        --sub: #546e7c;
+        --line: #dce5e8;
+        --bg: #f1f5f6;
+        --green: #087968;
+        --light: #def4eb;
+        --red: #b34929;
+        --pink: #ffede4;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          14px/1.5 -apple-system,
+          BlinkMacSystemFont,
+          "PingFang SC",
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      select {
+        background: white;
+        border: 1px solid #cddadf;
+        border-radius: 8px;
+        cursor: pointer;
+        padding: 7px 13px;
+        white-space: nowrap;
+        font-weight: 520;
+        transition:
+          background 0.15s,
+          border-color 0.15s;
+      }
+      button:hover {
+        background: #f0f8f7;
+        border-color: #4e9d93;
+      }
+      button:disabled,
+      input:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      button:focus-visible,
+      input:focus-visible {
+        outline: 2px solid #24b89e;
+        outline-offset: 3px;
+      }
+      header,
+      .bar,
+      .row,
+      .split,
+      .transport,
+      .buttons,
+      .readouts,
+      .summary,
+      .rubric {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .split,
+      header,
+      .bar {
+        justify-content: space-between;
+      }
+      header {
+        height: 68px;
+      }
+      main {
+        max-width: 1580px;
+        width: 96%;
+        margin: 0 auto 18px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 13px;
+      }
+      svg {
+        display: block;
+      }
+      .brand strong {
+        font-weight: 680;
+        font-size: 21px;
+        letter-spacing: -0.45px;
+      }
+      .brand span {
+        font-size: 14px;
+        color: var(--sub);
+        border-left: 1px solid #c5d2d7;
+        padding-left: 14px;
+      }
+      .engine {
+        color: var(--green);
+        font-weight: 600;
+        font-size: 13px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #18a681;
+        box-shadow: 0 0 0 4px #d5ece5;
+      }
+      .bar {
+        margin-bottom: 14px;
+      }
+      .buttons {
+        gap: 7px;
+        flex-wrap: wrap;
+      }
+      .bar label {
+        color: var(--sub);
+        font-size: 13px;
+        padding-right: 6px;
+      }
+      .buttons button {
+        font-size: 13px;
+        padding: 7px 12px;
+      }
+      button[aria-pressed="true"] {
+        color: #086555;
+        background: #d9f1e9;
+        border-color: #80b9ac;
+        font-weight: 625;
+      }
+      .hint {
+        color: var(--sub);
+        font-size: 12px;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) clamp(345px, 30vw, 435px);
+        gap: 16px;
+      }
+      .left {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        min-width: 0;
+      }
+      .panel,
+      .stage {
+        border: 1px solid var(--line);
+        background: #fff;
+        border-radius: 15px;
+        overflow: hidden;
+      }
+      .stage {
+        background: #142c3e;
+        display: flex;
+        flex-direction: column;
+        border-color: #152e40;
+        color: #e5f5fa;
+        flex: 1;
+      }
+      #view {
+        position: relative;
+        min-height: clamp(355px, calc(100vh - 411px), 675px);
+        flex: 1;
+        background: radial-gradient(ellipse at 49% 39%, #335369, #122739 85%);
+        overflow: hidden;
+        isolation: isolate;
+      }
+      canvas {
+        display: block;
+        position: absolute;
+        inset: 0;
+        touch-action: none;
+      }
+      .top,
+      .live {
+        position: absolute;
+        left: 17px;
+        right: 17px;
+        z-index: 2;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        pointer-events: none;
+      }
+      .top {
+        top: 15px;
+      }
+      .live {
+        bottom: 13px;
+        color: #d0e4ef;
+        font-size: 12px;
+      }
+      .live b {
+        color: white;
+        font-size: 14px;
+        font-weight: 560;
+      }
+      .live span,
+      .top > span {
+        background: #0b2034bc;
+        border: 1px solid #ffffff20;
+        border-radius: 7px;
+        padding: 5px 11px;
+        backdrop-filter: blur(5px);
+      }
+      .top > span {
+        font-size: 13px;
+        font-weight: 600;
+        color: #76ebcc;
+      }
+      .top button {
+        pointer-events: all;
+        color: #e4f4fd;
+        font-size: 12px;
+        background: #233d50ad;
+        border-color: #ffffff35;
+        padding: 6px 11px;
+      }
+      .top button:hover {
+        background: #0c263c;
+      }
+      .readouts {
+        gap: 7px;
+        flex-wrap: wrap;
+      }
+      #mask {
+        position: absolute;
+        inset: 0;
+        z-index: 3;
+        display: grid;
+        place-items: center;
+        background: #122638b8;
+        backdrop-filter: blur(3px);
+        font-weight: 520;
+        text-align: center;
+        padding: 20px;
+        white-space: pre-line;
+        line-height: 2.1;
+      }
+      .transport {
+        background: #102435;
+        padding: 11px 16px;
+        gap: 14px;
+      }
+      .transport button,
+      .transport select {
+        background: transparent;
+        color: #f0fbff;
+        font-size: 13px;
+        border: 1px solid #ffffff2d;
+        padding: 5px 10px;
+      }
+      .transport button:hover {
+        background: #284359;
+      }
+      #play {
+        min-width: 62px;
+      }
+      #seek {
+        accent-color: #61dbc1;
+        flex: 1;
+        min-width: 30px;
+      }
+      #clock {
+        font:
+          12px ui-monospace,
+          monospace;
+        color: #d9e6ee;
+      }
+      .panel {
+        padding: 16px 18px;
+      }
+      .summary {
+        line-height: 1.55;
+        align-items: center;
+        font-size: 13px;
+        min-height: 27px;
+      }
+      .tag {
+        font-weight: 640;
+        white-space: nowrap;
+        padding: 4px 10px;
+        border-radius: 6px;
+        display: inline-block;
+        background: #eaf0f5;
+        color: var(--sub);
+      }
+      .ok {
+        color: var(--green);
+        background: var(--light);
+      }
+      .bad {
+        color: var(--red);
+        background: var(--pink);
+      }
+      .metrics {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+        margin-top: 13px;
+      }
+      .metric {
+        border-left: 1px solid var(--line);
+        padding-left: 16px;
+      }
+      .metric:first-child {
+        border: 0;
+        padding: 0;
+      }
+      .metric span,
+      .metric small {
+        display: block;
+        font-size: 12px;
+        color: var(--sub);
+      }
+      .metric strong {
+        display: block;
+        font-size: clamp(20px, 1.85vw, 28px);
+        letter-spacing: -0.6px;
+        font-weight: 610;
+        white-space: nowrap;
+      }
+      .metric em {
+        margin-left: 4px;
+        font-size: 13px;
+        color: var(--sub);
+        font-style: normal;
+        font-weight: 440;
+        letter-spacing: 0;
+      }
+      .metric small {
+        font-size: 11px;
+      }
+      .warn {
+        color: var(--red);
+      }
+      #params {
+        display: flex;
+        flex-direction: column;
+      }
+      .split h2 {
+        font-size: 17px;
+        margin: 0;
+      }
+      .text {
+        background: transparent;
+        border: none;
+        color: var(--green);
+        padding: 3px;
+        font-size: 13px;
+      }
+      .switch {
+        display: flex;
+        padding: 3px;
+        border-radius: 9px;
+        background: #edf2f5;
+        margin: 14px 0 6px;
+      }
+      .switch button {
+        flex: 1;
+        font-size: 13px;
+        line-height: 1.6;
+        padding: 6px 4px;
+        border: 0;
+        background: transparent;
+        color: var(--sub);
+      }
+      .switch button[aria-pressed="true"] {
+        background: white;
+        color: var(--ink);
+        box-shadow: 0 1px 4px #17394d1c;
+        border-radius: 7px;
+      }
+      .slider {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        column-gap: 12px;
+        row-gap: 4px;
+        margin: clamp(9px, 1.5vh, 19px) 0;
+      }
+      .slider label {
+        font-size: 13px;
+        font-weight: 560;
+        cursor: pointer;
+      }
+      .slider input[type="number"] {
+        width: 65px;
+        text-align: right;
+        font-size: 13px;
+        font-weight: 610;
+        border: 1px solid #d4dfe2;
+        background: #f7fafb;
+        border-radius: 6px;
+        padding: 2px 6px;
+        appearance: textfield;
+        -moz-appearance: textfield;
+        outline-offset: 1px;
+      }
+      input::-webkit-inner-spin-button {
+        appearance: none;
+        margin: 0;
+      }
+      .units {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 12px;
+        color: var(--sub);
+      }
+      .units span {
+        width: 25px;
+      }
+      .units input {
+        color: var(--ink);
+      }
+      input[type="range"] {
+        height: 14px;
+        width: 100%;
+        accent-color: var(--green);
+        cursor: pointer;
+        margin: 0;
+        grid-column: 1/-1;
+        display: block;
+      }
+      #tip {
+        font-size: 12px;
+        line-height: 1.7;
+        color: #3d5f70;
+        background: #f1f6f8;
+        padding: 10px 12px;
+        border-radius: 9px;
+        margin-top: auto;
+      }
+      #run {
+        display: block;
+        color: white;
+        background: var(--green);
+        border-color: var(--green);
+        margin-top: 12px;
+        font-weight: 600;
+        padding: 9px;
+      }
+      #run:hover {
+        background: #086758;
+      }
+      #calc {
+        font-size: 11.5px;
+        color: var(--sub);
+        text-align: center;
+        margin-top: 7px;
+      }
+      #gain {
+        font-size: 12px;
+        margin: 10px 0 18px;
+      }
+      #gain div {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        padding: 5px 8px;
+        border-bottom: 1px solid var(--line);
+        text-align: right;
+      }
+      #gain div span:first-child {
+        text-align: left;
+      }
+      #gain div:first-child {
+        color: var(--sub);
+        background: #f2f6f7;
+      }
+      footer {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        font-size: 12px;
+        color: var(--sub);
+        margin-top: 12px;
+      }
+      details {
+        max-width: 850px;
+      }
+      summary {
+        cursor: pointer;
+      }
+      details p {
+        margin: 6px 0;
+      }
+      a {
+        color: var(--sub);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (min-width: 1050px) and (max-height: 820px) {
+        header {
+          height: 56px;
+        }
+        .panel {
+          padding: 12px 16px;
+        }
+        .slider {
+          margin: 8px 0;
+          row-gap: 2px;
+        }
+        .bar {
+          margin-bottom: 10px;
+        }
+        .switch {
+          margin: 9px 0 4px;
+        }
+        .metrics {
+          margin-top: 10px;
+        }
+        .transport {
+          padding: 9px 16px;
+        }
+        #tip {
+          padding: 8px 10px;
+        }
+        #run {
+          padding: 7px;
+          margin-top: 9px;
+        }
+        #calc {
+          margin-top: 5px;
+        }
+      }
+      @media (max-width: 1070px) {
+        .bar .hint,
+        .brand span,
+        #drag {
+          display: none;
+        }
+        .metric {
+          padding-left: 9px;
+        }
+        .layout {
+          gap: 10px;
+        }
+        .panel {
+          padding: 13px;
+        }
+        #view {
+          min-height: 365px;
+        }
+        .buttons button {
+          padding: 6px 9px;
+        }
+      }
+      @media (max-width: 855px) {
+        .layout {
+          grid-template-columns: 1fr;
+        }
+        header {
+          height: 56px;
+        }
+        .brand strong {
+          font-size: 17px;
+        }
+        .engine {
+          font-size: 12px;
+        }
+        .bar label {
+          display: none;
+        }
+        #view {
+          min-height: 390px;
+        }
+        .metrics {
+          grid-template-columns: repeat(4, 1fr);
+        }
+        #fields {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          column-gap: 20px;
+        }
+        .slider {
+          margin: 8px 0;
+        }
+        .hint {
+          display: none;
+        }
+        footer {
+          flex-direction: column;
+        }
+      }
+      @media (max-width: 540px) {
+        .metrics {
+          grid-template-columns: 1fr 1fr;
+          gap: 10px;
+        }
+        .metric:nth-child(3) {
+          border-left: none;
+          padding-left: 0;
+        }
+        .summary {
+          align-items: flex-start;
+        }
+        .engine {
+          font-size: 0;
+        }
+        .transport {
+          gap: 7px;
+          padding: 8px;
+        }
+        .transport button,
+        .transport select {
+          padding: 6px;
+        }
+        #clock {
+          font-size: 11px;
+        }
+        #fields {
+          grid-template-columns: 1fr;
+        }
+        .readouts {
+          gap: 4px;
+        }
+        .live span {
+          padding: 4px;
+          font-size: 11px;
+        }
+        .brand strong {
+          font-size: 16px;
+        }
+        .live b {
+          font-size: 12px;
+        }
+        .live {
+          left: 8px;
+          right: 8px;
+        }
+        .top {
+          left: 9px;
+          right: 9px;
+        }
+        .top button {
+          padding: 5px 7px;
+        }
+        .top .row {
+          gap: 5px;
+        }
+      }
+
+      @media (min-width: 856px) and (max-height: 770px) {
+        header {
+          height: 47px;
+        }
+        .bar {
+          margin-bottom: 8px;
+        }
+        .buttons button {
+          padding: 5px 10px;
+        }
+        .brand svg {
+          width: 30px;
+          height: 30px;
+        }
+        .brand strong {
+          font-size: 19px;
+        }
+        #view {
+          min-height: 315px;
+        }
+        .left {
+          gap: 10px;
+        }
+        .panel {
+          padding: 11px 15px;
+        }
+        .switch {
+          margin: 6px 0 3px;
+        }
+        .slider {
+          margin: 5px 0;
+          row-gap: 1px;
+        }
+        .slider input[type="number"] {
+          padding: 1px 6px;
+        }
+        .switch button {
+          padding: 4px;
+        }
+        .metric strong {
+          font-size: 21px;
+        }
+        .metrics {
+          margin-top: 8px;
+        }
+        .transport {
+          padding: 8px 14px;
+        }
+        #tip {
+          padding: 7px 9px;
+          line-height: 1.5;
+        }
+        #run {
+          padding: 7px;
+          margin-top: 7px;
+        }
+        #calc {
+          margin-top: 4px;
+        }
+        .live {
+          bottom: 10px;
+        }
+        .live span {
+          padding: 4px 8px;
+        }
+        footer {
+          margin-top: 9px;
+        }
+      }
+      @media (min-width: 856px) and (max-height: 695px) {
+        #calc {
+          display: none;
+        }
+        .slider {
+          margin: 4px 0;
+          row-gap: 1px;
+        }
+        #tip {
+          font-size: 11.5px;
+        }
+        .panel {
+          padding: 10px 15px;
+        }
+        header {
+          height: 45px;
+        }
+      }
+
+      .layout {
+        grid-template-columns: minmax(0, 1fr) clamp(340px, 30vw, 435px);
+        gap: 14px;
+      }
+      .left {
+        gap: 10px;
+      }
+      #view {
+        min-height: clamp(315px, calc(100vh - 432px), 700px);
+      }
+      .top select {
+        border: 1px solid #ffffff55;
+        background: #102b3e;
+        color: #f4fbff;
+        pointer-events: all;
+        font-size: 14px;
+        font-weight: 600;
+        outline-offset: 1px;
+        padding: 6px 9px;
+        max-width: 165px;
+      }
+      #phase {
+        font-weight: 600;
+        color: #84f3d8;
+        background: #10293de0;
+        border-radius: 7px;
+        padding: 5px 9px;
+      }
+      #score {
+        padding: 9px 12px;
+      }
+      .results {
+        display: grid;
+        grid-template-columns: 1.42fr 1fr 1.37fr 1.1fr 1.05fr;
+        align-items: center;
+        gap: 4px;
+        width: 100%;
+        text-align: right;
+        padding: 7px 10px;
+        font-size: 13px;
+        border: 1px solid transparent;
+        border-bottom-color: #e7edef;
+        border-radius: 6px;
+      }
+      .results span:first-child {
+        text-align: left;
+      }
+      .results span:last-child {
+        text-align: center;
+      }
+      .results[aria-pressed="true"] {
+        color: #14394b;
+        background: #e2f4ee;
+        border: 1px solid #84c5b4;
+      }
+      .results[aria-pressed="true"] span:first-child {
+        color: #006658;
+        font-weight: 650;
+      }
+      .results .yes {
+        color: #04725e;
+        font-weight: 610;
+      }
+      .results .no {
+        color: #ae421e;
+        font-weight: 610;
+      }
+      .results small {
+        color: var(--sub);
+        font-size: 11px;
+      }
+      .results .pending {
+        color: #748b94;
+      }
+      .th {
+        font-size: 12px;
+        color: #546c79;
+        padding: 1px 10px 6px;
+      }
+      .results button {
+        padding: 0;
+      }
+      .summary {
+        font-size: 12px;
+        margin-top: 7px;
+        line-height: 1.5;
+        min-height: 25px;
+      }
+      .summary .tag {
+        padding: 3px 7px;
+      }
+      #desc {
+        flex: 1;
+      }
+      #calc {
+        display: block;
+      }
+      #fields .slider {
+        margin: clamp(6px, calc((100vh - 710px) / 15), 15px) 0;
+        row-gap: 1px;
+      }
+      .units input[type="number"] {
+        width: 71px;
+      }
+      .bar .hint {
+        margin-left: auto;
+      }
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .actions button {
+        font-size: 12px;
+      }
+      .actions .text {
+        color: #48626e;
+      }
+      .actions button:hover {
+        background: #e6f4f0;
+      }
+      #export {
+        color: #0d7868;
+      }
+      #tip {
+        min-height: 53px;
+      }
+      #version {
+        font-size: 12px;
+      }
+      #mask {
+        background: #122638ed;
+        pointer-events: none;
+      }
+      .top {
+        z-index: 4;
+      }
+      .live {
+        gap: 2px;
+      }
+      .live span {
+        font-size: 12px;
+        padding: 4px 7px;
+      }
+      .live b {
+        font-size: 13px;
+      }
+      #modelNote {
+        color: #647985;
+        font-size: 12px;
+      }
+      #progress {
+        width: 6px;
+        height: 6px;
+        border-radius: 20px;
+        background: #109175;
+        display: inline-block;
+        margin-right: 6px;
+      }
+      footer {
+        margin-top: 9px;
+      }
+      summary {
+        color: #426273;
+      }
+      @media (min-width: 856px) and (max-height: 790px) {
+        header {
+          height: 43px;
+        }
+        .buttons button {
+          padding: 5px 10px;
+          font-size: 12.5px;
+        }
+        .bar {
+          margin-bottom: 8px;
+        }
+        .brand strong {
+          font-size: 19px;
+        }
+        #params {
+          padding: 11px 14px;
+        }
+        .switch {
+          margin: 5px 0 1px;
+        }
+        .switch button {
+          padding: 4px;
+        }
+        #fields .slider {
+          margin: 5px 0;
+          row-gap: 1px;
+        }
+        .slider input[type="number"] {
+          padding: 1px 6px;
+        }
+        .results {
+          font-size: 12.5px;
+          padding: 5px 8px;
+        }
+        .th {
+          font-size: 12px;
+          padding: 0 8px 4px;
+        }
+        #score {
+          padding: 7px 10px;
+        }
+        .summary {
+          margin-top: 5px;
+        }
+        .tag {
+          padding: 2px 6px;
+        }
+        .transport {
+          padding: 7px 12px;
+        }
+        #view {
+          min-height: 298px;
+        }
+        #tip {
+          min-height: 0;
+          padding: 7px 10px;
+          line-height: 1.55;
+        }
+        #run {
+          margin-top: 7px;
+          padding: 7px;
+        }
+        #calc {
+          margin-top: 4px;
+        }
+        .left {
+          gap: 8px;
+        }
+        .top {
+          top: 12px;
+          left: 13px;
+          right: 13px;
+        }
+        .live {
+          bottom: 10px;
+          left: 13px;
+          right: 13px;
+        }
+      }
+      @media (max-width: 1160px) {
+        .bar .hint,
+        #drag,
+        .brand span {
+          display: none;
+        }
+        .results {
+          font-size: 12px;
+          padding: 6px 5px;
+          gap: 2px;
+        }
+        .th {
+          font-size: 11px;
+        }
+        .top .row {
+          gap: 5px;
+        }
+        .live span {
+          font-size: 11px;
+        }
+      }
+      @media (max-width: 985px) {
+        .layout {
+          grid-template-columns: 1fr;
+        }
+        #view {
+          min-height: 380px;
+        }
+        #fields {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 2px 22px;
+        }
+        .buttons {
+          gap: 5px;
+        }
+        .buttons button {
+          font-size: 12px;
+          padding: 6px;
+        }
+        .results {
+          font-size: 13px;
+        }
+        .th {
+          font-size: 12px;
+        }
+        .left {
+          gap: 8px;
+        }
+        .brand strong {
+          font-size: 17px;
+        }
+      }
+      @media (max-width: 600px) {
+        #fields {
+          grid-template-columns: 1fr;
+        }
+        .engine {
+          display: none;
+        }
+        .results {
+          font-size: 11px;
+          padding: 7px 3px;
+          letter-spacing: -0.3px;
+        }
+        .results small {
+          font-size: 9px;
+        }
+        #score {
+          padding: 7px;
+        }
+        .top select {
+          font-size: 12px;
+          padding: 6px;
+        }
+        .top button {
+          font-size: 11px;
+        }
+        .top {
+          left: 8px;
+          right: 8px;
+        }
+        .top .row {
+          gap: 3px;
+        }
+        #phase {
+          padding: 5px;
+          font-size: 11px;
+        }
+        .live {
+          left: 7px;
+          right: 7px;
+        }
+        .live span {
+          font-size: 10px;
+          padding: 3px;
+        }
+        .live b {
+          font-size: 11px;
+        }
+        .summary {
+          font-size: 11px;
+        }
+        .top button#reset {
+          display: none;
+        }
+        .bar label {
+          display: none;
+        }
+        .buttons button {
+          font-size: 12px;
+        }
+        .bar {
+          margin-bottom: 9px;
+        }
+        .readouts {
+          gap: 3px;
+        }
+        .actions {
+          gap: 1px;
+        }
+        .results {
+          grid-template-columns: 1.5fr 0.96fr 1.35fr 1fr 0.98fr;
+        }
+        .actions .text {
+          font-size: 12px;
+        }
+      }
+      @media (min-width: 850px) {
+        #arm {
+          max-width: 240px;
+          width: auto;
+        }
+        .results span:first-child {
+          white-space: normal;
+        }
+      }
+    </style>
+    <style>
+      :root {
+        --green: #007560;
+        --ink: #142d40;
+        --bg: #f2f6f7;
+      }
+      body {
+        font-family:
+          -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei",
+          sans-serif;
+      }
+      header {
+        height: 60px;
+      }
+      #jobs {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        border-bottom: 1px solid #ccdadd;
+        margin-bottom: 11px;
+      }
+      #jobs button {
+        position: relative;
+        color: #536a77;
+        font-size: 15px;
+        font-weight: 560;
+        border-radius: 0;
+        border: 0;
+        background: none;
+        padding: 5px 9px 11px;
+      }
+      #jobs button[aria-pressed="true"] {
+        color: #006a58;
+        font-weight: 690;
+      }
+      #jobs button[aria-pressed="true"]:after {
+        content: "";
+        position: absolute;
+        bottom: -1px;
+        left: 0;
+        right: 0;
+        height: 3px;
+        background: #078570;
+      }
+      #jobs button i {
+        font-size: 11px;
+        font-style: normal;
+        margin-right: 8px;
+        font-weight: 660;
+        border-radius: 5px;
+        padding: 2px 6px;
+        color: #526d7a;
+        background: #e4ecf0;
+      }
+      #jobs button[aria-pressed="true"] i {
+        background: #087968;
+        color: white;
+      }
+      #jobs a {
+        margin-left: auto;
+        text-decoration: none;
+        font-weight: 600;
+        color: var(--green);
+        font-size: 13px;
+        margin-bottom: 5px;
+      }
+      #jobs a:hover {
+        text-decoration: underline;
+      }
+      #scope {
+        font-size: 13px;
+        color: #465f6d;
+        margin-bottom: 11px;
+      }
+      #presets button {
+        padding: 5px 10px;
+        font-size: 12.5px;
+      }
+      #presets {
+        gap: 6px;
+      }
+      #presets label {
+        padding-right: 4px;
+      }
+      .bar {
+        margin-bottom: 12px;
+      }
+      #view {
+        min-height: clamp(315px, calc(100vh - 532px), 690px);
+      }
+      #score .results {
+        grid-template-columns: 1.82fr 0.6fr 1fr 1fr 1fr 1.02fr;
+        font-size: 12.5px;
+        padding: 6px 8px;
+      }
+      .results span:nth-child(2) {
+        text-align: center;
+      }
+      .results.th small {
+        color: #63808b;
+        font-size: 10px;
+      }
+      #score .results.th {
+        font-size: 12px;
+        padding: 0 8px 6px;
+        color: var(--sub);
+      }
+      .summary {
+        min-height: 26px;
+        gap: 8px;
+      }
+      #jump {
+        font-size: 12px;
+        background: #fff2e8;
+        color: #a24a27;
+        padding: 4px 7px;
+        border-color: #f6d5bf;
+      }
+      #desc {
+        overflow-wrap: anywhere;
+      }
+      .engine {
+        display: flex;
+        gap: 9px;
+      }
+      .engine em {
+        font-style: normal;
+        color: #5a6f7c;
+        font-size: 12px;
+        font-weight: 500;
+      }
+      #params {
+        padding: 13px 16px;
+      }
+      #params .switch {
+        margin: 9px 0 6px;
+      }
+      #params .switch button {
+        font-size: 13px;
+      }
+      #fields .slider {
+        margin: clamp(7px, calc((100vh - 780px) / 12), 14px) 0;
+        row-gap: 2px;
+      }
+      #kind {
+        display: flex;
+        gap: 5px;
+        align-items: center;
+        padding: 5px 0;
+        font-size: 13px;
+        color: var(--sub);
+      }
+      #kind button {
+        font-size: 12.5px;
+        padding: 5px 11px;
+      }
+      #kind span {
+        flex: 1;
+      }
+      #facts {
+        border-top: 1px solid #ebeff1;
+        padding-top: 7px;
+        font-size: 12px;
+        color: #536f7d;
+        margin-top: auto;
+      }
+      #loadLine {
+        font-size: 12px;
+        color: #426170;
+        padding: 4px 0 7px;
+      }
+      #params #tip {
+        margin-top: 0;
+      }
+      #params #run {
+        margin-top: 9px;
+      }
+      #matrixBox {
+        margin-top: 16px;
+        scroll-margin-top: 16px;
+        padding: 20px 22px;
+      }
+      #matrixBox p {
+        font-size: 13px;
+        color: #567180;
+        margin: 5px 0 13px;
+      }
+      #matrixBox a {
+        font-size: 13px;
+        text-decoration: none;
+        color: var(--green);
+        font-weight: 570;
+      }
+      #matrixWrap {
+        overflow: auto;
+      }
+      #matrix {
+        width: 100%;
+        table-layout: fixed;
+        min-width: 670px;
+        border-collapse: collapse;
+        text-align: center;
+      }
+      #matrix td,
+      #matrix th {
+        padding: 4px 6px;
+        font-size: 13px;
+      }
+      #matrix th {
+        text-align: center;
+        color: #405767;
+        font-weight: 580;
+      }
+      #matrix th:first-child {
+        text-align: left;
+      }
+      #matrix button {
+        font-size: 12.5px;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        width: 100%;
+        padding: 6px;
+        position: relative;
+      }
+      #matrix .match th {
+        color: var(--green);
+        font-weight: 700;
+      }
+      #matrix .dim {
+        color: #596c82;
+        background: #eaf0f4;
+      }
+      #matrix button:hover,
+      #matrix button.focused {
+        box-shadow: inset 0 0 0 1px currentColor;
+      }
+      #matrixLegend {
+        display: flex;
+        gap: 16px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      #matrixLegend b {
+        font-weight: 600;
+        margin-right: 4px;
+      }
+      #items {
+        font-size: 12px;
+        color: #546f7d;
+        display: flex;
+        gap: 9px;
+        flex-wrap: wrap;
+        margin-top: 5px;
+      }
+      #items button {
+        font-size: 12px;
+        padding: 2px 6px;
+      }
+      #mask {
+        background: #122638ef;
+      }
+      #phase {
+        white-space: nowrap;
+      }
+      #live {
+        display: flex;
+      }
+      footer {
+        padding: 5px 0 14px;
+      }
+      details p {
+        line-height: 1.8;
+      }
+      @media (min-width: 986px) and (max-height: 840px) {
+        header {
+          height: 45px;
+        }
+        #jobs {
+          margin-bottom: 8px;
+        }
+        #jobs button {
+          font-size: 14px;
+          padding: 3px 8px 8px;
+        }
+        #scope {
+          margin-bottom: 7px;
+          font-size: 12px;
+        }
+        .bar {
+          margin-bottom: 8px;
+        }
+        #view {
+          min-height: 298px;
+        }
+        #score .results {
+          padding: 4px 6px;
+        }
+        #params #fields .slider {
+          margin: 4px 0;
+          row-gap: 0;
+        }
+        #params .switch {
+          margin: 5px 0 2px;
+        }
+        #params {
+          padding: 10px 14px;
+        }
+        #loadLine {
+          padding: 6px 0;
+        }
+        #tip {
+          min-height: 0;
+        }
+        #params #run {
+          padding: 6px;
+        }
+      }
+      @media (max-width: 1120px) {
+        #score .results,
+        #score .results.th {
+          font-size: 11.5px;
+          padding: 5px 4px;
+        }
+        .top .row {
+          gap: 3px;
+        }
+        #phase {
+          font-size: 12px;
+        }
+      }
+      @media (max-width: 985px) {
+        #view {
+          min-height: 378px;
+        }
+        #jobs {
+          gap: 8px;
+        }
+        #jobs button {
+          font-size: 14px;
+          padding: 6px;
+        }
+        #matrixBox {
+          padding: 14px;
+        }
+        .engine em {
+          display: none;
+        }
+        #scope {
+          font-size: 12px;
+        }
+        #score .results {
+          font-size: 13px;
+        }
+        .bar {
+          margin-bottom: 9px;
+        }
+      }
+      @media (max-width: 620px) {
+        #jobs {
+          gap: 4px;
+          justify-content: space-between;
+        }
+        #jobs button {
+          font-size: 13px;
+          padding: 5px 3px 8px;
+        }
+        #jobs button i {
+          font-size: 10px;
+          padding: 2px 3px;
+          margin-right: 4px;
+        }
+        #jobs a {
+          display: none;
+        }
+        #scope {
+          margin-bottom: 7px;
+        }
+        #view {
+          min-height: 320px;
+        }
+        #score .results,
+        #score .results.th {
+          grid-template-columns: 1.44fr 0.64fr 1fr 1fr 1fr 1.07fr;
+          font-size: 10.5px;
+          padding: 6px 2px;
+        }
+        #score .results span:first-child {
+          white-space: normal;
+        }
+        #score .results.th small {
+          display: none;
+        }
+        #score .summary {
+          flex-wrap: wrap;
+        }
+        #desc {
+          font-size: 11px;
+        }
+        .top select {
+          max-width: 120px;
+        }
+        .top {
+          gap: 2px;
+        }
+        #phase {
+          font-size: 10px;
+          padding: 4px;
+        }
+        #matrixBox .split {
+          flex-wrap: wrap;
+        }
+        #matrixBox h2 {
+          font-size: 15px;
+        }
+        #matrixBox p {
+          font-size: 12px;
+        }
+        .stage .live {
+          justify-content: center;
+        }
+        #live {
+          gap: 3px;
+        }
+        #live span {
+          padding: 4px;
+          font-size: 10px;
+        }
+        .transport {
+          gap: 6px;
+        }
+        #clock {
+          font-size: 10px;
+        }
+        .transport select,
+        .transport button {
+          font-size: 11px;
+        }
+        #play {
+          min-width: 44px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand">
+          <svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true">
+            <rect width="36" height="36" rx="10" fill="#0b756a" />
+            <g
+              stroke="#effffd"
+              stroke-width="2.1"
+              stroke-linejoin="round"
+              stroke-linecap="round"
+              fill="none"
+            >
+              <path
+                d="M6 28h14M11 26l-1-10 7-8 9 6-3 4-6-4-3 4 1 8M25 17l1 4m-3 2 3-2 3 1"
+              />
+              <circle cx="12" cy="17" r="2.5" fill="#0b756a" />
+            </g></svg
+          ><strong>方壳工位仿真</strong><span>方壳产线 / 五款机械臂对比</span>
+        </div>
+        <div class="engine">
+          <em>演示参数 · 未做实机标定</em><i class="dot"></i
+          ><span id="version">正在连接本机 MuJoCo</span>
+        </div>
+      </header>
+
+      <nav id="jobs" aria-label="切换岗位">
+        <button data-job="1"><i>01</i>目检放料</button
+        ><button data-job="2"><i>02</i>清洗机接料</button
+        ><button data-job="3"><i>03</i>清洗机放料</button
+        ><a href="#matrixBox">查看工况对照 ↓</a>
+      </nav>
+      <div id="scope"></div>
+      <div class="bar"><div class="buttons" id="presets"></div></div>
+      <div class="layout">
+        <div class="left">
+          <section class="stage">
+            <div id="view">
+              <div class="top">
+                <div class="row">
+                  <select id="arm" aria-label="切换机械臂"></select
+                  ><span id="phase">正在加载</span>
+                </div>
+                <div class="row">
+                  <button id="cam">夹爪近景</button
+                  ><button id="reset">复位视角</button>
+                </div>
+              </div>
+              <div class="live">
+                <div class="readouts" id="live"></div>
+                <div id="drag">拖动旋转 · 滚轮缩放</div>
+              </div>
+              <div id="mask">加载本机模型…</div>
+            </div>
+            <div class="transport" id="transport">
+              <button id="play">暂停</button
+              ><input
+                type="range"
+                id="seek"
+                aria-label="时间轴"
+                value="0"
+                min="0"
+                max="305"
+              /><span id="clock">0.00 / 6.10 s</span
+              ><select id="speed" aria-label="播放速度">
+                <option value=".25">0.25×</option>
+                <option value=".5">0.5×</option>
+                <option selected value="1">1×</option>
+                <option value="2">2×</option></select
+              ><button id="replay">重播</button>
+            </div>
+          </section>
+          <section class="panel" id="score">
+            <div id="compare">
+              <div class="results th">
+                <span>机型 · 点击切换</span><span>通过件</span
+                ><span>提起 <small>mm</small></span
+                ><span>滑移 <small>mm</small></span
+                ><span>落位误差 <small>mm</small></span
+                ><span>综合判定</span>
+              </div>
+              <div id="rows"></div>
+            </div>
+            <div id="metrics" class="metrics" hidden></div>
+            <div aria-live="polite">
+              <div class="summary">
+                <span id="verdict" class="tag">准备中</span
+                ><span id="desc">加载完成后将自动开始取放。</span
+                ><button id="jump" hidden></button>
+              </div>
+              <div id="items" hidden></div>
+            </div>
+          </section>
+        </div>
+        <aside class="panel" id="params">
+          <div class="split">
+            <h2>调节参数</h2>
+            <div class="actions">
+              <button class="text" id="export" disabled>导出对比 CSV</button
+              ><button class="text" id="default">恢复默认</button>
+            </div>
+          </div>
+          <div class="switch">
+            <button id="task">取放参数</button
+            ><button id="station">工位参数</button
+            ><button id="manual">关节试动</button
+            ><button id="control">控制参数</button>
+          </div>
+          <div id="kind" hidden></div>
+          <div id="fields"></div>
+          <div id="gain" hidden></div>
+          <span id="facts"></span>
+          <div id="loadLine"></div>
+          <div id="tip"></div>
+          <button id="run">重新运行取放</button>
+          <div id="calc">拖动滑块或输入数值，稍停后自动重算</div>
+        </aside>
+      </div>
+
+      <section class="panel" id="matrixBox">
+        <div class="split">
+          <h2 id="matrixTitle">工况对照</h2>
+          <a id="downloadCases" href="/cases.csv" download="三工位工况对照.csv"
+            >下载三岗预设 CSV ↓</a
+          >
+        </div>
+        <div class="switch" style="max-width: 330px">
+          <button id="example" aria-pressed="true">典型工况</button
+          ><button id="distance" aria-pressed="false">工位距离测试</button>
+        </div>
+        <p id="matrixLegend">
+          每格对应一次固定预设实验。点击任意结果可加载该工况并重算五款。自定义调参只更新上方实时表。
+        </p>
+        <div id="matrixWrap"><table id="matrix"></table></div>
+      </section>
+      <footer>
+        <details>
+          <summary>通过标准、工位假设和模型来源</summary>
+          <p>
+            <b>范围</b>：纯本地 MuJoCo
+            仿真。各机型独立求取垂直姿态轨迹，夹持只靠接触和摩擦。轨迹无解表示本次求解器和安装姿态下未找到合规解。超出额定负载或初始几何冲突时跳过实验。额定值仅用于排除明显超载，未校核实际重心、腕矩及厂商负载曲线。
+          </p>
+          <p>
+            <b>工位</b>：三个工位的尺寸均为假设，取放面等高。分格盘沿 X
+            轴排列，间距 132
+            mm，目检线用静止接收位代替。接料从母篮出料，放料从已停靠的周转车入篮。子篮为
+            124 × 88 × 44 mm 刚性盒体加 52 × 36 × 56 mm
+            夹持块，质量包含货物。母篮端隙沿 X 轴，Y 轴单侧余量固定 12
+            mm。篮壁几何均参与碰撞。未模拟整母篮起吊、流水线驱动、换车、读卡、视觉、PLC
+            和实测产能。
+          </p>
+          <p>
+            <b>判定</b>：双指夹持时最大提起高度达到目标
+            90%，横移期间高度至少为目标 80%，双指接触时间占比至少
+            99%。夹紧后相对夹指平面的最大切向滑移不超过 2
+            mm，双指接触不可连续丢失 10 ms。最后 0.25
+            秒必须松开、落到对应底板并保持静止，满足设定的水平误差、姿态偏差 ≤
+            3°、高度误差 &lt; 1
+            mm。已建模干涉及超限均计失败。异常定位按钮跳到首次记录的干涉或滑移附近。
+          </p>
+          <p>
+            <b>连续放料</b
+            >：全部工件在同一个物理世界中自由运动，每次放料后空爪回到下一格，先前已放的工件仍需保持稳定。全部件通过才算通过。多件汇总取最小夹持提起高度、最大滑移和最大最终水平误差，任一件未落在对应底板则显示未落位。点击单件可查看该件。1
+            倍动作时，单循环 6.1 秒，另计件间返回 1.4
+            秒。播放倍率只改变观看速度。
+          </p>
+          <p>
+            <b>工件与机械臂</b>：方壳为 96 × 36 × 100 mm
+            刚体外包盒，未建模薄壁压伤、油膜或水膜。统一使用约 0.50 kg
+            平行夹具，工具中心与法兰相距 125.8
+            mm，假设直接安装，未计转接板、线缆。夹爪用简化碰撞盒，连杆用凸包，忽略部分共轴件碰撞。单指上限为驱动力上限，画面为两指法向接触力合计。六轴使用原厂模型几何、惯量和关节限制，以及相同的假设控制增益与理想重力补偿，步长
+            1 ms。PiPER J5 默认 ±69.9°，扩至 ±75° 仅作敏感性测试。CS612（近似
+            CS612F）未验证 F
+            版腕部惯量、六维力传感器和实际力控性能。手动补偿没有接入图像识别。
+          </p>
+          <p id="sources"></p>
+        </details>
+        <span id="modelNote"
+          >仅用于方案筛选 · 无真机控制　<a
+            href="/credits"
+            target="_blank"
+            rel="noopener"
+            >模型与许可</a
+          ></span
+        >
+      </footer>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

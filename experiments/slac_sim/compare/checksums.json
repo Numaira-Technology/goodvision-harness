@@ -1,0 +1,366 @@
+[
+  {
+    "id": "piper",
+    "file": "meshes/base_link.STL",
+    "blob": "e8994c1c2afa33c6b3081b6cc19ae65d5e129820",
+    "source": "https://github.com/agilexrobotics/piper_ros/blob/ac41fcbcdda598f01b51cf6175ed9a24d0dacadc/src/piper_description/meshes/base_link.STL",
+    "sha256": "fd4a3d6d0266205fe3f725f048645be66592c23564db22e08b0807d5569b2c64"
+  },
+  {
+    "id": "piper",
+    "file": "meshes/gripper_base.STL",
+    "blob": "28daca350341e095609ccc03c5e01e751469f84b",
+    "source": "https://github.com/agilexrobotics/piper_ros/blob/ac41fcbcdda598f01b51cf6175ed9a24d0dacadc/src/piper_description/meshes/gripper_base.STL",
+    "sha256": "2895bfa6f1eef2d0ad2cb9dfdedd5f6c760ec07388bcde2b4d1e412e1189c9cb"
+  },
+  {
+    "id": "piper",
+    "file": "meshes/link1.STL",
+    "blob": "ae7c69e8c8ea7544e6754c5fdf4dbb70b36bc64d",
+    "source": "https://github.com/agilexrobotics/piper_ros/blob/ac41fcbcdda598f01b51cf6175ed9a24d0dacadc/src/piper_description/meshes/link1.STL",
+    "sha256": "9ee6e1d67c0241f42a0dbaf5c676d19230375ed078ee1943bb8c4c37ab303d14"
+  },
+  {
+    "id": "piper",
+    "file": "meshes/link2.STL",
+    "blob": "6ba4adce1db17ce6254975bc3bc3d6184563fb99",
+    "source": "https://github.com/agilexrobotics/piper_ros/blob/ac41fcbcdda598f01b51cf6175ed9a24d0dacadc/src/piper_description/meshes/link2.STL",
+    "sha256": "0d37675b699b643f2e15348de99aed535fac10dc5f09a79b8e4b0acfaf4e0378"
+  },
+  {
+    "id": "piper",
+    "file": "meshes/link3.STL",
+    "blob": "481f682b9c3dbc4aff4202cafd33db0887d42c68",
+    "source": "https://github.com/agilexrobotics/piper_ros/blob/ac41fcbcdda598f01b51cf6175ed9a24d0dacadc/src/piper_description/meshes/link3.STL",
+    "sha256": "e8ae51f17c0c7f6d67b753922e2cc269f5e8372a65734f859231639a64fe8fad"
+  },
+  {
+    "id": "piper",
+    "file": "meshes/link4.STL",
+    "blob": "6076bb9e7a05cff1473d06d1f66a514de3971f46",
+    "source": "https://github.com/agilexrobotics/piper_ros/blob/ac41fcbcdda598f01b51cf6175ed9a24d0dacadc/src/piper_description/meshes/link4.STL",
+    "sha256": "efa33022976218f246f736a6133494b5d0e5486e8b50b52900c42f285ae85558"
+  },
+  {
+    "id": "piper",
+    "file": "meshes/link5.STL",
+    "blob": "ab9f523252b7a6d61fb7cb7731d587af98201ecf",
+    "source": "https://github.com/agilexrobotics/piper_ros/blob/ac41fcbcdda598f01b51cf6175ed9a24d0dacadc/src/piper_description/meshes/link5.STL",
+    "sha256": "a1c69d1c7f6f8c60e2c82331c0f444725200ed4053d3e5ec23aa82cb5db5b29f"
+  },
+  {
+    "id": "piper",
+    "file": "meshes/link6.STL",
+    "blob": "b879dc1ed61aa4503ccd50561d52cb22b13237fd",
+    "source": "https://github.com/agilexrobotics/piper_ros/blob/ac41fcbcdda598f01b51cf6175ed9a24d0dacadc/src/piper_description/meshes/link6.STL",
+    "sha256": "88374973bc3bd9e7389b5853cd6e555af9731c30b658b1ee6f85be34a126cb92"
+  },
+  {
+    "id": "piper",
+    "file": "meshes/link7.STL",
+    "blob": "a30d8f2e44a81db32a1f7a0e06eb87416b5cb60a",
+    "source": "https://github.com/agilexrobotics/piper_ros/blob/ac41fcbcdda598f01b51cf6175ed9a24d0dacadc/src/piper_description/meshes/link7.STL",
+    "sha256": "475a7d8db056524d7659fadf5a2c307d62791047b6214d733dfc7846ed1c613d"
+  },
+  {
+    "id": "piper",
+    "file": "meshes/link8.STL",
+    "blob": "be37a66e4cfce7c4254ce817f4fb2c51f44a5701",
+    "source": "https://github.com/agilexrobotics/piper_ros/blob/ac41fcbcdda598f01b51cf6175ed9a24d0dacadc/src/piper_description/meshes/link8.STL",
+    "sha256": "3f88d534a85e28a33ef7d2061adacbd1d25214aa9325f9e464aad0f9e4b74606"
+  },
+  {
+    "id": "piper",
+    "file": "piper_description.urdf",
+    "blob": "1ddebd7d10e1c4f9901923449f2992cc4a03fd5c",
+    "source": "https://github.com/agilexrobotics/piper_ros/blob/ac41fcbcdda598f01b51cf6175ed9a24d0dacadc/src/piper_description/urdf/piper_description.urdf",
+    "sha256": "c1a5c29ae9b91160557ed02bddd47365a71f0eb1653abb4997eb34f124021486"
+  },
+  {
+    "id": "elite",
+    "file": "LICENSE",
+    "blob": "d645695673349e3947e8e5ae42332d0ac3164cd7",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/LICENSE",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  {
+    "id": "elite",
+    "file": "config/cs66/default_kinematics.yaml",
+    "blob": "0049e25e148b640947e08a5557ba97cbb56363d2",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/config/cs66/default_kinematics.yaml",
+    "sha256": "c0f7d616e26d948952e6ee6cc61eb9e847b1d4a5bfee6a30bd8e68f393269ba5"
+  },
+  {
+    "id": "elite",
+    "file": "config/cs66/joint_limits.yaml",
+    "blob": "f192eb5f3aebd9bd8133cc56365c6ff574eaf6c0",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/config/cs66/joint_limits.yaml",
+    "sha256": "7a68750330f13cc1a6df7703ecf9ba3bd316b4ea89d600e1735b997bd36ff5ad"
+  },
+  {
+    "id": "elite",
+    "file": "config/cs66/physical_parameters.yaml",
+    "blob": "f52800a449ca8cebca5de465b6fb17bc87bb8599",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/config/cs66/physical_parameters.yaml",
+    "sha256": "29291c60127a277803c0e907046f8c72afd55ad73609fc0462b6d8c571adc75b"
+  },
+  {
+    "id": "elite",
+    "file": "config/cs66/visual_parameters.yaml",
+    "blob": "3190c07bdb6e6541b2cd7b2f00d029028741a771",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/config/cs66/visual_parameters.yaml",
+    "sha256": "201eb217d2a676a3394174c6124f8c84270a2a093bb7d4f34c2686f74689b656"
+  },
+  {
+    "id": "elite",
+    "file": "meshes/cs66/collision/base.stl",
+    "blob": "62a728f8c031b1e27d7d462d4d4fafedc7e71d8e",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/meshes/cs66/collision/base.stl",
+    "sha256": "3df9a06bcc0ddab3261080083967353ad11ca9da529dffa4badfb45f37320fd2"
+  },
+  {
+    "id": "elite",
+    "file": "meshes/cs66/collision/forearm.stl",
+    "blob": "95349e9414851197c31642a6b24a850ae151d809",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/meshes/cs66/collision/forearm.stl",
+    "sha256": "b8283da1ce885349f93fdcc5ab0727b46ef74f586672dd791944ab1784352dc4"
+  },
+  {
+    "id": "elite",
+    "file": "meshes/cs66/collision/shoulder.stl",
+    "blob": "c53e0e367e2d1a8a34cc4e350bf3d1086648d164",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/meshes/cs66/collision/shoulder.stl",
+    "sha256": "f1e5ffd56bd687192cec8992c9c52048e9c91ecfb0516eec32f8d2c411915318"
+  },
+  {
+    "id": "elite",
+    "file": "meshes/cs66/collision/upperarm.stl",
+    "blob": "9e0b5ffb362c0e8d84002278cd9b74422de06a49",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/meshes/cs66/collision/upperarm.stl",
+    "sha256": "d97e73a597603b38aa33c15dbcbdb4510e3cd7efd4dd57f9af6f692903624298"
+  },
+  {
+    "id": "elite",
+    "file": "meshes/cs66/collision/wrist1.stl",
+    "blob": "675ef0101fdd7a947be003a4dcbb2fc00dcd0a70",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/meshes/cs66/collision/wrist1.stl",
+    "sha256": "43128da46d9ba869d496ee484bfbac94f731849622576365673ed4043b740564"
+  },
+  {
+    "id": "elite",
+    "file": "meshes/cs66/collision/wrist2.stl",
+    "blob": "179b34a87832dbe8a54ad955cee7e4de390d7ed0",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/meshes/cs66/collision/wrist2.stl",
+    "sha256": "d9579adb0c9da22c789294f98d9e4c5dabdf1e9d78cc74bc981d7f84a8049bcc"
+  },
+  {
+    "id": "elite",
+    "file": "meshes/cs66/collision/wrist3.stl",
+    "blob": "a39f12ac6940db630092ffe1c3119750bca17afa",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/meshes/cs66/collision/wrist3.stl",
+    "sha256": "b63da57a47516c29980c2d837a5da2187a76fc23aa50e324d1f73178223a8226"
+  },
+  {
+    "id": "elite",
+    "file": "urdf/cs_macro.xacro",
+    "blob": "17ad79f18a7d5d51e393010f6bf44b982632c255",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/urdf/cs_macro.xacro",
+    "sha256": "5212fbda656105c1c5a0f972af3191ddcb74dac0f4b618e0ed7d1f1433e7c3ec"
+  },
+  {
+    "id": "elite",
+    "file": "urdf/inc/cs_common.xacro",
+    "blob": "a24a0ffb6e272e6567a88d81792e7a4b474ef25c",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/urdf/inc/cs_common.xacro",
+    "sha256": "6976c3ad2c0724b13f77a578571b61ae2bba9a8f4df9195ee31e0c5f47f0c281"
+  },
+  {
+    "id": "jaka",
+    "file": "src/jaka_description/meshes/jaka_zu5_meshes/Link1.STL",
+    "blob": "e242fc114f043426bace58d89d069add8c65fea6",
+    "source": "https://github.com/JAKARobotics/jaka_ros2/blob/8b68a93c2761cf513ff7192ca8ac052c25262cac/src/jaka_description/meshes/jaka_zu5_meshes/Link1.STL",
+    "sha256": "50bfa8f985bdba2f7ee1614221891978434dae4967fb0f526a00d42d4f7d7390"
+  },
+  {
+    "id": "jaka",
+    "file": "src/jaka_description/meshes/jaka_zu5_meshes/Link2.STL",
+    "blob": "09a40dbd9f089c08ac3e359fe14d5cce9b38ab80",
+    "source": "https://github.com/JAKARobotics/jaka_ros2/blob/8b68a93c2761cf513ff7192ca8ac052c25262cac/src/jaka_description/meshes/jaka_zu5_meshes/Link2.STL",
+    "sha256": "c4d67755dabdf61abcc57d86b052aac0a4aaf4040f138d4301a1938f26ec6f9e"
+  },
+  {
+    "id": "jaka",
+    "file": "src/jaka_description/meshes/jaka_zu5_meshes/Link3.STL",
+    "blob": "44388cc867ee8b53d94546cb5cbf84b20b831222",
+    "source": "https://github.com/JAKARobotics/jaka_ros2/blob/8b68a93c2761cf513ff7192ca8ac052c25262cac/src/jaka_description/meshes/jaka_zu5_meshes/Link3.STL",
+    "sha256": "738ad0c74bbf5bf046fa50bc2e5eec1c5f5aa3c869dccfec7b0cea2e7c67da23"
+  },
+  {
+    "id": "jaka",
+    "file": "src/jaka_description/meshes/jaka_zu5_meshes/Link4.STL",
+    "blob": "f0aa45d93a53738df823dafe9dcc9622aed9f642",
+    "source": "https://github.com/JAKARobotics/jaka_ros2/blob/8b68a93c2761cf513ff7192ca8ac052c25262cac/src/jaka_description/meshes/jaka_zu5_meshes/Link4.STL",
+    "sha256": "153243a1ea6dbd0ad6e34705998d127a5860ec795619bdebec9562d68c9eb207"
+  },
+  {
+    "id": "jaka",
+    "file": "src/jaka_description/meshes/jaka_zu5_meshes/Link5.STL",
+    "blob": "0a6528702fcd32e0ce5411ff168ed6ecbc67258c",
+    "source": "https://github.com/JAKARobotics/jaka_ros2/blob/8b68a93c2761cf513ff7192ca8ac052c25262cac/src/jaka_description/meshes/jaka_zu5_meshes/Link5.STL",
+    "sha256": "b961f75a3779a78fceb95d4fb9aacf82288c75ed2e851ff8a722c67f16c79c82"
+  },
+  {
+    "id": "jaka",
+    "file": "src/jaka_description/meshes/jaka_zu5_meshes/Link6.STL",
+    "blob": "4eba312fec5aa5cd8a0c04a46425cdb9d3b6ce1a",
+    "source": "https://github.com/JAKARobotics/jaka_ros2/blob/8b68a93c2761cf513ff7192ca8ac052c25262cac/src/jaka_description/meshes/jaka_zu5_meshes/Link6.STL",
+    "sha256": "cd84d38969db32be45bbe8d78ecda8f2ca534ddbdc1d6660f99fc503dfa60146"
+  },
+  {
+    "id": "jaka",
+    "file": "src/jaka_description/meshes/jaka_zu5_meshes/link0.STL",
+    "blob": "bac8dd2d59eda2ce056d00911d5a67f79e1349db",
+    "source": "https://github.com/JAKARobotics/jaka_ros2/blob/8b68a93c2761cf513ff7192ca8ac052c25262cac/src/jaka_description/meshes/jaka_zu5_meshes/link0.STL",
+    "sha256": "5a56269fdcf8b26d41db688784813e5ef4f09466f37d87970b1b06b743f89a6f"
+  },
+  {
+    "id": "jaka",
+    "file": "src/jaka_description/urdf/jaka_zu5.urdf",
+    "blob": "69c44a145a3cd7f78818805d36dc545e6eb64b4e",
+    "source": "https://github.com/JAKARobotics/jaka_ros2/blob/8b68a93c2761cf513ff7192ca8ac052c25262cac/src/jaka_description/urdf/jaka_zu5.urdf",
+    "sha256": "5c290d924c92e3b5cff2da1abfa76f1a32e0fe9146a76b4f5666875fae48ea5b"
+  },
+  {
+    "id": "aubo",
+    "file": "meshes/aubo_iS7/collision/link0.STL",
+    "blob": "8ee490cced5acc62c85b23bbe88624ce399309fd",
+    "source": "https://github.com/AuboRobot/aubo_description/blob/47fa5e02fa873f27f7e812d31f31e3f4cf5e56b1/meshes/aubo_iS7/collision/link0.STL",
+    "sha256": "fc70e195eeb2e9281e17fc2f32bb418fbca28f7460919902ea2b86a3eef62d6c"
+  },
+  {
+    "id": "aubo",
+    "file": "meshes/aubo_iS7/collision/link1.STL",
+    "blob": "00bf11a8b41728f098f46339baf0ae5208bbe346",
+    "source": "https://github.com/AuboRobot/aubo_description/blob/47fa5e02fa873f27f7e812d31f31e3f4cf5e56b1/meshes/aubo_iS7/collision/link1.STL",
+    "sha256": "b068360a0c5241568ea8f78a2523c059e96cc954b5a4f4e06c184189bcb6095b"
+  },
+  {
+    "id": "aubo",
+    "file": "meshes/aubo_iS7/collision/link2.STL",
+    "blob": "44fedeb0098a1ad422c221778a4db51200974ba7",
+    "source": "https://github.com/AuboRobot/aubo_description/blob/47fa5e02fa873f27f7e812d31f31e3f4cf5e56b1/meshes/aubo_iS7/collision/link2.STL",
+    "sha256": "a887276a3c3241c06cca8b41e86c6dd77496991a9fe29aaec7e83ec5aee0c361"
+  },
+  {
+    "id": "aubo",
+    "file": "meshes/aubo_iS7/collision/link3.STL",
+    "blob": "35e7f691864f0a3b1e145ce3477e858e6ffc777a",
+    "source": "https://github.com/AuboRobot/aubo_description/blob/47fa5e02fa873f27f7e812d31f31e3f4cf5e56b1/meshes/aubo_iS7/collision/link3.STL",
+    "sha256": "92b2a48d0e3df35c344725066ccc00e8eb302d83a8037776915482c37ce91ce6"
+  },
+  {
+    "id": "aubo",
+    "file": "meshes/aubo_iS7/collision/link4.STL",
+    "blob": "36a9e4a54f321518714369aacdf0fe49e6ed9e37",
+    "source": "https://github.com/AuboRobot/aubo_description/blob/47fa5e02fa873f27f7e812d31f31e3f4cf5e56b1/meshes/aubo_iS7/collision/link4.STL",
+    "sha256": "8922499305bc14a58823b3726b540c5e809a7771ef418823db915bc0b224db1b"
+  },
+  {
+    "id": "aubo",
+    "file": "meshes/aubo_iS7/collision/link5.STL",
+    "blob": "e527bb6be9593812604c0c25891e9d25298393ef",
+    "source": "https://github.com/AuboRobot/aubo_description/blob/47fa5e02fa873f27f7e812d31f31e3f4cf5e56b1/meshes/aubo_iS7/collision/link5.STL",
+    "sha256": "859f746bf0ab64a84db7ffe52f04a346be03bd075b6f1b18b2a267fc57bc0ae2"
+  },
+  {
+    "id": "aubo",
+    "file": "meshes/aubo_iS7/collision/link6.STL",
+    "blob": "2e9c032e5ef9830d13190285898f0b11f74971cc",
+    "source": "https://github.com/AuboRobot/aubo_description/blob/47fa5e02fa873f27f7e812d31f31e3f4cf5e56b1/meshes/aubo_iS7/collision/link6.STL",
+    "sha256": "e319fd5d4e51c1a5289cc79abafcb5b2a7952897059df428855dad5d60ebd2ab"
+  },
+  {
+    "id": "aubo",
+    "file": "urdf/aubo_iS7.urdf",
+    "blob": "e4b7937b71871b6c69838f007f25aa6e776961b2",
+    "source": "https://github.com/AuboRobot/aubo_description/blob/47fa5e02fa873f27f7e812d31f31e3f4cf5e56b1/urdf/aubo_iS7.urdf",
+    "sha256": "a5e66f53ba36328630a1ff6ed3119d5573a6ec58cbfe24fdca16daf46d2fb281"
+  },
+  {
+    "id": "elite",
+    "file": "config/cs612/default_kinematics.yaml",
+    "blob": "07c7af8ea849822181dd10b9b847290299d942b2",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/config/cs612/default_kinematics.yaml",
+    "sha256": "35082d726821e4d4e26e30e66f9d4b71dcf64efa75e90df69773b4dc8f6e7657"
+  },
+  {
+    "id": "elite",
+    "file": "config/cs612/joint_limits.yaml",
+    "blob": "5fc0ebb59f4bd684d0747733391dba29a13b38d7",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/config/cs612/joint_limits.yaml",
+    "sha256": "eeae9c92746ae42a26fed83e80394c2852647b31427617a4b7cd218d5d6bc3ae"
+  },
+  {
+    "id": "elite",
+    "file": "config/cs612/physical_parameters.yaml",
+    "blob": "80f042a280086a79d26414709cf92bbb8a2ebe6a",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/config/cs612/physical_parameters.yaml",
+    "sha256": "0e1f45e823ec72b246eeda61d3f3cf30d496cddeddc6158c08ce60f41cecedb0"
+  },
+  {
+    "id": "elite",
+    "file": "config/cs612/visual_parameters.yaml",
+    "blob": "50c6781e29af03ccf22a4e53540e935102d9fac1",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/config/cs612/visual_parameters.yaml",
+    "sha256": "160fd1e28ea89eb18ac124034c484bb189b992997ff029609525482bdf81b92e"
+  },
+  {
+    "id": "elite",
+    "file": "meshes/cs612/collision/base.stl",
+    "blob": "c4d87988da56a2ddb185afc476d9a637fe8daad8",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/meshes/cs612/collision/base.stl",
+    "sha256": "fde32aaec83a9216a78dc83c2a1371826aa0a414d4448e3a1fbaa6d0c5605baa"
+  },
+  {
+    "id": "elite",
+    "file": "meshes/cs612/collision/forearm.stl",
+    "blob": "da786bd627b2fe13d31ff34efab2303832ef384c",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/meshes/cs612/collision/forearm.stl",
+    "sha256": "ad877d8a96a3ef3c2caf2df1690ae568c300f66a38985bb6e2f4ce23d4cbcafd"
+  },
+  {
+    "id": "elite",
+    "file": "meshes/cs612/collision/shoulder.stl",
+    "blob": "5d5e6a14dde6eb9b8723e4042a8bddb8f3648613",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/meshes/cs612/collision/shoulder.stl",
+    "sha256": "647925b7bc3f18573a665c05a558f7779cee32c037d536082142043e014a2ae5"
+  },
+  {
+    "id": "elite",
+    "file": "meshes/cs612/collision/upperarm.stl",
+    "blob": "5967c2f050dee293e407ef8bbd2281b7d87e915f",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/meshes/cs612/collision/upperarm.stl",
+    "sha256": "e322e09ec23403f8530c69443ec2ea1d297e4852ff9f8f5d58253c1edb98b09e"
+  },
+  {
+    "id": "elite",
+    "file": "meshes/cs612/collision/wrist1.stl",
+    "blob": "09fd593666f7f53ddb8f518cb2e3c66f8d4f2f7b",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/meshes/cs612/collision/wrist1.stl",
+    "sha256": "856f0eb5e7c642992e573aed9b08ccd2d801571d83bdb97959b1933ffc3ad18d"
+  },
+  {
+    "id": "elite",
+    "file": "meshes/cs612/collision/wrist2.stl",
+    "blob": "42384a673f598e829c9512eb06125afb596a51e7",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/meshes/cs612/collision/wrist2.stl",
+    "sha256": "db578f971581dc3e5afff7f75cd96bfc3457512ce360f76ae9f0aa677330eb4f"
+  },
+  {
+    "id": "elite",
+    "file": "meshes/cs612/collision/wrist3.stl",
+    "blob": "a2497ed6e3f4d3ac6542008f95ca504f8106c45c",
+    "source": "https://github.com/EliteRobots/Elite_Robots_CS_ROS2_Description/blob/bb8ca600424c5b47e3e41d93d92e320506305f98/meshes/cs612/collision/wrist3.stl",
+    "sha256": "c747c8ffe9f9eb681d4b2e4e28f8be1d93b4dbe30e1b0a7129ec76b449fb32ac"
+  }
+]
