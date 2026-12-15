@@ -1,0 +1,60 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>翔安 T1 · 从建模到巡逻视频</title>
+<style>
+*{box-sizing:border-box}body{background:#f6f6f1;color:#172e36;font:16px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;margin:0}main{max-width:1120px;margin:auto;padding:32px 4vw 90px}h1{font-size:clamp(27px,4vw,43px);letter-spacing:-.035em;margin:0 0 18px}h2{font-size:23px;margin:0 0 9px}p{margin:6px 0 16px}small,summary,a{color:#00675f}small{font-weight:650;letter-spacing:.09em}a{text-underline-offset:4px}nav{display:flex;flex-wrap:wrap;gap:8px}button{font:inherit;cursor:pointer;color:inherit;background:transparent;border:1px solid #c0cfcc;border-radius:8px;padding:7px 14px}button[aria-pressed=true]{background:#153e45;color:white;border-color:#153e45}section{padding:32px 0;border-bottom:1px solid #c0cfcc}figure{margin:0}img,video{display:block;width:100%;border-radius:9px;background:#dce4e2}figcaption{font-size:14px;margin:8px 0;color:#415b63}article{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:16px}.crop{aspect-ratio:1440/940;overflow:hidden;position:relative;border-radius:9px;background:#dae0df}.crop img{position:absolute;max-width:none;width:510.75%;left:-205.38%;top:-397.8%;border-radius:0}summary{cursor:pointer}dl{display:grid;grid-template-columns:minmax(125px,23%) 1fr;margin:14px 0}dd,dt{padding:11px 0;border-top:1px solid #c0cfcc;margin:0}dt{font-weight:650}video{margin:16px 0}strong{color:#00675f} @media(max-width:690px){article{grid-template-columns:1fr}dl{display:block}dd{border:none;padding-top:0}button{padding:5px 10px}main{padding-top:20px}}
+</style>
+<main>
+<small>厦门翔安国际机场　 /　 T1 出发厅</small>
+<h1>从一座值机岛到一段巡逻视频</h1>
+<nav><a href="#scene">① 看场景</a>　<a href="#go1">② 跟着 Go1 看人</a>　<a href="#pipeline">③ 看数据怎么走</a></nav>
+<section id="scene">
+<h2>①　同一个区域，实拍和建模差在哪？</h2>
+<p>参考图和模型的拍摄位置不同。先看轮廓、反光和遮挡，再看设备细节。</p>
+<nav id="modes"><button aria-pressed="true">服务台正面</button><button aria-pressed="false">F 岛全景</button><button aria-pressed="false">柜台设备</button></nav>
+<article>
+<figure><div class="crop"><img id="photo" src="xiangan-reference/05-值机岛与环形屏.jpg" alt="实拍参考图局部"></div><figcaption id="ref"></figcaption></figure>
+<figure><a id="large" href="xiangan-studio/view-6.png"><img id="model" src="xiangan-studio/view-6.png" alt="新版 WebGL 漫游"></a><figcaption id="cap"></figcaption></figure>
+</article>
+<p id="note"></p><a id="roam" href="xiangan-studio/XiangAn-T1.html#6">进入新版漫游 ↗</a>　按 C 切换视高，拖动环视。<br>
+<details><summary>展开完整实拍参考图集</summary><img loading="lazy" src="xiangan-reference/05-值机岛与环形屏.jpg" alt="值机岛照片索引"></details>
+</section>
+<section id="go1">
+<h2>②　左边摔倒，右边站立。机器狗走的是同一条路。</h2>
+<p>旧版 WebGL 回放使用 MuJoCo 算出的相机轨迹。留意画面中的地板起伏和人物手脚。左右两边的 300 帧相机位置与朝向逐帧相同。</p>
+<video controls playsinline preload="metadata" poster="xiangan-unified/preview.jpg" src="xiangan-unified/compare.mp4"></video>
+<nav><button data-t="0">从头看</button><button data-t="3.07">摔倒开始 · 3.07 秒</button><button data-t="4.2">落地后 · 4.2 秒</button></nav>
+<p>人物动作由骨骼脚本生成。身体还是临时模型，手臂位置经过视觉修正。两段视频已经过数据流程，尚未做模型识别评测。</p>
+<a href="xiangan-unified/fall/replay.html">打开旧版 3D 巡逻回放 ↗</a>
+</section>
+<section id="pipeline">
+<h2>③　场景、物理和渲染各自负责什么？</h2>
+<dl>
+<dt>场景搭建</dt><dd>布局文件确定柱子、柜台、灯具的位置和编号。剧本指定路线、人物和事件。</dd>
+<dt>MuJoCo</dt><dd>计算 Go1 脚步与机身姿态，每 20 毫秒记录一次相机位姿。静态场景碰撞需要显式启用。</dd>
+<dt>人物</dt><dd>Body 描述外形，Motion 描述动作。骨骼脚本和机器狗轨迹共用时间轴。</dd>
+<dt>OpenUSD</dt><dd>world.usdc 保存场景、光照、相机、人物和事件，支持重复回放。</dd>
+<dt>渲染</dt><dd>Filament 已经用于批量生成。旧版 WebGL 通过适配器回放。新版 WebGL 目前独立运行。Blender Cycles 可用来试做写实参考帧。</dd>
+<dt>视频与标注</dt><dd>加入镜头效果，编码输出。根据可见性记录事件或人物框，交给视频理解流程。</dd>
+</dl>
+<p><strong>接入前需要统一坐标。</strong> 两版都有 6 座岛、138 个柜台。新版岛间距 32 米，仿真布局为 36 米。先共享位置与尺寸，再让碰撞用简化外形，画面用精细外形。</p>
+</section>
+</main>
+<script>
+const q=s=>document.querySelector(s);
+const rows=[
+[250,789,1031,322,6,'看环屏下沿的暗部、柱面亮度和地板反光。实拍地面能看到更细的石材颗粒。'],
+[330,1144,1362,224,4,'看 F 字牌相对环屏的大小、幕墙的亮度和柱距。两边视角不同，需先匹配镜头才能校准尺寸。'],
+[56,1542,487,273,7,'看行李输送口、台面挡板、地面检修盖和不同区域的铺装。近景值得优先补这些轮廓。']];
+function select(i){
+ const [no,x,y,w,v,note]=rows[i],path='xiangan-studio/view-'+v+'.png';
+ Object.assign(q('#photo').style,{width:1900/w*100+'%',left:-x/w*100+'%',top:-y/w*1440/940*100+'%'});
+ q('#ref').textContent='实拍参考　/　图 '+no+' 局部';
+ q('#model').src=path;q('#large').href=path;
+ q('#cap').textContent='新版 WebGL　/　机位 0'+v+'　点击放大';
+ q('#note').textContent=note;q('#roam').href='xiangan-studio/XiangAn-T1.html#'+v;
+ document.querySelectorAll('#modes button').forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+}
+document.querySelectorAll('#modes button').forEach((b,i)=>b.onclick=()=>select(i));select(0);
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{const v=q('video');v.currentTime=+b.dataset.t;v.play()});
+</script></html>

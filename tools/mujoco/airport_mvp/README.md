@@ -13,6 +13,13 @@ model, the people and the event motion; scenes are modular assets placed by
 rules and varied within plausible ranges. The world recording's format is in
 [sim-world-format-20261205.md](../../../docs/architecture/sim-world-format-20261205.md).
 
+For a single-person Xiang'an replay, see the [WebGL patrol pilot](xiangan_web/README.md).
+It pairs a fall with a standing control from the same Go1 camera, exports
+recorded person tracks for `tools/scene_video_run.py` and lets you inspect
+USD instances in free flight. To test static contacts on an existing route,
+pass its matching `--obstacles path/to/world.usdc` to `walk_robot.py`. The
+default gait simulation still uses only the robot and ground.
+
 ## Produce a dataset
 
 ```sh

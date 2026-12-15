@@ -1,0 +1,21 @@
+{
+  "texture": "ambientCG Granite002A, 1K PNG",
+  "url": "https://ambientcg.com/get?file=Granite002A_1K-PNG.zip",
+  "sha256": "fa92393df0f250c6e54501b77ecd5a54f8ce2ac2b517130c3808e77829783a11",
+  "license": "CC0 1.0 (https://docs.ambientcg.com/license/)",
+  "atlas": "4 x 4 tiles, fetch_textures.py",
+  "build": {
+    "tiles": 4,
+    "tile_px": 1024,
+    "grain_repeat": 6,
+    "joint_px": 1,
+    "joint_shade": 0.8,
+    "tile_shade": 0.03,
+    "turns": "half",
+    "roughness_mean": 0.05,
+    "contrast": 0.9,
+    "chroma": 0.5,
+    "normal_strength": 0.1,
+    "lighten": 18
+  }
+}

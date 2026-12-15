@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>厦门翔安国际机场 · T1 出发大厅</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#172732;color:white;font:14px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;user-select:none;overflow:hidden}
+#view{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}#view:active{cursor:grabbing}
+aside{pointer-events:none;position:fixed;inset:0;background:linear-gradient(#09152260,transparent 18%,transparent 77%,#0915227d)}
+header{position:absolute;top:28px;left:32px;display:flex;align-items:center;gap:16px;text-shadow:0 1px 6px #0007}
+header svg{width:44px;height:44px}strong{font-size:19px;font-weight:600;letter-spacing:.09em}small{display:block;font-size:10px;letter-spacing:.18em;margin-top:5px}
+footer{position:absolute;bottom:27px;width:100%;display:grid;justify-items:center;gap:15px}
+nav,#tools,#map{background:#101f2bcc;backdrop-filter:blur(18px);border:1px solid #ffffff40;border-radius:14px;box-shadow:0 6px 22px #0002;pointer-events:auto}
+nav{max-width:96vw;overflow-x:auto}nav,#tools{padding:5px;display:flex;gap:3px}
+button{display:flex;align-items:center;justify-content:center;border:0;color:#fff;background:none;font:inherit;cursor:pointer;gap:9px;padding:11px 17px;border-radius:9px;white-space:nowrap}
+button:hover{background:#ffffff24}button.active{background:#f4f6f5;color:#112435}
+b{font-size:10px;opacity:.66;font-variant-numeric:tabular-nums}
+#tools{position:absolute;right:30px;top:25px}#tools button{padding:8px}button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
+#map{position:absolute;top:88px;right:30px;width:206px;cursor:crosshair}
+#hint{font-size:12px;letter-spacing:.06em;text-shadow:0 1px 4px #000;background:#0a172365;padding:6px 14px;border-radius:24px}
+#loading{position:fixed;inset:0;display:grid;place-items:center;letter-spacing:.12em;background:#142534;text-align:center;padding:20px}
+[hidden]{display:none!important}
+#pad{display:none;pointer-events:auto;touch-action:none;background:#13233999;border:1px solid #fff8;width:104px;height:104px;border-radius:50%;position:absolute;left:26px;bottom:108px;place-items:center}
+#pad i{width:38px;height:38px;background:#fff9;border-radius:50%}
+@media(pointer:coarse){#pad{display:grid}#hint{display:none}}
+@media(max-width:720px){header{top:18px;left:14px;gap:8px}header svg{display:none}strong{font-size:14px}small{font-size:8px}#tools{top:13px;right:12px}#map{right:12px;top:70px;width:155px}nav{max-width:96vw;overflow-x:auto}nav button{font-size:12px;padding:10px 7px}b{display:none}#hint{font-size:10px}footer{bottom:18px}}
+</style>
+<canvas id="view"></canvas>
+<aside>
+<header><svg viewBox="0 0 48 48" fill="none" stroke="white" stroke-width="2.4"><path d="M2 12Q20 16 24 40Q28 16 46 12M2 19Q17 22 20 40M46 19Q31 22 28 40M9 9Q20 10 24 24Q28 10 39 9"/></svg>
+<div><strong>厦门翔安国际机场</strong><small>XIAMEN XIANG'AN · T1 出发大厅</small></div></header>
+<div id="tools"><button id="height" title="切换视高 · C">1.63 m</button>
+<button id="mapBtn" title="平面图 · M" aria-label="平面图"><svg viewBox="0 0 24 24"><path d="M3 5l6-2 6 3 6-2v15l-6 2-6-3-6 2zM9 3v15m6-12v15"/></svg></button>
+<button id="clean" title="隐藏界面 · H" aria-label="隐藏界面"><svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+<button id="full" title="全屏 · F" aria-label="全屏"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></svg></button>
+</div>
+<canvas id="map" width="620" height="306" hidden title="点击空地移动"></canvas>
+<footer><div id="hint">W A S D 移动　·　拖动环视　·　C 切换视高　·　滚轮变焦　·　H 隐藏界面</div><nav></nav></footer>
+<div id="pad"><i></i></div>
+</aside>
+<div id="loading">正在载入翔安 T1 出发大厅…</div>
+<script>
+const loading=document.querySelector('#loading');
+function fail(e){loading.hidden=false;loading.textContent='无法加载场景，请使用支持 WebGL 2 的浏览器。 '+e}
+window.onerror=msg=>fail(msg);
+window.onunhandledrejection=e=>fail(e.reason);
+/* ENGINE */
+/* VIEWER */
+</script>
+</html>

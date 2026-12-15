@@ -43,6 +43,15 @@ def _quat_text(q) -> str:
 def geom(
     prim: Usd.Prim, name: str, matrix: Gf.Matrix4d, material: str, scale: float = 1.0
 ) -> str:
+    kind, size, position, rotation = primitive(prim, matrix, scale)
+    return (
+        f'<geom name="{name}" type="{kind}" pos="{fmt(position)}" '
+        f'quat="{_quat_text(rotation)}" size="{fmt(size)}" material="{material}"/>'
+    )
+
+
+def primitive(prim: Usd.Prim, matrix: Gf.Matrix4d, scale: float = 1.0):
+    """Shape, half sizes, position and orientation shared by all observers."""
     position, rotation, scales = _pose(matrix)
     position = Gf.Vec3d(position) * scale
     if prim.IsA(UsdGeom.Cube):
@@ -80,10 +89,7 @@ def geom(
         raise ValueError(
             f"{prim.GetPath()}: MuJoCo adapter has no geom for {prim.GetTypeName()}"
         )
-    return (
-        f'<geom name="{name}" type="{kind}" pos="{fmt(position)}" '
-        f'quat="{_quat_text(rotation)}" size="{fmt(size)}" material="{material}"/>'
-    )
+    return kind, size, position, rotation
 
 
 def batches(
