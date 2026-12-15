@@ -90,6 +90,7 @@ ISLAND = assets.CheckinIsland(
     pod=assets.Pod(y=-3.35, radius=4.45, wall_radius=2.52),
     ring=assets.Ring(lit=True, end_segments=48, brim_m=0.08, rear_throw_m=2.5),
     kiosk_pitch=1.13,
+    service_fittings=True,
 )
 ISLAND_LOOKS = assets.IslandLooks()
 COUNTER_PITCH_M = ISLAND.counter_pitch
@@ -396,6 +397,45 @@ def ceiling(hall: Hall) -> None:
                 cls="ceiling",
             )
             n += 1
+
+    # Lay paired slot diffusers in the opaque strips between oar wells.
+    # Finishes and sizes are estimates, aligned with the surveyed roof grid.
+    for i, x in enumerate(frange(-L / 2 + 2 * CEILING_BAND_M, L / 2, OAR_PITCH_M / 2)):
+        if abs(x - round(x / OAR_PITCH_M) * OAR_PITCH_M) < OAR_PITCH_M / 4:
+            continue
+        end = A - BOAT.half(x) - W - 1
+        for j, y in enumerate(frange(6, end - 4, 12)):
+            for k, dx in enumerate((-0.094, 0.094)):
+                hall.box(
+                    f"vent_{i}_{j}_{k}",
+                    (x + dx, y, H - 0.016),
+                    (0.048, 3.8, 0.016),
+                    "shutter",
+                    "0.076 .081 .09 1",
+                    cls="ceiling_slat",
+                )
+            for k, dy in enumerate((-4.14, 4.14)):
+                hall.cylinder(
+                    f"roof_trim_{i}_{j}_{k}",
+                    x,
+                    y + dy,
+                    0.13,
+                    0.036,
+                    "screen",
+                    cls="luminaire",
+                    z0=H - 0.036,
+                )
+                hall.cylinder(
+                    f"roof_lens_{i}_{j}_{k}",
+                    x,
+                    y + dy,
+                    0.096,
+                    0.013,
+                    "linear_led",
+                    "1 .88 .73 1",
+                    cls="luminaire",
+                    z0=H - 0.041,
+                )
 
 
 def _subtract(y0: float, y1: float, holes: list[tuple[float, float]]):

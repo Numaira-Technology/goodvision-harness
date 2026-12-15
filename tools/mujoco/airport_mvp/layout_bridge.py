@@ -6,7 +6,7 @@ import math
 
 import world
 from mjcf.geometry import primitive
-from pxr import UsdGeom
+from pxr import Gf, UsdGeom, UsdLux
 
 # The Go1 XML reserves bit 1 for foot/ground contacts and group 3 for body
 # collision geometry. Only the robot's group 3 may touch an obstacle.
@@ -82,6 +82,23 @@ def add_obstacles(spec, stage):
     return names
 
 
+def spots(stage):
+    """USD spotlights with world-space directions and photometric units."""
+    cache = UsdGeom.XformCache()
+    for prim in stage.GetPrimAtPath("/World/Lights").GetChildren():
+        if not prim.IsA(UsdLux.SphereLight):
+            continue
+        transform = cache.GetLocalToWorldTransform(prim)
+        aim = transform.TransformDir(Gf.Vec3d(0, 0, -1)).GetNormalized()
+        yield {
+            "pos": list(transform.ExtractTranslation()),
+            "aim": list(aim),
+            "cd": prim.GetAttribute("goodvision:photometric:intensity").Get(),
+            "half": UsdLux.ShapingAPI(prim).GetShapingConeAngleAttr().Get(),
+            "temp": UsdLux.SphereLight(prim).GetColorTemperatureAttr().Get(),
+        }
+
+
 def web_layout(stage):
     """Serialise bound looks once. Keep the ID and geometry on every instance."""
     instances, materials, images = [], {}, {}
@@ -93,7 +110,12 @@ def web_layout(stage):
             maps = {}
             for role, path in look.textures.items():
                 maps[role] = images.setdefault(path, len(images))
+            nits = 0
+            if "emissiveColor" in look.textures:
+                rgb = world.image_mean_linear(look.textures["emissiveColor"])
+                nits = max(look.glow) / max(1e-6, max(rgb))
             materials[key] = {
+                "screen_nits": nits,
                 "rgb": look.rgb,
                 "opacity": look.opacity,
                 "metallic": look.metallic,
@@ -117,4 +139,5 @@ def web_layout(stage):
         "parts": instances,
         "materials": materials,
         "daylight": world.daylight(stage),
+        "spots": list(spots(stage)),
     }, list(images)

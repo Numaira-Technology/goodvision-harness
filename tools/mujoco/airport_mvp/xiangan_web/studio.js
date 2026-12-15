@@ -1,38 +1,48 @@
-// Camera presets only. Anchor them to the recorded instances, even when
-// reviewing a recording made at another pitch or with a relocated island.
-const map=$('#map'),rad=PI/180,Z=V(0,0,1);
-const pods=layout.parts.filter(p=>/^island_\d+_pod_wall$/.test(p.name));
-const head=pods.at(-1);
-const [fx,fy]=head?.pos||floorPart.pos;
-const first=byName.get(head?.name.replace(/pod_wall$/,'desk_e_0'));
-const [cx,cy]=first?.pos||floorPart.pos;
-const boatY=uniforms.atriumY.value;
-const views=[
-  ['龙舟天窗',originX-8,boatY-26,9,15,66],
-  ['树形柱',originX-29,boatY-7,77,19,74],
-  ['值机大厅',originX+2,fy-20,10,7,65],
-  ['F 值机岛',fx-10,fy-14,30,6,54],
-  ['中央景观',originX-9,boatY+3,17,8,68],
-  ['服务台',fx,fy-12.8,0,3,56],
-  ['柜台细节',cx+4.6,cy-1.75,-44,-1,57]
-];
+// Camera positions, targets and lens are shared with Blender. Keep the
+// 16:9 composition on wider screens and expand vertically for narrower ones.
+const map=$('#map'),rad=PI/180,Z=V(0,0,1),views=clip.cameras;
+const mode=$('#photoMode'),hint=$('#hint'),normalHint=hint.textContent;
+const photos=Array.from(document.querySelectorAll('.photo'));
+let still=false,selected=3;
+function showPhoto(){
+  photos.forEach((img,i)=>img.hidden=!still||i!==selected);
+}
+function setStill(enabled){
+  if(!photos.length)return;
+  still=enabled;
+  document.body.classList.toggle('still',still);
+  mode.textContent=still?'返回漫游':'光追静帧';
+  mode.setAttribute('aria-pressed',String(still));
+  hint.textContent=still?'Blender Cycles　·　左右键切换机位　·　H 隐藏界面　·　P 返回漫游':normalHint;
+  keys.clear();stick=[0,0];drag=null;map.hidden=true;
+  if(still)jump(selected);
+  showPhoto();
+}
+mode.hidden=!photos.length;
+mode.onclick=()=>setStill(!still);
+function lensAngle(i){
+  return 2*Math.atan(18/views[i].lens/Math.min(16/9,innerWidth/innerHeight))/rad;
+}
 let x,y,yaw,pitch,dirty=true,stick=[0,0],drag=null;
 const keys=new Set(),nav=$('nav'),ui=$('aside');
 function jump(i){
-  const [,a,b,r,t,f]=views[i];x=a;y=b;yaw=r*rad;pitch=t*rad;camera.fov=f;
+  selected=i;
+  const pose=views[i];
+  [x,y]=pose.eye;yaw=pose.yaw;pitch=pose.pitch;camera.fov=lensAngle(i);
+  showPhoto();
   nav.querySelectorAll('button').forEach((el,j)=>{
     el.classList.toggle('active',i===j);
     if(i===j)el.scrollIntoView({block:'nearest',inline:'nearest'});
   });
   dirty=true;
 }
-views.forEach(([label],i)=>{
+views.forEach(({title:label},i)=>{
   const b=document.createElement('button');b.innerHTML='<b>0'+(i+1)+'</b>'+label;b.onclick=()=>jump(i);nav.append(b);
 });
 function resize(){
   const ratio=min(devicePixelRatio,1.65,2200/innerWidth);
   renderer.setPixelRatio(ratio);renderer.setSize(innerWidth,innerHeight,false);
-  camera.aspect=innerWidth/innerHeight;
+  camera.aspect=innerWidth/innerHeight;camera.fov=lensAngle(selected);
   renderer.getDrawingBufferSize(uniforms.viewport.value);
   frameTarget.setSize(view.width,view.height);reflection.setSize(Math.floor(view.width*.73),Math.floor(view.height*.73));dirty=true;
 }
@@ -75,7 +85,14 @@ $('#mapBtn').onclick=()=>{map.hidden=!map.hidden;dirty=true};
 $('#clean').onclick=toggle;
 $('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
 onkeydown=e=>{
-  keys.add(e.code);if(e.repeat)return;
+  if(e.repeat)return;
+  if(e.code==='KeyP'){setStill(!still);return}
+  if(still){
+    if(e.code==='ArrowRight')jump((selected+1)%views.length);
+    if(e.code==='ArrowLeft')jump((selected+views.length-1)%views.length);
+    if(e.code==='Escape'){ui.hidden=false;setStill(false)}
+    if(!/^[1-7]$/.test(e.key)&&!['KeyH','KeyF'].includes(e.code))return;
+  }else keys.add(e.code);
   if(/^[1-7]$/.test(e.key))jump(+e.key-1);
   if(e.code==='KeyH')toggle();
   if(e.code==='KeyC')changeHeight();
@@ -119,10 +136,11 @@ function frame(now){
     yaw+=dt*(key('ArrowRight')-key('ArrowLeft'))*1.6;
     pitch+=dt*(key('ArrowUp')-key('ArrowDown'))*1.25;dirty=true;
   }
-  if(dirty){pitch=min(1.52,max(-1.52,pitch));draw();dirty=false}
+  if(dirty&&!still){pitch=min(1.52,max(-1.52,pitch));draw();dirty=false}
   requestAnimationFrame(frame);
 }
 onresize=resize;resize();
 const initialView=Number(location.hash.slice(1));
 jump(Number.isInteger(initialView)&&initialView>=1&&initialView<=views.length?initialView-1:3);
+if(location.hash==='#photo')setStill(true);
 draw();requestAnimationFrame(frame);

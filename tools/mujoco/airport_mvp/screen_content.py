@@ -26,7 +26,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-VERSION = 11  # bump when the drawing changes; files are named with it
+VERSION = 12  # bump when the drawing changes; files are named with it
 PX_PER_M = 128
 MIN_PX = 256  # a small screen's short side, so its text stays legible
 MAX_PX = 8192  # but no picture is raised past this on its long side
@@ -68,7 +68,8 @@ def pixel_size(screen: dict) -> tuple[int, int]:
     side for small screens as long as the long side stays within MAX_PX."""
     short = min(screen["width_m"], screen["height_m"])
     long = max(screen["width_m"], screen["height_m"])
-    scale = min(max(PX_PER_M, MIN_PX / short), max(PX_PER_M, MAX_PX / long))
+    minimum = 768 if screen["content"] == "fids" else MIN_PX
+    scale = min(max(PX_PER_M, minimum / short), max(PX_PER_M, MAX_PX / long))
     return (
         max(1, round(screen["width_m"] * scale)),
         max(1, round(screen["height_m"] * scale)),
@@ -435,26 +436,49 @@ FIDS_ROWS = (
 
 
 def _fids(font_path: Path, w: int, h: int, label: str) -> Image.Image:
-    """A portrait flight-information screen: a blue header, then rows of
-    time, flight, destination and status on dark blue, as on the pod in
-    photo 284."""
-    picture = Image.new("RGB", (w, h), (6, 22, 60))
+    """Landscape departures board with illustrative flights and bilingual headings."""
+    picture = _gradient(w, h, (5, 22, 49), (11, 39, 74))
     draw = ImageDraw.Draw(picture)
-    head = h * 0.1
-    draw.rectangle((0, 0, w, head), fill=XIAMEN_BLUE)
-    _caption(
-        picture, font_path, ("出发航班", "Departures"), WHITE, (0, 0, w, head), 0.5
+    head = h * 0.146
+    draw.rectangle((0, 0, w, head), fill=(12, 91, 161))
+    title = ImageFont.truetype(str(font_path), int(0.082 * h))
+    draw.text(
+        (0.047 * w, 0.066 * h),
+        "出发航班   DEPARTURES",
+        fill=WHITE,
+        font=title,
+        anchor="lm",
     )
-    row = (h - head) / (len(FIDS_ROWS) + 0.5)
-    face = ImageFont.truetype(str(font_path), int(row * 0.42))
-    columns = (0.04, 0.24, 0.5, 0.78)
-    for i, cells in enumerate(FIDS_ROWS):
-        y = head + row * (i + 0.5)
-        if i % 2:
-            draw.rectangle((0, y - row * 0.2, w, y + row * 0.8), fill=(12, 34, 82))
-        for x, text in zip(columns, cells, strict=True):
-            colour = (90, 220, 120) if text == "正在值机" else WHITE
-            draw.text((w * x, y), text, font=face, fill=colour)
+    draw.text((0.955 * w, 0.066 * h), "07:12", fill=WHITE, font=title, anchor="rm")
+    columns = (0.046, 0.202, 0.375, 0.62, 0.782)
+    row = (h - head) / 11.25
+    headings = (
+        "时间  TIME",
+        "航班  FLIGHT",
+        "目的地  DESTINATION",
+        "值机岛  ZONE",
+        "状态  STATUS",
+    )
+    small = ImageFont.truetype(str(font_path), int(row * 0.42))
+    for x, text in zip(columns, headings, strict=True):
+        draw.text(
+            (x * w, head + row * 0.48),
+            text,
+            fill=(157, 201, 232),
+            font=small,
+            anchor="lm",
+        )
+    face = ImageFont.truetype(str(font_path), int(row * 0.59))
+    for i, (time, flight, dest, status) in enumerate(FIDS_ROWS):
+        y = head + row * (i + 1)
+        if i % 2 == 0:
+            draw.rectangle((0, y, w, y + row), fill=(21, 52, 92))
+        values = (time, flight, dest, "C  /  F", status)
+        for x, text in zip(columns, values, strict=True):
+            color = {"正在值机": (99, 239, 173), "计划": (249, 198, 85)}.get(
+                text, WHITE
+            )
+            draw.text((x * w, y + row * 0.44), text, font=face, fill=color, anchor="lm")
     return picture
 
 

@@ -110,6 +110,30 @@ def dragon_boat(
                 euler_deg=(round(tilt, 3), 0.0, 0.0),
                 cls="ceiling_slat",
             )
+    # Two continuous supports follow the ends of the slats. Use their
+    # actual end points so the rails meet the same changing roof profile.
+    for side in (-1, 1):
+        previous = None
+        for n in range(spec.battens_per_side):
+            x = -spec.half_length + (n + 0.5) * pitch
+            if abs(x) > reach - 0.3:
+                continue
+            width = spec.half(x)
+            ends = []
+            for k, distance in enumerate((width, spec.batten_inner * width)):
+                z = spec.hull_z(distance, x, H)
+                point = (x, side * distance, z + 0.056)
+                ends.append(point)
+                if previous:
+                    kit.strut(
+                        f"rail_{FLANK[side]}_{k}_{n}",
+                        previous[k],
+                        point,
+                        0.082,
+                        ("plaster", "0.69 .63 .56 1"),
+                        cls="beam",
+                    )
+            previous = ends
     # V ribs: from the spine along and out to each flank's edge.
     for k, x in enumerate(rib_xs):
         x_end = x + spec.rib_reach

@@ -27,6 +27,8 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from review_views import PRESETS
+
 TOOL = Path(__file__).resolve().parent
 
 
@@ -43,12 +45,14 @@ def _run(step: str, *args) -> None:
     command = [sys.executable, str(TOOL / step), *map(str, args)]
     done = subprocess.run(command, capture_output=True, text=True)
     if done.returncode != 0:
-        raise RuntimeError(f"{step} failed:\n{done.stderr[-2000:]}")
+        raise RuntimeError(f"{step} failed:\n{(done.stdout + done.stderr)[-2000:]}")
 
 
-def build_key(layout, seed, mode, labels_only, web):
+def build_key(layout, seed, mode, labels_only, web, stills=False):
     """Fingerprint authoring inputs, including uncommitted changes."""
-    digest = hashlib.sha256(json.dumps([layout, seed, mode, labels_only, web]).encode())
+    digest = hashlib.sha256(
+        json.dumps([layout, seed, mode, labels_only, web, stills]).encode()
+    )
     for source in sorted(TOOL.rglob("*")):
         if (
             source.suffix in {".py", ".usda", ".js", ".html", ".json"}
@@ -62,13 +66,19 @@ def build_key(layout, seed, mode, labels_only, web):
 
 
 def clip(
-    out: Path, layout: str, seed: int, mode: str, labels_only: bool, web: bool = False
+    out: Path,
+    layout: str,
+    seed: int,
+    mode: str,
+    labels_only: bool,
+    web: bool = False,
+    stills: bool = False,
 ) -> dict:
     """Run one clip's pipeline; return its manifest entry."""
     folder = out / f"{layout}-{seed}"
     run = folder / "run"
     marker = folder / "build.sha256"
-    key = build_key(layout, seed, mode, labels_only, web)
+    key = build_key(layout, seed, mode, labels_only, web, stills)
     required = [
         folder / "world.usdc",
         folder / "scene.json",
@@ -78,6 +88,12 @@ def clip(
         run / "labels.json",
         run / "result.json",
     ]
+    photos = folder / "stills"
+    renders = [
+        photos / f"{name}.{suffix}" for name in PRESETS for suffix in ("png", "sha256")
+    ]
+    if stills:
+        required.extend(renders)
     if not labels_only:
         required.append(run / "walk.mp4")
     if web:
@@ -96,14 +112,19 @@ def clip(
         vary = ["--vary"] if mode == "train" else []
         _run("scenario.py", "--layout", layout, "--seed", seed, "--out", folder, *vary)
         _run("record_world.py", folder, "--go1")
-        if web:
+
+        def viewer(*extra):
             _run(
                 "preview_fall.py",
                 folder / "world.usdc",
                 "--ground-arms",
                 "--out",
                 folder / "web",
+                *extra,
             )
+
+        if web:
+            viewer()
         only = ["--labels-only"] if labels_only else []
         _run(
             "render_route.py",
@@ -114,7 +135,14 @@ def clip(
             folder / "scene.json",
             *only,
         )
-        if build_key(layout, seed, mode, labels_only, web) != key:
+        if stills:
+            _run("render_stills.py", folder / "world.usdc", "--views", *PRESETS)
+            viewer("--stills", photos)
+        elif previous_build:
+            for photo in renders:
+                if photo.with_suffix(".sha256").is_file():
+                    photo.unlink(missing_ok=True)
+        if build_key(layout, seed, mode, labels_only, web, stills) != key:
             raise RuntimeError(
                 "Scene sources changed during production. Rebuild before reuse."
             )
@@ -157,7 +185,14 @@ def main() -> None:
         action="store_true",
         help="Add the Xiang'an interactive viewer and Go1 replay",
     )
+    parser.add_argument(
+        "--stills",
+        action="store_true",
+        help="Render all seven Cycles cameras and embed them in the viewer",
+    )
     args = parser.parse_args()
+    if args.stills:
+        args.web = True
     if args.web and args.layouts != "xiangan-t1":
         parser.error("--web requires --layouts xiangan-t1")
     args.out.mkdir(parents=True, exist_ok=True)
@@ -166,7 +201,13 @@ def main() -> None:
         entries = list(
             pool.map(
                 lambda w: clip(
-                    args.out, w[0], w[1], args.mode, args.labels_only, args.web
+                    args.out,
+                    w[0],
+                    w[1],
+                    args.mode,
+                    args.labels_only,
+                    args.web,
+                    args.stills,
                 ),
                 work,
             )
