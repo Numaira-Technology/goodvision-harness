@@ -4,7 +4,7 @@ The scene the customer will recognise: check-in islands of 23 counters, each
 under a 360-degree LED ring, running in from the landside facade towards the
 dragon-boat skylight, which crosses the building parallel to the facade, with
 domestic security beyond it. The satellite survey fixes the plan: the boat's
-axis 128 m in from the facade, 13 strip skylights (the oars) a side at 18 m
+axis 104 m in from the facade, 13 strip skylights (the oars) a side at 18 m
 pitch, the islands between them. We model the whole 300 m facade, all six
 islands A-F, and the boat, its tips cut by the end walls.
 
@@ -83,22 +83,27 @@ ISLANDS = len(ISLAND_LETTERS)
 # The islands, as the check-in island asset's defaults (assets/checkin.py):
 # 23 counters (stated), 12 on the west row numbered first (photo 284's
 # F13-23 are the other row), 2.2 m apart, the ring 13.3 m across at its head
-# (measured). The ring dark, as one photo shows it (team review 2026-12-06).
-ISLAND = assets.CheckinIsland()
+# (measured). The rounded service desk projects into
+# the apron. Its return clears the first desk and the column passes through
+# its centre. Display, collision and the patrol share these dimensions.
+ISLAND = assets.CheckinIsland(
+    pod=assets.Pod(y=-3.35, radius=4.45, wall_radius=2.52),
+    ring=assets.Ring(lit=True, end_segments=48, brim_m=0.08),
+    kiosk_pitch=1.13,
+)
 ISLAND_LOOKS = assets.IslandLooks()
 COUNTER_PITCH_M = ISLAND.counter_pitch
 QUEUE_DEPTH_M = ISLAND.queue_depth
 AISLE_WIDTH_M = 8.5
 ISLAND_LENGTH_M = ISLAND.length
-# The islands' far ends about 8 m short of the gunwale: in photo 51 the far
-# end, the gunwale and the tree column beyond are all about 58 m from the
-# camera, measured by the rings' and the battens' heights.
-ISLAND_Y0 = BOAT_AXIS_Y - BOAT.half_width - 8.0 - ISLAND_LENGTH_M
-Y_MAIN = ISLAND_Y0 - 10.0  # the landside aisle, in front of the pods
+# Anchor the ring and the column to the surveyed layout. A deeper service
+# desk moves the counter rows airside, leaving the entrance and aisle fixed.
+POD_Y = 50.0  # ring front at ~43.35 m (landmarks.json, 47.5 +/- 5.5 m)
+ISLAND_Y0 = POD_Y - ISLAND.pod.y
+Y_MAIN = POD_Y - 9.5  # the landside aisle, in front of the pods
 
 WHITE = "0.93 0.93 0.92 1"
 SIGN_BLACK = "0.10 0.11 0.12 1"
-POD_Y = ISLAND_Y0 + ISLAND.pod.y
 # Wayfinding signs (assets/signage.py): black, about 4 m wide on two posts
 # (photo 284); assumed a sign's rows at about 0.6 m and its bottom above
 # heads.

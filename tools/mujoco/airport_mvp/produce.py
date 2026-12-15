@@ -13,13 +13,14 @@ them (a background or people ablation, say).
 
 --mode train draws colours, light, crowd, camera and sensor per seed
 (variation.sample); --mode demo keeps the site as it looks and the camera
-ideal (variation.DEMO). A clip whose result.json exists is kept, so an
-interrupted run resumes.
+ideal (variation.DEMO). Resume only matching builds.
+--web adds the interactive Xiang'an viewer.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -45,22 +46,91 @@ def _run(step: str, *args) -> None:
         raise RuntimeError(f"{step} failed:\n{done.stderr[-2000:]}")
 
 
-def clip(out: Path, layout: str, seed: int, mode: str, labels_only: bool) -> dict:
+def build_key(layout, seed, mode, labels_only, web):
+    """Fingerprint authoring inputs, including uncommitted changes."""
+    digest = hashlib.sha256(json.dumps([layout, seed, mode, labels_only, web]).encode())
+    for source in sorted(TOOL.rglob("*")):
+        if (
+            source.suffix in {".py", ".usda", ".js", ".html", ".json"}
+            and source.is_file()
+        ):
+            if "references" in source.parts:
+                continue
+            digest.update(source.relative_to(TOOL).as_posix().encode())
+            digest.update(hashlib.sha256(source.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def clip(
+    out: Path, layout: str, seed: int, mode: str, labels_only: bool, web: bool = False
+) -> dict:
     """Run one clip's pipeline; return its manifest entry."""
     folder = out / f"{layout}-{seed}"
     run = folder / "run"
-    if not (run / "result.json").exists():
+    marker = folder / "build.sha256"
+    key = build_key(layout, seed, mode, labels_only, web)
+    required = [
+        folder / "world.usdc",
+        folder / "scene.json",
+        folder / "layout.json",
+        folder / "go1/robot-trace.csv",
+        folder / "go1/walk.json",
+        run / "labels.json",
+        run / "result.json",
+    ]
+    if not labels_only:
+        required.append(run / "walk.mp4")
+    if web:
+        required.extend(
+            folder / "web" / name
+            for name in ("replay.html", "track.json", "layout.json")
+        )
+    if not (
+        marker.exists()
+        and marker.read_text().strip() == key
+        and all(p.is_file() for p in required)
+    ):
+        # Never let an interrupted build pass as complete on the next run.
+        previous_build = marker.is_file()
+        marker.unlink(missing_ok=True)
         vary = ["--vary"] if mode == "train" else []
         _run("scenario.py", "--layout", layout, "--seed", seed, "--out", folder, *vary)
-        _run("walk_robot.py", folder / "route.json", "--out", folder / "go1")
-        _run("record_world.py", folder, "--trace", folder / "go1/robot-trace.csv")
+        _run("record_world.py", folder, "--go1")
+        if web:
+            _run(
+                "preview_fall.py",
+                folder / "world.usdc",
+                "--ground-arms",
+                "--out",
+                folder / "web",
+            )
         only = ["--labels-only"] if labels_only else []
-        _run("render_route.py", folder / "world.usdc", "--out", run,
-             "--sensor", folder / "scene.json", *only)  # fmt: skip
+        _run(
+            "render_route.py",
+            folder / "world.usdc",
+            "--out",
+            run,
+            "--sensor",
+            folder / "scene.json",
+            *only,
+        )
+        if build_key(layout, seed, mode, labels_only, web) != key:
+            raise RuntimeError(
+                "Scene sources changed during production. Rebuild before reuse."
+            )
+        # Do not leave a previous build's optional output in the active slot.
+        if previous_build and not web:
+            for name in ("replay.html", "track.json", "layout.json"):
+                (folder / "web" / name).unlink(missing_ok=True)
+        if previous_build and labels_only:
+            (run / "walk.mp4").unlink(missing_ok=True)
+        marker.write_text(key + "\n")
     scene = json.loads((folder / "scene.json").read_text())
     result = json.loads((run / "result.json").read_text())
     return {
-        "clip": f"{folder.name}/run/walk.mp4",
+        "clip": None if labels_only else f"{folder.name}/run/walk.mp4",
+        "viewer": f"{folder.name}/web/replay.html" if web else None,
+        "build_sha256": key,
         "labels": f"{folder.name}/run/labels.json",
         "layout": layout,
         "seed": seed,
@@ -82,13 +152,22 @@ def main() -> None:
     parser.add_argument(
         "--labels-only", action="store_true", help="labels without video (fast)"
     )
+    parser.add_argument(
+        "--web",
+        action="store_true",
+        help="Add the Xiang'an interactive viewer and Go1 replay",
+    )
     args = parser.parse_args()
+    if args.web and args.layouts != "xiangan-t1":
+        parser.error("--web requires --layouts xiangan-t1")
     args.out.mkdir(parents=True, exist_ok=True)
     work = [(lay, s) for lay in args.layouts.split(",") for s in seeds(args.seeds)]
     with ThreadPoolExecutor(args.jobs) as pool:
         entries = list(
             pool.map(
-                lambda w: clip(args.out, w[0], w[1], args.mode, args.labels_only),
+                lambda w: clip(
+                    args.out, w[0], w[1], args.mode, args.labels_only, args.web
+                ),
                 work,
             )
         )

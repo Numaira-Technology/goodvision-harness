@@ -13,6 +13,31 @@ model, the people and the event motion; scenes are modular assets placed by
 rules and varied within plausible ranges. The world recording's format is in
 [sim-world-format-20261205.md](../../../docs/architecture/sim-world-format-20261205.md).
 
+## One Xiang'an model
+
+Edit the site in [layouts/xiangan_t1.py](layouts/xiangan_t1.py), the reusable
+parts in [assets/](assets/) and sign artwork in [screen_content.py](screen_content.py).
+Keep historical designs in Git. Rebuild the same output directory after each edit
+with Python 3.12 and the project's sim dependencies installed.
+
+```sh
+python tools/mujoco/airport_mvp/produce.py --out outputs/mujoco/current \
+  --layouts xiangan-t1 --seeds 0 --mode demo --web --labels-only
+```
+
+Open `outputs/mujoco/current/xiangan-t1-0/web/replay.html` for the hall and a
+12-second single-person Go1 replay. See the [viewer guide](xiangan_web/README.md).
+Omit `--labels-only` to render the full camera video. The interactive preview
+requires a single-person fall in the scenario.
+
+The generator expands the specs into `layout.json`. The recorder builds
+`/World/Layout` once, runs the Go1 with contacts from that stage, then adds
+the camera and actors to the same stage and saves `world.usdc`. Filament,
+labels and the browser export all consume this recording. For a geometry check
+in Blender import `/World/Layout` from that USD. Treat the recording, both
+layout JSON files, the HTML and any Blender imports as disposable outputs.
+Keep changes to site dimensions and object placement in the authoring files.
+
 ## Produce a dataset
 
 ```sh
@@ -25,7 +50,8 @@ Each clip lands in `<out>/<layout>-<seed>/run/` (`walk.mp4`, `labels.json`,
 `event-visibility.csv`, `camera-trace.csv`, `result.json`), and
 `<out>/manifest.jsonl` gets a line per clip with its events and the variation
 it was drawn with. `--mode demo` keeps the site as it looks and the camera
-ideal. A clip whose `result.json` exists is kept, so a stopped run resumes.
+ideal. Production reuses a clip only when the source and option fingerprint
+in `build.sha256` matches and the required outputs exist.
 The first run downloads the Go1 model and policy, the floor texture and the
 screen font, each at a pinned SHA-256, into `outputs/mujoco/assets/`.
 
@@ -35,7 +61,7 @@ screen font, each at a pinned SHA-256, into `outputs/mujoco/assets/`.
 | --- | --- | --- |
 | Layout | `layouts/xiangan_t1.py` (fixed) or `layouts/generated.py` (seeded), built from `assets/` | `layout.json`: every part with its semantic class and material; lights |
 | Scenario | `scenario.py`, `people.py`, `variation.py`, `lighting.py` | `route.json`, `people.json`, `events.json`, `scene.json` (with the variation) |
-| Robot | `walk_robot.py` | `go1/robot-trace.csv`: camera pose every 20 ms |
+| Robot | `record_world.py --go1` calls `walk_robot.py` with the current stage via `layout_bridge.py` | `go1/robot-trace.csv`: camera pose every 20 ms |
 | World | `record_world.py`, `world.py`, `bake.py`, `usd_schema/` | `world.usdc`: OpenUSD recording of geometry, people, camera and events over time, with each part's baked indirect light |
 | Render | `render_route.py` (`mjcf/`, `sensor.py`) | `walk.mp4` through the camera model, `result.json` |
 | Labels | `labels.py` | `labels.json`, `event-visibility.csv` |
@@ -45,15 +71,14 @@ Run the steps one by one for a single clip:
 ```sh
 T=outputs/mujoco/xiangan-7
 python tools/mujoco/airport_mvp/scenario.py --layout xiangan-t1 --seed 7 --out $T   # --vary for training
-python tools/mujoco/airport_mvp/walk_robot.py $T/route.json --out $T/go1
-python tools/mujoco/airport_mvp/record_world.py $T --trace $T/go1/robot-trace.csv
+python tools/mujoco/airport_mvp/record_world.py $T --go1
 python tools/mujoco/airport_mvp/render_route.py $T/world.usdc --out $T/run --sensor $T/scene.json
 python tools/mujoco/airport_mvp/render_route.py $T/world.usdc --plan --cut-z 6 --out $T/plan
 ```
 
 `--labels-only` skips the video; `record_world.py --no-textures` skips the
 downloads, `--no-bake` the indirect light and `--no-people` the people (the
-bare scene, for judging it against photos); leaving out `--trace` glides
+bare scene, for judging it against photos); `--trace` reuses a saved walk. Omitting both `--go1` and `--trace` glides
 the camera along the route without a gait. Axes: +X along the hall, +Y from the landside facade toward airside, +Z
 up, metres.
 

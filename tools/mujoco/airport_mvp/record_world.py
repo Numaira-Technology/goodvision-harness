@@ -4,8 +4,8 @@
         --trace outputs/mujoco/terminal-7/go1/robot-trace.csv
 
 Reads layout.json, people.json, events.json and route.json from
-scenario.py and, with --trace, the camera poses walk_robot.py
-simulated; without it the camera glides along the route. Writes world.usdc,
+scenario.py. --go1 walks the current stage, --trace reuses a recorded walk.
+With neither option the camera glides along the route. Writes world.usdc,
 the OpenUSD recording that render_route.py and every other observer reads
 (docs/architecture/sim-world-format-20261205.md).
 
@@ -18,6 +18,7 @@ code while the event is under way and at 10 Hz otherwise.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import subprocess
@@ -345,6 +346,7 @@ def record(
     motion: people.Motion = people.SCRIPTED,
     with_people: bool = True,
     bake_light: bool = True,
+    go1: Path | None = None,
 ) -> Path:
     """Write terminal/world.usdc (or out) and return its path.
 
@@ -354,7 +356,10 @@ def record(
     scene alone, for judging it against photos: no people, no events.
     bake_light bakes the layout's indirect light into it (bake.py).
     """
-    layout = json.loads((terminal / "layout.json").read_text())
+    if go1 is not None and trace is not None:
+        raise ValueError("Choose either a new Go1 walk or a recorded trace")
+    layout_bytes = (terminal / "layout.json").read_bytes()
+    layout = json.loads(layout_bytes)
     if layout.get("version") not in LAYOUT_VERSIONS:
         raise ValueError(
             f"{terminal}/layout.json is v{layout.get('version')}; this recorder reads "
@@ -365,12 +370,9 @@ def record(
     if not with_people:
         actors, staged = [], []
     route = json.loads((terminal / "route.json").read_text())
-    poses = (
-        camera_track.trace_poses(trace)
-        if trace
-        else camera_track.route_poses(route, world.TIME_CODES_PER_SECOND)
-    )
-    duration_s = poses[-1][0]
+    # The measured walk can end a fraction of a control step before the
+    # final waypoint. Set the recording's actual end once the walk is known.
+    duration_s = route["waypoints"][-1]["t_s"]
     hall = layout["hall"]
     writer = world.WorldWriter(
         out or terminal / "world.usdc",
@@ -380,7 +382,8 @@ def record(
             "goodvision:gitCommit": _git_commit(),
             "goodvision:name": layout["name"],
             "goodvision:layout": f"{layout['schema']} v{layout['version']}",
-            "goodvision:camera": "robot-trace" if trace else "route-glide",
+            "goodvision:camera": "robot-trace" if trace or go1 else "route-glide",
+            "goodvision:layoutSHA256": hashlib.sha256(layout_bytes).hexdigest(),
             "goodvision:usdCore": ".".join(map(str, Usd.GetVersion())),
             "goodvision:floorTextures": str(floor_textures) if floor_textures else "",
         },
@@ -388,6 +391,22 @@ def record(
     looks = Looks(writer, floor_textures, screens)
     _layout(writer, layout, looks)
     _lights(writer, layout["lights"])
+    if go1 is not None:
+        import fetch_go1
+        import walk_robot
+
+        # No intermediate USD and no dependency on a previous recording.
+        walk_robot.walk(
+            route, fetch_go1.fetch(go1), terminal / "go1", obstacles=writer.stage
+        )
+        trace = terminal / "go1/robot-trace.csv"
+    poses = (
+        camera_track.trace_poses(trace)
+        if trace
+        else camera_track.route_poses(route, world.TIME_CODES_PER_SECOND)
+    )
+    duration_s = poses[-1][0]
+    writer.stage.SetEndTimeCode(world.code(duration_s))
     if bake_light:
         import bake
 
@@ -424,7 +443,15 @@ def _fetch_textures(out: Path) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("terminal", type=Path, help="folder written by scenario.py")
-    parser.add_argument("--trace", type=Path, help="robot-trace.csv from walk_robot.py")
+    camera = parser.add_mutually_exclusive_group()
+    camera.add_argument(
+        "--go1",
+        type=Path,
+        nargs="?",
+        const=Path("outputs/mujoco/assets/go1"),
+        help="Simulate Go1 on the current layout (optional assets path)",
+    )
+    camera.add_argument("--trace", type=Path, help="robot-trace.csv from walk_robot.py")
     parser.add_argument("--out", type=Path, help="default: <terminal>/world.usdc")
     parser.add_argument(
         "--textures",
@@ -465,6 +492,7 @@ def main() -> None:
             screens,
             with_people=not args.no_people,
             bake_light=not args.no_bake,
+            go1=args.go1,
         )
     )
 

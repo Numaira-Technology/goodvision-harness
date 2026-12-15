@@ -2,9 +2,9 @@
 
 The robot runs in MuJoCo physics with Google DeepMind's MuJoCo Playground
 joystick policy (ONNX), which turns a body-frame velocity command into joint
-targets 50 times a second. The hall floor is flat and the route keeps 0.5 m
-from every obstacle, so the physics scene holds only the floor and the robot;
-the hall is added back at render time.
+targets 50 times a second. By default the physics scene holds
+only the floor and the robot. --obstacles adds static contacts from a recorded
+hall with the same layout as the route.
 
 Commands track the route in time, not just in space: each control step aims at
 where the route is at that moment, with the route's own velocity as feed-forward
@@ -135,9 +135,24 @@ def walk(
     assets: Path,
     out: Path,
     max_seconds: float | None = None,
+    obstacles=None,
 ) -> dict:
-    """Simulate the walk; write robot-trace.csv and walk.json to out."""
-    model = mujoco.MjModel.from_xml_path(str(assets / fetch_go1.SCENE))
+    """Walk against the current USD stage, or a saved stage for a replay test."""
+    path = str(assets / fetch_go1.SCENE)
+    if obstacles is None:
+        model = mujoco.MjModel.from_xml_path(path)
+    else:
+        import layout_bridge
+        import world
+
+        spec = mujoco.MjSpec.from_file(path)
+        stage = (
+            world.open_world(obstacles) if isinstance(obstacles, Path) else obstacles
+        )
+        instances = layout_bridge.add_obstacles(spec, stage)
+        model = spec.compile()
+        touched = set()
+
     model.opt.timestep = SIM_DT
     data = mujoco.MjData(model)
     home = model.key("home").id
@@ -206,6 +221,11 @@ def walk(
         data.ctrl[:] = policy.act(model, data, _command(waypoints, t, data))
         for _ in range(steps_per_ctrl):
             mujoco.mj_step(model, data)
+            if obstacles is not None:
+                for contact in data.contact:
+                    for geom in contact.geom:
+                        if geom >= 0 and model.geom_group[geom] == 4:
+                            touched.add(int(model.geom_user[geom, 0]))
     simulate_s = time.perf_counter() - began
 
     out.mkdir(parents=True, exist_ok=True)
@@ -231,6 +251,9 @@ def walk(
         "max_path_error_m": round(float(table[:, 12].max()), 3),
         "mean_path_error_m": round(float(table[:, 12].mean()), 3),
     }
+    if obstacles is not None:
+        summary["layout_obstacles"] = len(instances)
+        summary["contact_instance_ids"] = sorted(touched)
     (out / "walk.json").write_text(json.dumps(summary, indent=2) + "\n")
     return summary
 
@@ -246,10 +269,17 @@ def main() -> None:
         help="Go1 model and policy; downloaded here by fetch_go1.py if missing",
     )
     parser.add_argument("--max-seconds", type=float)
+    parser.add_argument(
+        "--obstacles", type=Path, help="world.usdc with matching layout"
+    )
     args = parser.parse_args()
     route = json.loads(args.route.read_text())
     assets = fetch_go1.fetch(args.assets)
-    print(json.dumps(walk(route, assets, args.out, args.max_seconds), indent=2))
+    print(
+        json.dumps(
+            walk(route, assets, args.out, args.max_seconds, args.obstacles), indent=2
+        )
+    )
 
 
 if __name__ == "__main__":

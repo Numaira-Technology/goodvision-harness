@@ -226,13 +226,6 @@ def maze_offsets(queue_depth: float) -> list[float]:
     return [queue_depth - n * lane for n in range(lanes + 1)]
 
 
-def counter_ys(hall: Hall, island_y0: float) -> list[float]:
-    """Desk centres along the hall's islands, in hall y."""
-    return [
-        island_y0 + y for y in counter_offsets(hall.island_length, hall.counter_pitch)
-    ]
-
-
 def maze_rows(hall: Hall) -> list[float]:
     """The hall's islands' stanchion rows' distances from the counter face."""
     return maze_offsets(hall.queue_depth)
