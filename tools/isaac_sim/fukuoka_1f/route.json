@@ -1,0 +1,79 @@
+{
+  "scene": "FUK_Arrivals_1F.usdc",
+  "video": "https://www.youtube.com/watch?v=8YhxUKDrnpw",
+  "start_video_s": 263,
+  "end_video_s": 283,
+  "unit": "metre",
+  "axes": "+Y toward glass, +X toward bus bay 8, +Z up. Origin at bay 9 on the source map. The v8 modeled window line is y = +2.50 m.",
+  "waypoints": [
+    {
+      "video_s": 263,
+      "x": 1.85,
+      "y": -13.0,
+      "yaw_deg": 42.2
+    },
+    {
+      "video_s": 266,
+      "x": 2.26,
+      "y": -11.55,
+      "yaw_deg": 35.0
+    },
+    {
+      "video_s": 268,
+      "x": 2.68,
+      "y": -10.43,
+      "yaw_deg": 37.0
+    },
+    {
+      "video_s": 270,
+      "x": 2.99,
+      "y": -9.2,
+      "yaw_deg": 62
+    },
+    {
+      "video_s": 272,
+      "x": 3.22,
+      "y": -7.9,
+      "yaw_deg": 90.4
+    },
+    {
+      "video_s": 273,
+      "x": 3.23,
+      "y": -7.82,
+      "yaw_deg": 90
+    },
+    {
+      "video_s": 276,
+      "x": 3.22,
+      "y": -7.81,
+      "yaw_deg": 90.5
+    },
+    {
+      "video_s": 278,
+      "x": 3.17,
+      "y": -7.77,
+      "yaw_deg": 97.2
+    },
+    {
+      "video_s": 280,
+      "x": 3.08,
+      "y": -7.7,
+      "yaw_deg": 106.4
+    },
+    {
+      "video_s": 283,
+      "x": 2.91,
+      "y": -7.55,
+      "yaw_deg": 127
+    }
+  ],
+  "camera": {
+    "human_m": 1.57,
+    "dog_nominal_m": 0.66,
+    "horizontal_aperture_mm": 36,
+    "focal_mm": 19,
+    "pitch_deg": 0.802,
+    "human_pitch_deg": 4.6
+  },
+  "length_m": 5.791
+}
