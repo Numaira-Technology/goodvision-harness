@@ -1,0 +1,12 @@
+{
+  "name": "mujoco-workcells",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "esbuild": "0.25.10",
+    "three": "0.180.0"
+  },
+  "scripts": {
+    "build": "esbuild workbench.js --bundle --format=esm --minify --outfile=workbench.bundle.js"
+  }
+}

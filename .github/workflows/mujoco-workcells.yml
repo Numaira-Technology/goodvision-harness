@@ -1,0 +1,76 @@
+name: MuJoCo workcells
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'experiments/slac_sim/**'
+      - '.github/workflows/mujoco-workcells.yml'
+  pull_request:
+    paths:
+      - 'experiments/slac_sim/**'
+      - '.github/workflows/mujoco-workcells.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mujoco-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  workcells:
+    name: MuJoCo (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: '3.11'
+          - os: windows-latest
+            python: '3.12'
+    defaults:
+      run:
+        working-directory: experiments/slac_sim
+    env:
+      PYTHONUTF8: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: 'experiments/slac_sim/requirements*.txt'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: experiments/slac_sim/package-lock.json
+      - name: Repository hygiene
+        working-directory: .
+        run: python tools/check_repo_hygiene.py
+      - name: Install isolated simulator dependencies
+        run: python -m pip install -r requirements-viewer.txt
+      - name: Build browser client
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Fetch and verify pinned model geometry
+        run: python prepare.py
+      - name: Generate 110 preset records
+        run: python job_matrix.py
+      - name: Generate 225 position samples
+        run: python position_matrix.py
+      - name: Run dynamics, planning and matrix consistency tests
+        run: python -m unittest discover -v
+      - name: Install headless Chromium
+        if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps --only-shell chromium
+      - name: Exercise station switching, playback, corrections and CSV
+        if: runner.os == 'Linux'
+        run: python check_browser.py
