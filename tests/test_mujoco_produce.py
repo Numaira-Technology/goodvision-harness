@@ -176,7 +176,7 @@ def test_source_fingerprint_tracks_code_and_schema_not_output(monkeypatch, tmp_p
 def test_duplicate_cli_inputs_are_built_once(tmp_path, monkeypatch):
     calls = []
 
-    def fake_clip(out, layout, seed, mode, labels_only, web):
+    def fake_clip(out, layout, seed, mode, labels_only, web, stills):
         calls.append((layout, seed))
         return {"layout": layout, "seed": seed}
 

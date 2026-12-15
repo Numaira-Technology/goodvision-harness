@@ -15,7 +15,7 @@ them (a background or people ablation, say).
 (variation.sample); --mode demo keeps the site as it looks and the camera
 ideal (variation.DEMO). A clip is reused only when its saved request and
 source fingerprint match and all requested artifacts still exist.
---web adds the interactive Xiang'an viewer.
+--web adds the interactive Xiang'an viewer; --stills also renders its Cycles views.
 """
 
 from __future__ import annotations
@@ -29,6 +29,8 @@ import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from review_views import PRESETS
 
 TOOL = Path(__file__).resolve().parent
 SOURCE_GLOBS = (
@@ -61,6 +63,9 @@ OTHER_OUTPUTS = (
 )
 VIDEO = "run/walk.mp4"
 WEB = ("web/replay.html", "web/track.json", "web/layout.json")
+STILLS = tuple(
+    f"stills/{view}.{suffix}" for view in PRESETS for suffix in ("png", "sha256")
+)
 
 
 def seeds(spec: str) -> list[int]:
@@ -76,7 +81,7 @@ def _run(step: str, *args) -> None:
     command = [sys.executable, str(TOOL / step), *map(str, args)]
     done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8")
     if done.returncode != 0:
-        raise RuntimeError(f"{step} failed:\n{done.stderr[-2000:]}")
+        raise RuntimeError(f"{step} failed:\n{(done.stdout + done.stderr)[-2000:]}")
 
 
 def _source_digest() -> str:
@@ -92,12 +97,20 @@ def _source_digest() -> str:
 
 def _required_outputs(request: dict) -> tuple[str, ...]:
     video = () if request["labels_only"] else (VIDEO,)
-    return (*REQUIRED_OUTPUTS, *video, *(WEB if request["web"] else ()))
+    web = WEB if request["web"] else ()
+    return (*REQUIRED_OUTPUTS, *video, *web, *(STILLS if request["stills"] else ()))
 
 
-def _unrequested_outputs(request: dict) -> tuple[str, ...]:
-    video = (VIDEO,) if request["labels_only"] else ()
-    return (*video, *(() if request["web"] else WEB))
+def _unrequested_outputs(folder: Path, request: dict) -> list[str]:
+    names = [VIDEO] if request["labels_only"] else []
+    if not request["web"]:
+        names += WEB
+    if not request["stills"]:
+        # Only a still this pipeline rendered has a digest beside it.
+        for view in PRESETS:
+            if (folder / f"stills/{view}.sha256").is_file():
+                names += [f"stills/{view}.png", f"stills/{view}.sha256"]
+    return names
 
 
 def _cache_matches(folder: Path, request: dict) -> bool:
@@ -121,12 +134,19 @@ def _rebuild(out: Path, folder: Path, request: dict) -> None:
         _run("scenario.py", "--layout", request["layout"], "--seed", request["seed"],
              "--out", build, *vary)  # fmt: skip
         _run("record_world.py", build, "--go1")
-        if request["web"]:
+
+        def viewer(*extra):
             _run("preview_fall.py", build / "world.usdc", "--ground-arms",
-                 "--out", build / "web")  # fmt: skip
+                 "--out", build / "web", *extra)  # fmt: skip
+
+        if request["web"]:
+            viewer()
         only = ["--labels-only"] if request["labels_only"] else []
         _run("render_route.py", build / "world.usdc", "--out", run,
              "--sensor", build / "scene.json", *only)  # fmt: skip
+        if request["stills"]:
+            _run("render_stills.py", build / "world.usdc", "--views", *PRESETS)
+            viewer("--stills", build / "stills")
         required = _required_outputs(request)
         missing = [name for name in required if not (build / name).is_file()]
         if missing:
@@ -138,7 +158,7 @@ def _rebuild(out: Path, folder: Path, request: dict) -> None:
         (build / MARKER).write_text(
             json.dumps(request, sort_keys=True) + "\n", encoding="utf-8"
         )
-        for parent in (folder, folder / "run", folder / "go1", folder / "web"):
+        for parent in (folder, *(folder / n for n in ("run", "go1", "web", "stills"))):
             if parent.is_symlink():
                 raise ValueError(f"refusing to publish through a symlink: {parent}")
         # Invalidate just before publication, not during an unsuccessful build.
@@ -149,12 +169,18 @@ def _rebuild(out: Path, folder: Path, request: dict) -> None:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 source.replace(target)
         # Do not leave a previous build's optional output in the active slot.
-        for name in _unrequested_outputs(request):
+        for name in _unrequested_outputs(folder, request):
             (folder / name).unlink(missing_ok=True)
 
 
 def clip(
-    out: Path, layout: str, seed: int, mode: str, labels_only: bool, web: bool = False
+    out: Path,
+    layout: str,
+    seed: int,
+    mode: str,
+    labels_only: bool,
+    web: bool = False,
+    stills: bool = False,
 ) -> dict:
     """Run one clip's pipeline; return its manifest entry."""
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", layout):
@@ -168,6 +194,7 @@ def clip(
         "mode": mode,
         "labels_only": labels_only,
         "web": web,
+        "stills": stills,
         "source_digest": _source_digest(),
     }
     if not _cache_matches(folder, request):
@@ -205,7 +232,14 @@ def main() -> None:
         action="store_true",
         help="Add the Xiang'an interactive viewer and Go1 replay",
     )
+    parser.add_argument(
+        "--stills",
+        action="store_true",
+        help="Render all seven Cycles cameras and embed them in the viewer",
+    )
     args = parser.parse_args()
+    if args.stills:
+        args.web = True
     if args.web and args.layouts != "xiangan-t1":
         parser.error("--web requires --layouts xiangan-t1")
     args.out.mkdir(parents=True, exist_ok=True)
@@ -216,7 +250,13 @@ def main() -> None:
         entries = list(
             pool.map(
                 lambda w: clip(
-                    args.out, w[0], w[1], args.mode, args.labels_only, args.web
+                    args.out,
+                    w[0],
+                    w[1],
+                    args.mode,
+                    args.labels_only,
+                    args.web,
+                    args.stills,
                 ),
                 work,
             )

@@ -28,7 +28,7 @@ SEMANTIC_CLASSES = frozenset(
         "baggage_belt", "baggage_scale", "beam", "bin", "bulkhead",
         "ceiling", "ceiling_slat", "checkin_counter", "column", "display",
         "door", "elevator", "floor", "glass_facade", "ground",
-        "information_desk", "kiosk", "led_screen", "luminaire", "monitor",
+        "information_desk", "kiosk", "led_screen", "luminaire", "luggage", "monitor",
         "partition", "pillar", "plant", "planter", "queue_belt", "railing",
         "rock", "roof", "seat", "security_gate", "shopfront", "sign",
         "skylight", "stanchion", "wall", "xray_machine",

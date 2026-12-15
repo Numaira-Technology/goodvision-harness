@@ -34,12 +34,19 @@ b{font-size:10px;opacity:.66;font-variant-numeric:tabular-nums}
 #pick{margin:8px 0;color:#a7becc;font-size:13px}
 #patrol{background:#d8fbec;color:#12302c;font-weight:600}
 @media(max-width:590px){header{display:none}}
+.photo{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#0c151b}
+#photoMode{border:1px solid #ffffff38}
+body.still #photoMode{background:#f6e3bd;color:#382909}
+body.still #height,body.still #mapBtn,body.still #pad{display:none}
+@media(max-width:850px){header{display:none}#tools{right:12px;top:12px}#tools button{font-size:12px;padding:7px}}
+@media(max-width:415px){#tools{right:50%;transform:translateX(50%)}#full{display:none}}
 </style>
 <canvas id="view"></canvas>
+<!-- TEXTURES -->
 <aside>
 <header><svg viewBox="0 0 48 48" fill="none" stroke="white" stroke-width="2.4"><path d="M2 12Q20 16 24 40Q28 16 46 12M2 19Q17 22 20 40M46 19Q31 22 28 40M9 9Q20 10 24 24Q28 10 39 9"/></svg>
 <div><strong>厦门翔安国际机场</strong><small>XIAMEN XIANG'AN · T1 出发大厅</small></div></header>
-<div id="tools"><button id="patrol">Go1 巡逻</button><button id="height" title="切换视高 · C">1.63 m</button>
+<div id="tools"><button id="photoMode" hidden title="光追静帧 · P">光追静帧</button><button id="patrol">Go1 巡逻</button><button id="height" title="切换视高 · C">1.63 m</button>
 <button id="mapBtn" title="平面图 · M" aria-label="平面图"><svg viewBox="0 0 24 24"><path d="M3 5l6-2 6 3 6-2v15l-6 2-6-3-6 2zM9 3v15m6-12v15"/></svg></button>
 <button id="clean" title="隐藏界面 · H" aria-label="隐藏界面"><svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
 <button id="full" title="全屏 · F" aria-label="全屏"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></svg></button>
@@ -53,7 +60,7 @@ b{font-size:10px;opacity:.66;font-variant-numeric:tabular-nums}
 <input type="range" aria-label="巡逻时间" id="slider" min="0" step="1"><output></output>
 <button id="roam">自由漫游</button></div>
 <div id="pick">点击建筑构件查看 USD 实例和碰撞设置</div></div>
-<!-- TEXTURES -->
+
 <script>
 window.addEventListener('hashchange',()=>location.reload());
 document.querySelector('#patrol').onclick=()=>location.hash='patrol';

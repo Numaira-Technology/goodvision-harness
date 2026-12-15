@@ -16,6 +16,7 @@ from pathlib import Path
 
 import layout_bridge
 import numpy as np
+import review_views
 import sensor
 import world
 from PIL import Image
@@ -150,20 +151,39 @@ def three_archive():
     return path
 
 
-def build_html(archive, clip, layout, images):
+def gallery(folder, cameras, digest):
+    """Embed only stills traced from this exact USD, in preset order."""
+    for i, pose in enumerate(cameras):
+        key = pose["key"]
+        if (folder / f"{key}.sha256").read_text().strip() != digest:
+            raise ValueError(f"Stale Cycles view {key}")
+        stream = io.BytesIO()
+        with Image.open(folder / f"{key}.png") as image:
+            image.convert("RGB").save(stream, "JPEG", quality=96, subsampling=0)
+        payload = base64.b64encode(stream.getvalue()).decode("ascii")
+        yield (
+            f'<img class="photo" hidden id="photo{i}" '
+            f'src="data:image/jpeg;base64,{payload}">'
+        )
+
+
+def build_html(archive, clip, layout, images, stills=None):
     tags = []
     for i, path in enumerate(images):
         data = base64.b64encode(Path(path).read_bytes()).decode("ascii")
         tags.append(f'<img hidden id="tex{i}" src="data:image/png;base64,{data}">')
+    cameras = review_views.cameras(layout)
+    if stills:
+        tags.extend(gallery(stills, cameras, clip["world_sha256"]))
     textures = "".join(tags)
     if hashlib.sha256(archive.read_bytes()).hexdigest() != THREE_SHA256:
         raise ValueError("Use three-0.180.0.tgz from registry.npmjs.org")
     with tarfile.open(archive) as tgz:
         license_text = tgz.extractfile("package/LICENSE").read().decode()
         library = tgz.extractfile("package/build/three.cjs").read().decode()
-    payload = json.dumps(dict(clip, layout=layout), separators=(",", ":")).replace(
-        "<", r"\u003c"
-    )
+    payload = json.dumps(
+        dict(clip, layout=layout, cameras=cameras), separators=(",", ":")
+    ).replace("<", r"\u003c")
     engine = (
         f"/* {license_text} */\nconst THREE={{}};"
         f"(function(exports){{{library}}})(THREE);"
@@ -283,6 +303,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("world", type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--stills", type=Path, help="Matching set of Cycles renders")
     parser.add_argument(
         "--three", type=Path, help="Local three-0.180.0.tgz, downloaded if omitted"
     )
@@ -307,7 +328,7 @@ def main():
     html = out / "replay.html"
     layout, images = layout_bridge.web_layout(stage)
     (out / "layout.json").write_text(json.dumps(layout, separators=(",", ":")))
-    page = build_html(args.three or three_archive(), clip, layout, images)
+    page = build_html(args.three or three_archive(), clip, layout, images, args.stills)
     temporary = html.with_suffix(".tmp")
     temporary.write_text(page)
     temporary.replace(html)

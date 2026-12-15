@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 
 from hall import COUNTER_FACE_M, SIDE, Hall, counter_offsets, frange, maze_offsets
 
+from assets import fixtures
 from assets.kit import Builder, Pose
 
 WHITE = "0.93 0.93 0.92 1"
@@ -89,6 +90,7 @@ class CheckinIsland:
     kiosks_per_side: int = 4  # either side of the pod
     kiosk_pitch: float = 1.0  # measured in photo 39
     oak_posts: bool = True  # light-oak posts between counter positions
+    service_fittings: bool = False
     head_sign: bool = False  # a sign board over the island's head
 
     def row(self, side: int) -> list[float]:
@@ -162,6 +164,8 @@ def checkin_island(
         _queue(kit, spec, looks, side, face)
     if spec.pod is not None:
         _pod(kit, spec, looks)
+        if spec.service_fittings:
+            fixtures.pod(kit, spec)
     _kiosks(kit, spec, looks)
     if spec.ring is not None:
         _ring(kit, spec, looks, k, letter)
@@ -238,6 +242,8 @@ def _counter(kit: Builder, spec, looks, side, n, face, y, label) -> None:
         ("display", "0.1 0.95 0.65 1"),
         cls="monitor",
     )
+    if spec.service_fittings:
+        fixtures.counter(kit, key, side, face, y, by, half, n)
     _monitor(kit, key, face - side * 0.5, y, 1.12, side * 90)
     if spec.oak_posts:
         kit.box(
@@ -388,6 +394,15 @@ def _pod(kit: Builder, spec: CheckinIsland, looks: IslandLooks) -> None:
                 cls="information_desk",
                 yaw_deg=yaw,
             )
+        if spec.service_fittings:
+            kit.box(
+                f"pod_inlay_{i}",
+                (pod.radius * sn, py - pod.radius * cs, height - 0.047),
+                (pod.radius * math.tan(step / 2) + 0.001, 0.004, 0.006),
+                ("steel", "0.61 .45 .25 1"),
+                cls="information_desk",
+                yaw_deg=yaw,
+            )
     kit.box(
         "pod_access",
         (0, py - pod.radius - 0.013, 0.45),
@@ -479,7 +494,41 @@ def _kiosks(kit: Builder, spec: CheckinIsland, looks: IslandLooks) -> None:
     n = 0
     for side in (-1, 1):
         for i in range(spec.kiosks_per_side):
-            _kiosk(kit, looks, n, side * (inner + i * spec.kiosk_pitch), y)
+            x = side * (inner + i * spec.kiosk_pitch)
+            _kiosk(kit, looks, n, x, y)
+            if spec.service_fittings:
+                kit.box(
+                    f"kiosk_scanner_{n}",
+                    (x, y - 0.342, 0.952),
+                    (0.156, 0.082, 0.005),
+                    ("screen", "0.014 .028 .05 1"),
+                    cls="kiosk",
+                )
+                kit.box(
+                    f"kiosk_ready_{n}",
+                    (x, y - 0.28, 1.029),
+                    (0.11, 0.004, 0.003),
+                    ("display", "0.03 .67 .23 1"),
+                    cls="monitor",
+                )
+                kit.box(
+                    f"kiosk_trim_{n}",
+                    (x, y + 0.03, 0.103),
+                    (0.157, 0.115, 0.06),
+                    ("steel", None),
+                    cls="kiosk",
+                )
+                kit.cylinder(
+                    f"kiosk_beacon_{n}",
+                    x,
+                    y + 0.08,
+                    0.028,
+                    0.042,
+                    ("display", ".12 .7 .35 1"),
+                    cls="monitor",
+                    z0=1.627,
+                )
+
             n += 1
     x = -inner - spec.kiosks_per_side * spec.kiosk_pitch
     kit.box("totem", (x, y, 1.25), (0.3, 0.08, 1.25), ("sign", looks.sign),
@@ -600,6 +649,24 @@ def _ring(kit: Builder, spec: CheckinIsland, looks: IslandLooks, k, letter) -> N
         kit.box(f"ring_fascia_{n}", (x, y, z1 + ring.fascia_m / 2),
                 (half_len, 0.06, ring.fascia_m / 2), ("steel", looks.ring_fascia),
                 cls="led_screen", yaw_deg=yaw)  # fmt: skip
+        if spec.service_fittings:
+            # A narrow polished lip and a dark reveal below the LED panels.
+            kit.box(
+                f"reveal_{n}",
+                (x, y, z0 - 0.023),
+                (half_len, 0.047, 0.023),
+                ("screen", "0.018 0.019 0.025 1"),
+                cls="bulkhead",
+                yaw_deg=yaw,
+            )
+            kit.box(
+                f"rim_{n}",
+                (x, y, z1 + 0.012),
+                (half_len, 0.067, 0.012),
+                ("steel", None),
+                cls="bulkhead",
+                yaw_deg=yaw,
+            )
     # The white soffit band under the ring, around the canopy. An arc's
     # segments overlap at the band's inner edge; every other one stands 2 mm
     # proud above and below, so overlapping coplanar faces never fight.
@@ -696,6 +763,21 @@ def _ring(kit: Builder, spec: CheckinIsland, looks: IslandLooks, k, letter) -> N
         )
         kit.box("letter", (0, face_y + half, lz), (half, half, half),
                 ("sign", looks.sign), cls="sign")  # fmt: skip
+        for s in (-1, 1):
+            kit.box(
+                "letter_side_" + SIDE[s],
+                (s * (half + 0.018), face_y + half, lz),
+                (half - 0.1, 0.018, half - 0.1),
+                ("display", looks.letter),
+                cls="sign",
+                yaw_deg=90 * s,
+                screen={
+                    "content": "letter",
+                    "label": letter,
+                    "width_m": 2 * (half - 0.1),
+                    "height_m": 2 * (half - 0.1),
+                },
+            )
         kit.box(
             "letter_face",
             (0, face_y - 0.02, lz),
