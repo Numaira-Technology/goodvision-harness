@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>翔安机场 · T1 空间与巡检图册</title>
+<style>
+:root{--navy:#102738;--green:#08685f;--edge:#dce4e6;--paper:#f1f5f5;--muted:#55707a}
+*{box-sizing:border-box}body{margin:0;font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--navy);background:var(--paper);height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+[hidden]{display:none!important}button,a,summary{color:inherit;cursor:pointer;font:inherit}button{background:none;border:0;padding:0;white-space:nowrap}a{text-underline-offset:4px;color:var(--green)}button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #09b697;outline-offset:-3px}
+header,.brand,nav,.tools,.menu,.line,.buttons,.route,.chapter,.bottom{display:flex;align-items:center}
+header{min-height:68px;background:#0c2535;color:white;padding:0 2.3vw;gap:2vw;z-index:6}
+.brand{gap:12px;line-height:1.25;white-space:nowrap}.brand svg{width:43px;height:36px}.brand strong{font-size:18px;letter-spacing:1px}.brand small{display:block;letter-spacing:1.8px;margin-top:5px;font:10px ui-monospace,monospace;color:#a2bfc9}
+nav{align-self:stretch;gap:clamp(10px,2.35vw,45px);margin:0 auto;overflow:auto;scrollbar-width:none}nav button{height:100%;position:relative;color:#b7c9d0;font-weight:550;font-size:15px;padding:0 5px;letter-spacing:.5px}nav button[aria-current],nav button:hover{color:white}
+nav button[aria-current]:after{content:"";position:absolute;bottom:0;height:3px;background:#59d9bd;left:5px;right:5px}
+.tools{gap:10px}.tool{padding:8px 13px;border-radius:7px;display:flex;align-items:center;gap:7px;border:1px solid #47616d;font-size:13px;white-space:nowrap}
+.tool svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7}.tool[aria-pressed=true],.tool:hover{background:#28495a}
+details{position:relative}summary{list-style:none}summary::-webkit-details-marker{display:none}
+#downloads{position:absolute;right:0;top:calc(100% + 12px);background:white;padding:7px;filter:drop-shadow(0 8px 22px #071e2833);border-radius:12px;color:var(--navy);min-width:225px}
+#downloads button,#downloads a{display:flex;width:100%;padding:11px 13px;text-decoration:none;color:inherit;justify-content:space-between;align-items:center;gap:20px}#downloads button:hover,#downloads a:hover{background:var(--paper)}#downloads small{font-size:11px;color:var(--muted)}
+.line{min-height:50px;padding:5px 2.3vw;border-bottom:1px solid var(--edge);background:white;justify-content:space-between;gap:12px}.menu{overflow:auto;scrollbar-width:none;gap:4px}.menu button{padding:7px 14px;border-radius:6px;color:#42606a}.menu button:hover{background:var(--paper)}.menu button[aria-current]{background:#deefeb;color:#006254;font-weight:630}.cap{font:11px/1.5 ui-monospace,monospace;letter-spacing:1px;color:var(--muted);white-space:nowrap}
+main{display:flex;flex:1;min-height:0}#stage{position:relative;flex:1;min-width:0;overflow:hidden}iframe,#home,#refs,#loading{width:100%;height:100%;border:0;display:block}#loading{position:absolute;inset:0;display:grid;place-items:center;z-index:3;background:#edf2f3;font-size:15px}
+#home{background:#0b1f2d;color:white;position:relative}#hero{width:100%;height:100%;object-fit:cover;object-position:50% 53%}
+#home:after{position:absolute;inset:0;content:"";background:linear-gradient(0deg,rgba(5,24,36,.94),rgba(5,24,36,.66) 19%,transparent 52%),linear-gradient(90deg,#07172525,transparent 75%);pointer-events:none}
+#imageTag,.switches,.heroBody{position:absolute;z-index:1}#imageTag{left:3.4vw;top:26px;display:flex;gap:9px;align-items:center;border-radius:5px;background:#0c283caa;backdrop-filter:blur(10px);font-size:12px;padding:7px 12px;color:#fff;letter-spacing:.7px}
+#imageTag:before{content:'';width:6px;height:6px;border-radius:50%;background:#78dfc6}
+.heroBody{left:3.4vw;bottom:4vh;right:3.4vw}.eyebrow{font:600 12px/1.25 ui-monospace,monospace;letter-spacing:2px;color:#97f5dc;margin-bottom:13px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(30px,3.1vw,55px);line-height:1.15;letter-spacing:.04em;font-weight:650}
+#subtitle{color:#e2eaed;font-size:15px;margin-top:12px}.bottom{align-items:flex-end;justify-content:space-between;gap:20px}
+.buttons{gap:9px}.cta,.glass{padding:12px 19px;border-radius:8px;font-size:14px;font-weight:620}.cta{background:#80e2c6;color:#073637}.cta:hover{background:#a5fbe2}.glass{background:#1836448c;color:white;border:1px solid #e5f3ff99;backdrop-filter:blur(8px)}
+#strip{display:flex;gap:10px;overflow:auto;margin-top:28px;padding:3px 2px;scrollbar-width:none}
+#strip button{width:clamp(108px,10.5vw,158px);flex:none;position:relative;border-radius:7px;overflow:hidden;border:2px solid transparent;opacity:.74}
+#strip img{width:100%;aspect-ratio:1.9;object-fit:cover;display:block}#strip span{position:absolute;bottom:0;left:0;right:0;text-align:left;padding:12px 8px 6px;font-size:12px;font-weight:560;background:linear-gradient(transparent,#091b28e3)}
+#strip button[aria-current],#strip button:hover{border-color:#8df2d2;opacity:1}
+.switches{top:43%;left:1.6vw;right:1.6vw;display:flex;justify-content:space-between;pointer-events:none}.switches button{pointer-events:auto;display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:#11263466;backdrop-filter:blur(8px);color:white;font-size:28px;font-family:system-ui}.switches button:hover{background:#102a3b}
+#drawer{width:clamp(336px,29vw,480px);flex:none;background:white;overflow:auto;padding:20px;border-left:1px solid var(--edge)}#drawer h2{font-size:18px}.between{display:flex;align-items:center;justify-content:space-between;gap:10px}.close{background:#eaf1f1;width:32px;height:32px;border-radius:50%;font-size:21px;line-height:1}
+#refs{overflow:auto;padding:26px max(3vw,calc(50% - 690px)) 40px}#refs h2{font-size:22px;margin-bottom:16px}
+#videoGrid{display:grid;grid-template-columns:minmax(0,1fr) 335px;gap:18px;align-items:start}
+#movieBox,#chapterBox,.book,.sheet,.blank{background:white;border-radius:13px;border:1px solid var(--edge);overflow:hidden}
+#movieBox video{display:block;width:100%;background:#102434;aspect-ratio:16/9}
+#movieCaption,#remote{padding:17px 19px}#movieCaption p,#remote p,#drawer p,.book p,.blank p{font-size:13px;line-height:1.7;color:var(--muted);margin:7px 0 11px}
+#chapterBox{padding:12px}#chapterBox h3{font-size:14px;padding:6px 10px}.chapter{width:100%;gap:14px;padding:10px;border-radius:7px;text-align:left}.chapter time{color:#06796a;font:600 12px ui-monospace,monospace}.chapter[aria-current]{background:#daefe9;font-weight:630}.chapter:hover{background:#eaf2f3}
+#drawer #movieBox{margin:17px 0;border:0;background:#f3f6f6}#drawer #movieCaption{padding:13px}#drawer #chapterBox{border:0;padding:0}#drawer .chapter{padding:9px 8px}#drawer #movieCaption h3{font-size:15px}
+#books,#sheets{display:grid;gap:15px;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}
+.book,.blank{padding:20px}.book h3{margin-top:9px}.book a,.sourceLink{display:inline-block;margin-right:15px}.sheet{white-space:normal;display:block;text-align:left}.sheet img{width:100%;height:175px;object-fit:cover;object-position:top}.sheet span{display:block;padding:12px 15px}
+#refs .hint{margin-top:14px;color:var(--muted);font-size:13px}
+dialog{width:min(1200px,96vw);height:90vh;padding:0;background:#f7fafa;border:0;border-radius:12px}dialog::backdrop{background:#041521c9}dialog .between{position:sticky;top:0;background:white;padding:12px 22px}dialog img{width:100%;display:block}
+@media(max-width:1100px){header{gap:13px}.brand svg{width:32px}.brand strong{font-size:16px}nav{gap:11px}nav button{font-size:14px}.tool{padding:7px 10px}.bottom{align-items:start;flex-direction:column;gap:18px}#videoGrid{grid-template-columns:1fr 285px}}
+@media(max-width:900px){header{padding:9px 14px 0;flex-wrap:wrap;gap:4px;justify-content:space-between}nav{order:3;height:42px;width:100%;justify-content:space-evenly;gap:7px}.line .cap{display:none}#drawer{position:absolute;right:0;top:0;bottom:0;width:min(100%,410px);z-index:8;box-shadow:0 0 40px #10253635}#videoGrid{display:block}#chapterBox{margin-top:13px}#subtitle{font-size:13px}.heroBody{bottom:20px}.switches{top:32%}#strip{margin-top:15px}.cta,.glass{font-size:13px;padding:9px 13px}.heroBody{left:18px;right:18px}#home:after{background:linear-gradient(0deg,#061622ff,#061622af 31%,transparent 68%)}}
+@media(max-width:530px){nav{justify-content:start}.brand{gap:6px}.brand small{letter-spacing:0}.brand svg{width:28px}nav button{font-size:13px}.tool{font-size:12px;padding:6px 8px}.tools{gap:6px}.switches button{width:34px;height:34px;font-size:22px}.menu button{padding:6px 10px;font-size:13px}.cap{letter-spacing:0}.heroBody .eyebrow{font-size:10px}#imageTag{top:16px}}
+@media(max-height:550px){.heroBody{bottom:14px}.heroBody .eyebrow,#subtitle,#strip{display:none}.bottom{flex-direction:row;align-items:end}h1{font-size:24px}.switches{top:40%}#imageTag{top:8px}}
+#take{display:flex;flex-direction:column;height:100%;background:#091c28;color:#f4fafa}
+#take video{display:block;width:100%;flex:1;min-height:0;object-fit:contain;background:#07131c}
+.takeBar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 2.3vw;background:#102738}
+.takeBar strong{font-size:14px}.takeBar span{margin-right:auto;color:#b8d0db;font-size:13px}
+.takeBar .tool{font-size:13px;padding:6px 12px;color:white;text-decoration:none}
+#chapters{display:flex;flex-wrap:wrap;gap:5px}
+#chapters button[aria-current]{background:#e0f6ef;color:#113943}
+.takeBar output{font-variant-numeric:tabular-nums;font-size:13px;color:#9df3de}
+@media(max-width:850px){.takeBar{gap:7px;padding:8px}.takeBar span{width:100%;font-size:12px}.takeBar .tool{padding:5px 8px}.takeBar strong{display:none}}
+#architecture{display:flex;flex-direction:column;height:100%;background:#0c202c;color:white}
+#study{--split:42%;position:relative;flex:1;min-height:0;overflow:hidden}
+#study img{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}
+#prior{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#wipe{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0;touch-action:pan-y}
+#rule{position:absolute;pointer-events:none;left:var(--split);top:0;bottom:0;width:2px;background:white;box-shadow:0 0 7px #0b263959}
+#rule:after{content:"‹  ›";position:absolute;top:50%;transform:translate(-49%,-50%);width:40px;line-height:40px;text-align:center;border-radius:50%;background:white;color:#173447;font-size:22px;font-weight:600;white-space:pre}
+#study:focus-within #rule:after{outline:3px solid #58d2bc}
+#study b{position:absolute;top:16px;left:18px;background:#0c2535de;border-radius:6px;padding:7px 13px;pointer-events:none;font-size:13px}
+#study b:last-child{left:auto;right:18px;background:#05605ce8}
+#studyControls{justify-content:center}
+#studyControls .tool[aria-pressed=true]{background:#cfefe6;color:#0b4e47}
+</style>
+<header>
+<button class="brand" data-go="home" aria-label="回到总览">
+<svg viewBox="0 0 48 40" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7l16 5 6 15 6-15 16-5-17 15-5 14-5-14Z" stroke="#92f2d7" stroke-width="2.2"/><path d="M2 17l12 5 5 12M46 17l-12 5-5 12M24 16V3" stroke="#e3fcff" stroke-width="2"/></svg>
+<span><strong>厦门翔安机场</strong><small>XMN　 /　 TERMINAL 1</small></span></button>
+<nav id="nav" aria-label="图册栏目"></nav>
+<div class="tools"><button class="tool" id="compare" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M14 4V20"/></svg>实拍对照</button>
+<details id="export"><summary class="tool"><svg viewBox="0 0 24 24"><path d="M12 3v12M6 9l6 6 6-6M3 15v6h18v-6"/></svg>导出</summary><div id="downloads">
+<button data-file="glb">三维模型 <small>GLB</small></button><button data-file="cadzip">全套 CAD 图纸 <small>ZIP</small></button>
+<a href="xiang-an.html" download="xiang-an.html">离线图册 <small>HTML</small></a>
+</div></details></div>
+</header>
+<div class="line" id="bar"><div class="menu" id="menu"></div><div class="cap" id="info"></div></div>
+<main>
+<div id="stage">
+<section id="architecture" hidden>
+ <div id="study">
+  <img id="revised" alt="F 岛空场建筑修订效果">
+  <img id="prior" alt="修订前同机位空场">
+  <div id="rule"></div><input type="range" id="wipe" aria-label="拖动比较空场模型" value="0" min="0" max="100">
+  <b id="leftTag">上一轮</b><b id="rightTag">本次修订</b>
+ </div>
+ <div id="studyControls" class="takeBar">
+  <strong id="studyName">F 岛空场</strong><span>同机位 · 拖动分界线比较细节</span>
+  <button class="tool" id="evidence" hidden>实拍 207 / 330 ↗</button>
+  <button class="tool" id="studyMode" hidden>建筑改动</button>
+  <button class="tool" data-wipe="100">上一轮</button><button class="tool" data-wipe="42">对照</button><button class="tool" data-wipe="0">本次修订</button>
+ </div>
+</section>
+<section id="home">
+<img id="hero" alt="T1 出发大厅建模效果">
+<div id="imageTag">模型渲染　/　Blender Cycles</div>
+<div class="switches"><button id="prev" aria-label="上一机位">‹</button><button id="next" aria-label="下一机位">›</button></div>
+<div class="heroBody">
+<div class="bottom"><div><div class="eyebrow" id="sceneNo"></div><h1 id="headline"></h1><p id="subtitle"></p></div>
+<div class="buttons"><button class="cta" id="enter">从此机位漫游　→</button><button class="glass" data-go="t1">查看机场全貌</button></div></div>
+<div id="strip" aria-label="大厅渲染机位"></div>
+</div></section>
+<section id="take" hidden>
+<video id="sample" aria-label="F 值机岛人流合成样片" controls muted playsinline loop></video>
+<div class="takeBar">
+<strong>F 值机岛</strong><span id="sampleInfo"></span>
+<div id="chapters" role="group" aria-label="跳转到片段"></div>
+<output id="frameNo" aria-live="off"></output>
+<button class="tool" id="stepBack" aria-label="上一帧">上一帧</button>
+<button class="tool" id="stepNext" aria-label="下一帧">下一帧</button>
+<button class="tool" id="slow" aria-pressed="false">半速</button>
+<a class="tool" id="saveTake" download="xiang-an-island-f.mp4">保存 MP4 ↓</a>
+</div></section>
+<iframe title="当前场景" id="panel" hidden allowfullscreen></iframe><div id="loading" hidden>正在载入…</div>
+<section id="refs" hidden>
+<section id="videoPage"><h2>现场走拍</h2><div id="videoGrid"></div>
+<p class="hint">视频包含剪辑和加速。可对照空间特征与导向标识，不能直接按镜头时长推算距离。</p></section>
+<section id="sheetPage" hidden><h2>照片与截帧</h2><div id="sheets"></div></section>
+<section id="bookPage" hidden><h2>设计资料与出处</h2><div id="books"></div><p class="hint">当前大厅源模型　USD · @@SHA@@　　公开资料与推算结果仅供研究，不能作为竣工图或现场导航依据。</p></section>
+</section>
+</div>
+<aside id="drawer" hidden><div class="between"><h2>对照现场实拍</h2><button class="close" id="close" aria-label="关闭对照">×</button></div><div id="dock"></div></aside>
+</main>
+<section id="movieBox" hidden>
+<video controls playsinline muted id="movie" hidden></video>
+<div id="remote" hidden><h3>打开原片查看此段</h3><p>图册保留了视频出处与分段时间。选择下方片段，再点击原片链接即可查看。</p></div>
+<div id="movieCaption"><h3 id="chapterTitle"></h3><p id="desc"></p><a id="original" target="_blank" rel="noopener">打开有声原片 ↗</a></div>
+</section>
+<section id="chapterBox" hidden></section>
+<dialog id="lightbox"><div class="between"><h3 id="photoTitle"></h3><button class="close" id="dismiss" aria-label="关闭大图">×</button></div><img id="sheet" alt="参考图片"></dialog>
+<!-- PAYLOAD -->
+<script>
+const $=id=>document.getElementById(id);
+const tabs=[
+ ['场景总览',[['home','机位总览']]],
+ ['三维漫游',[['site','全场'],['t1','航站楼'],['split','楼层拆解'],['gtc','换乘中心'],['curb','出发高架'],['hall','值机岛俯视'],['roam','大厅漫游'],['pier','B 指廊']]],
+ ['人流与巡检',[['floor','三层人流与路线'],['patrol','Go1 巡检回放']]],
+ ['CAD 图纸',[['cad-site','全场'],['cad-t1','T1 指廊'],['cad-hall','三层大厅'],['cad-section','换乘剖面']]],
+ ['参考资料',[['refs','现场走拍'],['sheets','照片与截帧'],['papers','设计资料与出处']]]
+];
+const notes=['','空间研究模型 · 未实测','仿真记录 · 非现场客流','单位 m · 规划与推算','现场与设计资料'];
+const sample=$('sample');
+const studies={architecture:'west','f-ring':'island','f-desk':'close'};
+if($('data-west-after')){
+ tabs[0][1].push(['architecture','F 岛西侧'],['f-ring','环屏正面'],['f-desk','柜台近景']);
+}
+if($('data-apron-after')){
+ Object.assign(studies,{'f-apron':'apron','f-weave':'weave'});
+ tabs[0][1].splice(1,0,['f-weave','低位台面'],['f-apron','岛头俯视']);
+}
+if($('data-bank-after')){
+ studies['f-bank']='bank';
+ tabs[0][1].splice(1,0,['f-bank','长边柜台']);
+}
+if($('data-queue-after')){
+ studies['f-queue']='queue';
+ tabs[0][1].splice(1,0,['f-queue','排队区全景']);
+}
+if($('data-belt-after')){
+ studies['f-belt']='belt';
+ tabs[0][1].splice(2,0,['f-belt','托运设备']);
+}
+if($('data-arcade-after')){
+ studies.arcade='arcade';
+ tabs[0][1].splice(3,0,['arcade','夹层拱廊']);
+}
+if($('data-island'))tabs[2][1].unshift(['sample','F 岛人流样片']);
+const cameras=[['龙舟天窗','中轴采光与木色格栅'],['树形柱','从大厅中部观察柱顶与天窗的连接'],['值机大厅','从入口看向六座环形值机岛'],['F 值机岛','环形航显、问讯服务台与自助设备'],['中央景观','中央庭院与夹层商业空间'],['服务台','从旅客视角观察环屏下方的服务区'],['柜台细节','值机柜台、行李秤与显示终端']];
+const chapters=[
+ [45,'地铁到交通中心','地铁出站导向、问讯台和自助设备。'],
+ [80,'三层值机大厅','到达环屏下方的现场画面。计时起点在问讯导向牌附近。'],
+ [87,'航站楼与交通中心','外景可见高架与阶梯式绿化屋面。'],
+ [93,'出发高架与 3 号门','白色雨棚、分叉柱、玻璃门厅和国内出发标识。'],
+ [136,'A–F 国内登机口总图','对照国内指廊与两处分叉，屏幕上的图形未按比例绘制。'],
+ [157,'自动步道与商业街','步道两侧商铺、采光带和转弯处的标识。'],
+ [160,'B 指廊导向与吊顶','从 B72 导向牌看条形吊顶与柱网。'],
+ [170,'B72 候机区','蓝色地毯、候机队列、幕墙和登机口。'],
+ [87,'值机岛柜台与排队区','首次演练中的模拟旅客与现场柜台。'],
+ [147,'到达与行李提取区','行李转盘和到达导向。']
+];
+const files=@@SHEETS@@,pdf='@@PDF@@';
+const matches={arcade:1,'f-belt':8,'f-queue':8,'f-bank':8,'f-apron':8,'f-weave':8,architecture:8,"f-ring":8,"f-desk":8,site:2,t1:4,split:4,gtc:0,curb:3,hall:1,roam:1,pier:6,floor:8,patrol:8,sample:8,'cad-site':2,'cad-t1':4,'cad-section':0,'cad-hall':8};
+let route='',channel=-1,cam=3,clip=1,epoch=0,active='',panel=$('panel'),local=false,fileUrl='';
+const store=new Map(),raw=key=>$('data-'+key).textContent.trim();
+function bytes64(s){const str=atob(s),out=new Uint8Array(str.length);for(let i=0;i<str.length;i++)out[i]=str.charCodeAt(i);return out}
+function openTake(){
+ if(!sample.src){
+  const meta=JSON.parse(atob(raw('island-info')));
+  const {frames,fps}=meta;
+  sample.src=$('saveTake').href=URL.createObjectURL(new Blob([bytes64(raw('island'))],{type:'video/mp4'}));
+  const cut=meta.cut_frame/fps;
+  const chapters=meta.cut_frame?[[0,'入口'],[17,'看手机'],[19.5,'自助值机'],[cut,'低机位']]:[];
+  const buttons=chapters.map(([time,label])=>{
+   const b=document.createElement('button');b.className='tool';b.textContent=label;
+   b.onclick=()=>{sample.currentTime=time;sample.play().catch(()=>{})};
+   $('chapters').append(b);return b
+  });
+  const number=()=>Math.min(frames-1,Math.floor(sample.currentTime*fps+1e-5));
+  function update(){
+   const n=number();
+   $('frameNo').textContent=(n+1)+' / '+frames;
+   const lens=meta.cut_frame?(n<meta.cut_frame?'人眼视角':'模拟机器狗视角')+' · '+(n<meta.cut_frame?'1.63':meta.eye_height.toFixed(2))+' m':'合成镜头 · 约 0.66 m';
+   $('sampleInfo').textContent=lens+' · '+frames/fps+' 秒 · '+fps+' fps · '+(meta.renderer||'Blender Cycles');
+   buttons.forEach((b,i)=>{
+    if(n>=chapters[i][0]*fps && (i+1===buttons.length || n<chapters[i+1][0]*fps))b.setAttribute('aria-current','true');
+    else b.removeAttribute('aria-current')
+   });
+  }
+  function step(delta){
+   sample.pause();
+   sample.currentTime=(Math.max(0,Math.min(frames-1,number()+delta))+.5)/fps;
+   update()
+  }
+  $('stepBack').onclick=()=>step(-1);
+  $('stepNext').onclick=()=>step(1);
+  $('slow').onclick=()=>{
+   sample.playbackRate=sample.playbackRate===1 ? .5 : 1;
+   $('slow').setAttribute('aria-pressed',sample.playbackRate===.5)
+  };
+  sample.ontimeupdate=sample.onseeked=update;
+  update()
+ }
+ sample.play().catch(()=>{})
+}
+async function unpack(key){
+ if(!store.has(key))store.set(key,(async()=>{
+   const input=bytes64(raw(key));
+   if(key==='cadzip')return input;
+   return new Uint8Array(await new Response(new Blob([input]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
+ })());
+ return store.get(key)
+}
+async function page(key){return new TextDecoder().decode(await unpack(key))}
+function photo(i){return 'data:image/jpeg;base64,'+raw('p'+i)}
+function splitAt(n){
+ $('wipe').value=n;
+ $('study').style.setProperty('--split',n+'%');
+ $('rule').hidden=n===0||n===100;
+ $('leftTag').hidden=n<14;$('rightTag').hidden=n>83;
+ $('wipe').setAttribute('aria-valuetext',$('leftTag').textContent+'占 '+n+'%');
+ document.querySelectorAll('[data-wipe]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.wipe===(n===0||n===100?n:42)))
+}
+$('wipe').oninput=e=>splitAt(+e.target.value);
+for(const b of document.querySelectorAll('[data-wipe]'))b.onclick=()=>splitAt(+b.dataset.wipe);
+let currentStudy='',peopleMode=true;
+$('studyMode').onclick=()=>{
+ peopleMode=!peopleMode; $('wipe').value=0; showStudy(currentStudy)
+};
+function showStudy(view){
+ currentStudy=view;
+ const available=!!$('data-'+view+'-occupied'),crowd=available&&peopleMode;
+ $('studyMode').hidden=!available;
+ $('studyMode').textContent=crowd?'看建筑改动':'看客流';
+ $('studyName').textContent=view==='arcade'?'夹层拱廊 · 位置推测':crowd?'F 岛 · 客流示意':'F 岛空场';
+ if(crowd)$('info').textContent='同机位同曝光 · 模拟旅客';
+ $('leftTag').textContent=document.querySelector('[data-wipe="100"]').textContent=crowd?'空场':'上一轮';
+ $('rightTag').textContent=document.querySelector('[data-wipe="0"]').textContent=crowd?'有旅客':'本次修订';
+ $('evidence').hidden=!local||view==='arcade'||!files.some(name=>name.startsWith('05-'));
+ $('revised').src='data:image/jpeg;base64,'+raw(view+(crowd?'-occupied':'-after'));
+ $('prior').src='data:image/jpeg;base64,'+raw(view+(crowd?'-after':'-before'));
+ $('revised').alt=$('studyName').textContent+' · '+$('rightTag').textContent;
+ $('prior').alt=$('studyName').textContent+' · '+$('leftTag').textContent;
+ if(!crowd&&available)$('info').textContent='同机位同曝光 · 建筑与设备';
+ splitAt(+$('wipe').value)
+}
+function btn(label,click){const b=document.createElement('button');b.textContent=label;b.onclick=click;return b}
+function highlight(container,i){
+ const parent=$(container);
+ Array.from(parent.children).forEach((b,n)=>{
+   if(n===i){
+     b.setAttribute('aria-current','true');
+     if(b.offsetLeft+b.offsetWidth>parent.scrollLeft+parent.clientWidth||b.offsetLeft<parent.scrollLeft)
+       parent.scrollLeft=b.offsetLeft-(parent.clientWidth-b.offsetWidth)/2;
+   }else b.removeAttribute('aria-current')
+ })
+}
+function gallery(i){
+ cam=(i+7)%7;
+ $('hero').src=photo(cam);$('hero').alt=cameras[cam][0]+' · 模型渲染';
+ $('headline').textContent=cameras[cam][0];$('subtitle').textContent=cameras[cam][1];
+ $('sceneNo').textContent='T1　 /　 3F 出发大厅　　 0'+(cam+1)+'　/　07';
+ highlight('strip',cam);
+ if(!$('drawer').hidden)chapter([0,1,3,5,6].includes(cam)?8:1,false);
+}
+for(const [i,item] of cameras.entries()){
+ const b=btn('',()=>gallery(i));b.innerHTML='<img alt=""><span>'+item[0]+'</span>';
+ b.querySelector('img').src=photo(i);$('strip').append(b)
+}
+$('prev').onclick=()=>gallery(cam-1);$('next').onclick=()=>gallery(cam+1);
+$('enter').onclick=()=>atlasGo('roam');
+$('downloads').querySelector('a').href=location.href.split('#')[0];
+async function atlasSave(key){
+ $('export').open=false;
+ const model=key==='glb',zip=key==='cadzip';
+ const a=document.createElement('a');
+ a.download=model?'xiangan.glb':zip?'xiangan-cad.zip':key+'.dxf';
+ const payload=await unpack(model||zip?key:'dxf-'+key);
+ a.href=URL.createObjectURL(new Blob([payload],{type:'application/octet-stream'}));
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+}
+for(const b of document.querySelectorAll('[data-file]'))b.onclick=()=>atlasSave(b.dataset.file);
+document.addEventListener('click',e=>{if(!$('export').contains(e.target))$('export').open=false});
+const stamp=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+const movie=$('movie'),media='xiangan-reference/media/';
+function chapter(i,play){
+ clip=i;
+ const [time,name,detail]=chapters[i],id=i<8?'BV1bBsw6HE96':'BV17Qau63Eim';
+ $('chapterTitle').textContent=stamp(time)+'　'+name;
+ $('desc').textContent=detail;
+ $('original').href='https://www.bilibili.com/video/'+id+'/?t='+time;
+ document.querySelectorAll('.chapter').forEach((el,n)=>el.toggleAttribute('aria-current',i===n));
+ $('remote').hidden=local;movie.hidden=!local;
+ if(!local)return;
+ if(movie.dataset.id!==id){
+  movie.dataset.id=id;movie.src=media+id+'.mp4#t='+time;
+ }else{movie.pause();movie.currentTime=time}
+ if(play)movie.play().catch(()=>{});
+}
+movie.onerror=()=>{movie.hidden=true;$('remote').hidden=false};
+for(const [i,[time,name]] of chapters.entries()){
+ if(i===0||i===8){
+   const t=document.createElement('h3');t.textContent=i?'厦门日报 · 综合演练':'从地铁到登机 · 乘机实测';$('chapterBox').append(t)
+ }
+ const b=btn(name,()=>chapter(i,true));b.className='chapter';const st=document.createElement('time');st.textContent=stamp(time);
+ b.prepend(st);$('chapterBox').append(b)
+}
+function dock(id,index){
+ movie.pause();
+ $(id).append($('movieBox'),$('chapterBox'));$('movieBox').hidden=$('chapterBox').hidden=false;
+ chapter(index,false);
+}
+function compare(show){
+ $('drawer').hidden=!show;$('compare').setAttribute('aria-pressed',show?'true':'false');
+ if(show){dock('dock',matches[route]??1);$('drawer').scrollTop=0}
+ else if($('dock').contains(movie))movie.pause()
+}
+$('compare').onclick=()=>compare($('drawer').hidden);$('close').onclick=()=>compare(false);
+function openSheet(name){
+ $('photoTitle').textContent=name.slice(0,-4);$('sheet').src='xiangan-reference/'+name;
+ $('lightbox').showModal();$('lightbox').scrollTop=0
+}
+$('dismiss').onclick=()=>$('lightbox').close();
+function sources(){
+ const sheet=files.find(name=>name.startsWith('05-'));
+ $('evidence').hidden=!local||!sheet||route==='arcade';
+ if(sheet)$('evidence').onclick=()=>openSheet(sheet);
+ $('sheets').replaceChildren();
+ if(local){
+  for(const name of files){
+    const b=btn('',()=>openSheet(name));b.className='sheet';const im=new Image();im.loading='lazy';im.src='xiangan-reference/'+name;
+    const span=document.createElement('span');span.textContent=name.slice(0,-4).replace('-',' · ');b.append(im,span);$('sheets').append(b)
+  }
+ }else{
+  $('sheets').innerHTML='<article class="blank"><h3>本机未附原照片</h3><p>独立图册保留了来源链接。可在现场走拍中按时间回看，或查看公开设计资料。</p><button class="cta">查看实拍出处</button></article>';
+  $('sheets').querySelector('button').onclick=()=>atlasGo('refs')
+ }
+ const docs=[
+ ['01　/　ICAO · WP20','航站楼与六条指廊','第 8 页用于核对指廊命名和连接方式。',[[local?'查看第 8 页':'在线查看第 8 页',(local?media+'study.pdf':pdf)+'#page=8']]],
+ ['02　/　ICAO · WP20','交通中心剖面','第 11 页可见 GTC 与航站楼两端的设计标高。',[['查看第 11 页',(local?media+'study.pdf':pdf)+'#page=11'],['原始 PDF',pdf]]],
+ ['03　/　地图','机场建设范围与 T1','OpenStreetMap 施工期轮廓，供空间复原参考。',[['建设范围','https://www.openstreetmap.org/way/522140030'],['T1 轮廓','https://www.openstreetmap.org/way/522139996']]],
+ ['04　/　旅客记录','国际出发与候机','可见门厅、国际候机区和步道，部分原帖可能需要登录。',[['小红书 · 模拟旅客','https://www.xiaohongshu.com/explore/6af93c3e00000000180395bc'],['抖音 · 第一视角','https://www.douyin.com/video/7710486102724939034']]],
+ ['05　/　换乘','不同资料中的楼层编号','交通中心与航站楼的楼层描述有出入，现场楼层牌尚待核实。',[['厦门日报','https://xm.fjsen.com/2026-11/16/content_32283926.htm'],['记者实测','https://feng.ifeng.com/c/8y7umoYCQCq']]],
+ ['06　/　现场演练','值机与旅客分流','演练视频用于核对柜台与人流形态，仿真人数为模型设置。',[['演练报道','https://news.xmnn.cn/xmxw/202611/t20261101_459001.html'],['实测原片','https://www.bilibili.com/video/BV1bBsw6HE96/']]]
+ ];
+ if($('data-island')||$('data-queue-license')){
+  docs.push(['07　/　人物资产','F 岛人物与动作','人物和动作来自 Microsoft Rocketbox。静帧中的客流为场景演示。样片的旅客动作和镜头均为编排，未进行实测客流校准。',[['人物库','https://github.com/microsoft/Microsoft-Rocketbox'],['MIT 许可','data:text/plain;base64,'+raw($('data-queue-license')?'queue-license':'island-license')]]])
+ }
+ $('books').replaceChildren();
+ for(const [id,title,note,links] of docs){
+  const card=document.createElement('article');card.className='book';
+  card.innerHTML='<span class="cap">'+id+'</span><h3>'+title+'</h3><p>'+note+'</p>';
+  for(const [s,url] of links){
+    const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.textContent=s+' ↗';
+    if(url.startsWith('data:')){a.removeAttribute('target');a.download='Rocketbox-LICENSE.md';a.textContent=s+' ↓'}
+    card.append(a)
+  }
+  $('books').append(card)
+ }
+}
+sources();
+if(files.length){
+ const probe=new Image();
+ probe.onload=()=>{local=true;sources();if(route==='refs'||!$('drawer').hidden)chapter(clip,false)};
+ probe.src='xiangan-reference/'+files[0]
+}
+function atlasGo(key){
+ if(route===key)return;
+ if(location.hash==='#'+key)render();else location.hash=key
+}
+for(const [i,[label,items]] of tabs.entries())$('nav').append(btn(label,()=>atlasGo(i===1?'t1':items[0][0])));
+for(const b of document.querySelectorAll('[data-go]'))b.onclick=()=>atlasGo(b.dataset.go);
+let homeFrame='';
+async function framePage(key){
+ if(key==='model'){
+   const data=await unpack('glb');
+   let binary='';
+   for(let n=0;n<data.length;n+=32768)binary+=String.fromCharCode(...data.subarray(n,n+32768));
+   return (await page('model')).replace('@@GLB@@',()=>btoa(binary))
+ }
+ if(key==='roam'&&$('data-roam'))return await page('roam');
+ if(key==='patrol'||key==='roam'){
+  return (await page('hall')).replace(/@@PHOTO([0-6])@@/g,(_,n)=>raw('p'+n))
+ }
+ return await page(key)
+}
+function release(){
+ panel.remove();panel=document.createElement('iframe');panel.id='panel';panel.allowFullscreen=true;panel.hidden=true;
+ $('stage').insertBefore(panel,$('loading'));active=''
+}
+async function render(){
+ const token=++epoch;
+ let next=location.hash.slice(1);
+ let idx=tabs.findIndex(t=>t[1].some(x=>x[0]===next));
+ if(idx<0){next='home';idx=0}
+ const last=route;route=next;
+ const items=tabs[idx][1],value=items.findIndex(i=>i[0]===route);
+ if(channel!==idx){
+   $('menu').replaceChildren(...items.map(([key,title])=>btn(title,()=>atlasGo(key))));
+   channel=idx;
+ }
+ highlight('nav',idx);highlight('menu',value);
+ $('bar').hidden=idx===0&&items.length===1;
+ $('info').textContent=route==='sample'?'编排人流与镜头 · 非 Go1 实测':notes[idx];$('compare').hidden=idx===4;
+ if(route==='roam'&&$('data-roam'))$('info').textContent='顶棚、托运区与商业夹层 · 空场';
+ if(route==='home'&&$('data-roam'))$('info').textContent='原场景存档 · 进入漫游查看本轮修订';
+ $('take').hidden=route!=='sample';
+ if(route!=='sample')sample.pause();
+ document.title='翔安机场 · '+(route==='home'?'T1 空间与巡检图册':items[value][1]);
+ $('home').hidden=route!=='home';$('refs').hidden=idx!==4;
+ $('architecture').hidden=!studies[route];
+ if(studies[route]){
+  $('info').textContent=$('data-roam')?'同机位同曝光 · 建筑与设备':'建筑修订预览 · 漫游和视频仍为原版';
+  showStudy(studies[route])
+ }
+ $('loading').hidden=true;$('export').open=false;
+ if(idx===4){
+  compare(false);$('refs').scrollTop=0;
+  ['videoPage','sheetPage','bookPage'].forEach((key,n)=>$(key).hidden=n!==value);
+  if(route==='refs')dock('videoGrid',clip);else movie.pause();
+ }else if(!$('drawer').hidden){
+   chapter(matches[route]??1,false)
+ }else movie.pause();
+ if(route==='sample'){release();openTake();return}
+ if(idx===0||idx===4){release();return}
+ const type=idx===3?'cad':idx===1&&route!=='roam'?'model':route;
+ const sceneKey=type==='cad'?route.slice(4):route;
+ if(type===active&&panel.contentWindow?.atlasPick){
+    panel.contentWindow.atlasPick(sceneKey);panel.focus();return
+ }
+ release();$('loading').hidden=false;$('loading').textContent='正在载入'+items[value][1]+'…';
+ try{
+  const src=await framePage(type);
+  if(token!==epoch)return;
+  const initial=route==='roam'?String(last==='home'?cam+1:4):sceneKey;
+  const init='<script>window.atlasHash='+JSON.stringify('#'+initial)+';<\/script>';
+  const f=panel;f.title=items[value][1];
+  f.onload=()=>{
+   if(token!==epoch||!f.contentDocument?.body?.childElementCount)return;
+   active=type;$('loading').hidden=true;f.focus();
+  };
+  f.hidden=false;
+  f.srcdoc=src.replace(/<meta charset="utf-8">/i,m=>m+init);
+ }catch(e){
+  $('loading').textContent='载入失败，请使用新版 Chrome 或 Edge 重新打开图册。'+e.message
+ }
+}
+addEventListener('hashchange',render);
+addEventListener('keydown',e=>{
+ if(e.key==='Escape'){compare(false);$('export').open=false}
+ if(route==='home'&&!$('lightbox').open&&e.target!==movie){
+   if(e.key==='ArrowRight')gallery(cam+1);
+   if(e.key==='ArrowLeft')gallery(cam-1)
+ }
+});
+gallery(cam);render()
+</script></html>
