@@ -152,6 +152,7 @@ def walk(
         instances = layout_bridge.add_obstacles(spec, stage)
         model = spec.compile()
         touched = set()
+        supports = set()
 
     model.opt.timestep = SIM_DT
     data = mujoco.MjData(model)
@@ -226,6 +227,8 @@ def walk(
                     for geom in contact.geom:
                         if geom >= 0 and model.geom_group[geom] == 4:
                             touched.add(int(model.geom_user[geom, 0]))
+                        if geom >= 0 and model.geom_group[geom] == 5:
+                            supports.add(model.geom(geom).name)
     simulate_s = time.perf_counter() - began
 
     out.mkdir(parents=True, exist_ok=True)
@@ -254,6 +257,7 @@ def walk(
     if obstacles is not None:
         summary["layout_obstacles"] = len(instances)
         summary["contact_instance_ids"] = sorted(touched)
+        summary["support_surfaces"] = sorted(supports)
     (out / "walk.json").write_text(json.dumps(summary, indent=2) + "\n")
     return summary
 

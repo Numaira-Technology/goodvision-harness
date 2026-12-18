@@ -63,9 +63,27 @@ def _rings(lit: bool = True) -> dict[str, list[dict]]:
 
 
 def _outward(obj: dict) -> np.ndarray:
-    """The box's -y axis in the world, for a box turned only about z."""
-    yaw = math.radians(obj.get("yaw_deg", 0.0))
-    return np.array([math.sin(yaw), -math.cos(yaw)])
+    """Projection of the ring panel's outward normal onto the floor."""
+    tilt, _, yaw = map(
+        math.radians, obj.get("euler_deg", (0, 0, obj.get("yaw_deg", 0)))
+    )
+    return np.array([math.sin(yaw), -math.cos(yaw)]) * math.cos(tilt)
+
+
+def test_ring_pitch_preserves_screen_heights_and_desk_numbers() -> None:
+    spec = xiangan.ISLAND
+    for segments in _rings().values():
+        marks = segments[0]["screen"]["counter_u"]
+        count = sum(len(spec.row(side)) for side in (-1, 1))
+        assert [n for n, _ in marks] == list(range(1, count + 1))
+        assert len({u for _, u in marks if 0 < u < 1}) == count
+        for s in segments:
+            assert s["screen"]["counter_u"] == marks
+            tilt = math.radians(s["euler_deg"][0])
+            assert 0 < tilt < math.pi / 2
+            z = s["pos"][2] - s["size"][1] * math.sin(tilt)
+            half = s["size"][2] * math.cos(tilt)
+            assert (z - half, z + half) == pytest.approx(spec.ring.z, abs=0.002)
 
 
 def test_a_dark_ring_shows_no_picture_and_gives_no_light() -> None:
@@ -174,3 +192,66 @@ def test_mujoco_shows_a_screen_as_its_pictures_mean_colour(recorded: Path) -> No
     nits = materials.MATERIALS["led_screen"].glow_nits
     expected = [c * nits for c in linear]
     assert look.glow == pytest.approx(expected, abs=1e-3 * nits)
+
+
+def test_ceiling_colour_tracks_fascia_uv_and_orientation(tmp_path):
+    spill = importlib.import_module("screen_spill").ceiling_spill
+    floor = {"class": "floor", "name": "floor", "size": [24, 24, 0.1], "pos": [5, 6, 0]}
+    image = tmp_path / "bands.png"
+    bands = Image.new("RGB", (60, 2), "white")
+    bands.paste("red", (0, 0, 20, 2))
+    bands.paste("blue", (20, 0, 40, 2))
+    bands.save(image)
+    panel = {
+        "class": "led_screen",
+        "material": "ring",
+        "pos": [5, 6, 4],
+        "size": [10, 0.02, 0.45],
+        "quat": [1, 0, 0, 0],
+        "u": [0, 2 / 3],
+    }
+    looks = {"ring": {"screen_nits": 90, "maps": {"emissiveColor": 0}}}
+
+    def field(**overrides):
+        return spill([floor, dict(panel, **overrides)], looks, [image])
+
+    def array(f):
+        return np.array(f["rgba"]).reshape(f["height"], f["width"], 4)
+
+    original = field()
+    assert original["origin"] == [-19, -18]
+    xy = array(original)
+    assert xy[24, 18, 0] > xy[24, 18, 2]
+    assert xy[24, 29, 0] < xy[24, 29, 2]
+    turn = math.sqrt(0.5)
+    rotated = array(field(quat=[turn, 0, 0, turn]))
+    assert rotated[18, 24, 0] > rotated[18, 24, 2]
+    assert rotated[29, 24, 0] < rotated[29, 24, 2]
+    assert field(u=[2 / 3, 1]) is None
+    looks["ring"]["screen_nits"] = 0
+    assert field() is None
+    assert spill([floor], {}, []) is None
+
+
+def test_xiangan_f_approach_matches_islands_and_desk_sides_in_f03_and_f05():
+    hall = xiangan.SCENE.hall(None)
+    navigation = xiangan.SCENE.build(hall, None)
+    parts = {o["name"]: o for o in hall.objects}
+    # Keep navigation west to east and IDs alphabetical. A traveller looking
+    # along +Y from the doors sees the F, E and D signs from left to right.
+    xs = [parts[f"island_{i}_pod_wall"]["pos"][0] for i in reversed(range(6))]
+    assert xs == sorted(navigation["island_xs"])
+    assert [parts[f"island_{i}_ring_0"]["screen"]["label"] for i in (5, 4, 3)] == [
+        "F",
+        "E",
+        "D",
+    ]
+    assert parts["entrance_sign_0"]["pos"][0] == pytest.approx(xs[0] - 13)
+    assert xiangan.ENTRANCE_LIFT[:2] == pytest.approx((xs[0] - 7, xs[0] - 3))
+    ribbon = dict(parts["island_5_ring_0"]["screen"]["counter_u"])
+    for side, numbers in (("w", range(13, 24)), ("e", range(1, 13))):
+        for j, number in enumerate(numbers):
+            monitor = parts[f"island_5_display_{side}_{j}"]
+            assert monitor["screen"]["label"] == f"F{number}"
+            assert (monitor["pos"][0] < xs[0]) == (side == "w")
+            assert (ribbon[number] > 0.5) == (side == "w")

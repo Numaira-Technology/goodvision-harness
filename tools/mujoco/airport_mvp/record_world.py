@@ -29,6 +29,7 @@ import lighting
 import materials
 import people
 import screen_content
+import t1_profile
 import world  # registers our USD schemas before any other pxr use
 from pxr import Usd
 
@@ -65,13 +66,17 @@ class Looks:
         writer: world.WorldWriter,
         floor_textures: Path | None,
         screens: Path | None = None,
+        stone_map: Path | None = None,
     ) -> None:
         self.writer = writer
         self.floor_textures = floor_textures
         self.screens = screens
+        self.stone_map = stone_map
 
     def textured(self, name: str) -> bool:
-        return name == "stone_floor" and self.floor_textures is not None
+        return (
+            name in {"stone_floor", "island_carpet"} and self.floor_textures is not None
+        )
 
     def shows(self, obj: dict) -> bool:
         """Whether obj is a screen whose picture we draw."""
@@ -93,9 +98,19 @@ class Looks:
         if name == "stone_floor" and self.floor_textures is not None:
             textures = {
                 "diffuseColor": self.floor_textures / "floor_rgb.png",
-                "roughness": self.floor_textures / "floor_roughness.png",
+                "roughness": self.stone_map
+                or self.floor_textures / "floor_roughness.png",
                 "normal": self.floor_textures / "floor_normal.png",
             }
+        if name == "island_carpet" and self.floor_textures is not None:
+            import carpet
+
+            textures = {
+                "diffuseColor": carpet.image(
+                    self.floor_textures.parent / "floor-carpet"
+                )
+            }
+            metres = carpet.REPEAT_M
         return self.writer.material(
             name,
             rgb,
@@ -386,9 +401,20 @@ def record(
             "goodvision:layoutSHA256": hashlib.sha256(layout_bytes).hexdigest(),
             "goodvision:usdCore": ".".join(map(str, Usd.GetVersion())),
             "goodvision:floorTextures": str(floor_textures) if floor_textures else "",
+            **{
+                f"goodvision:t1:{key}": float(layout["t1_profile"][key])
+                for key in t1_profile.SURFACE_KEYS
+                if key in layout.get("t1_profile", {})
+            },
         },
     )
-    looks = Looks(writer, floor_textures, screens)
+    stone_map = None
+    profile = layout.get("t1_profile", {})
+    if floor_textures is not None and "stone_seed" in profile:
+        import stone_finish
+
+        stone_map = stone_finish.texture(terminal, profile)
+    looks = Looks(writer, floor_textures, screens, stone_map)
     _layout(writer, layout, looks)
     _lights(writer, layout["lights"])
     if go1 is not None:

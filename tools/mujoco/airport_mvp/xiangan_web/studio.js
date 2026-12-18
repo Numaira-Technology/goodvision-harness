@@ -47,14 +47,15 @@ function resize(){
   frameTarget.setSize(view.width,view.height);reflection.setSize(Math.floor(view.width*.73),Math.floor(view.height*.73));dirty=true;
 }
 function valid(a,b){
-  return abs(a-originX)<halfWidth-.3&&abs(b-originY)<halfDepth-.3&&
+  return onDeck(a,b)&&abs(a-originX)<halfWidth-.3&&abs(b-originY)<halfDepth-.3&&
     !blockers.some(o=>abs(a-o.x)<o.w*.5+.24&&abs(b-o.y)<o.d*.5+.24);
 }
 const mapScale=min(600/boundsXY.z,286/boundsXY.w);
 function plan(){
   const g=map.getContext('2d');g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,620,306);
   g.translate(310,153);g.scale(mapScale,-mapScale);g.translate(-originX,-originY);
-  g.fillStyle='#fff2';g.fillRect(boundsXY.x,boundsXY.y,boundsXY.z,boundsXY.w);
+  g.fillStyle='#fff2';
+  for(const {pos:[a,b],size:[w,h]} of floorSlabs)g.fillRect(a-w,b-h,w*2,h*2);
   g.fillStyle='#eee';
   for(const b of blockers)g.fillRect(b.x-b.w/2,b.y-b.d/2,max(.5,b.w),max(.5,b.d));
   g.translate(x,y);g.rotate(-yaw);g.fillStyle='#a2f2ff66';g.beginPath();g.moveTo(0,0);g.lineTo(-14,18);g.lineTo(14,18);g.fill();
@@ -66,7 +67,7 @@ map.onclick=e=>{
   if(valid(a,b)){x=a;y=b;dirty=true;nav.querySelector('.active')?.classList.remove('active')}
 };
 // Compare the normal eye level with the recorded Go1 camera's mean.
-const go1Height=clip.frames.reduce((sum,f)=>sum+f.camera[14],0)/clip.frames.length;
+const go1Height=clip.eyeHeight??clip.frames.reduce((sum,f)=>sum+f.camera[14],0)/clip.frames.length;
 let eyeHeight=1.63;
 function changeHeight(){
   eyeHeight=eyeHeight===1.63?go1Height:1.63;
