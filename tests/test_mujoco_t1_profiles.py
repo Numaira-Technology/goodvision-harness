@@ -37,7 +37,8 @@ def test_groups(tmp_path):
     path.write_text(
         json.dumps(
             dict(daylight=0, islands={"F": {"queue_m": 0.32, "program": "shandong"}})
-        )
+        ),
+        encoding="utf-8",
     )
     c = profile.resolve(path, 0, t1.ISLAND_LETTERS)
     profile.apply(h.objects, c, t1.ISLAND_LETTERS)
@@ -74,7 +75,7 @@ def test_groups(tmp_path):
 )
 def test_reject_invalid(tmp_path, bad):
     file = tmp_path / "bad.json"
-    file.write_text(json.dumps(bad))
+    file.write_text(json.dumps(bad), encoding="utf-8")
     with pytest.raises(ValueError):
         profile.resolve(file, 0, "ABCDEF")
 
@@ -87,7 +88,9 @@ def test_custom_art(tmp_path):
     picture = tmp_path / "strip.png"
     img.new("RGB", media.pixel_size(s), "blue").save(picture)
     f = tmp_path / "config.json"
-    f.write_text(json.dumps({"islands": {"F": {"artwork": "strip.png"}}}))
+    f.write_text(
+        json.dumps({"islands": {"F": {"artwork": "strip.png"}}}), encoding="utf-8"
+    )
     control = profile.resolve(f, 0, "F")
     profile.apply(
         [dict(name="island_0_ring_0", screen=s, **{"class": "led_screen"})],
@@ -117,7 +120,8 @@ def test_custom_art(tmp_path):
 def test_t1_solar_angles(tmp_path, el, az, expected):
     path = tmp_path / "sun.json"
     path.write_text(
-        json.dumps(dict(sun_elevation_deg=el, sun_azimuth_deg=az, direct=1.7))
+        json.dumps(dict(sun_elevation_deg=el, sun_azimuth_deg=az, direct=1.7)),
+        encoding="utf-8",
     )
     controls = profile.resolve(path, 0, "F")
     env = dict(sky_lux=4000, sun_lux=10000)
@@ -140,7 +144,7 @@ def test_t1_solar_angles(tmp_path, el, az, expected):
 )
 def test_solar_range(tmp_path, field, bad):
     path = tmp_path / "sun.json"
-    path.write_text(json.dumps({field: bad}))
+    path.write_text(json.dumps({field: bad}), encoding="utf-8")
     with pytest.raises(ValueError):
         profile.resolve(path, 0, "F")
 
@@ -182,7 +186,9 @@ def test_kiosk_banks_follow_recorded_pillars(tmp_path):
     rows = importlib.import_module("kiosk_rows")
     trial = dict(dx_m=-1.003, dy_m=-3.129, yaw_deg=-84.869, pitch_m=1.28)
     path = tmp_path / "banks.json"
-    path.write_text(json.dumps(dict(kiosk_rows=dict(EF=trial, AB=trial))))
+    path.write_text(
+        json.dumps(dict(kiosk_rows=dict(EF=trial, AB=trial))), encoding="utf-8"
+    )
     controls = profile.resolve(path, 0, t1.ISLAND_LETTERS)
     rng = random.Random(8)
     h = t1.SCENE.hall(rng)
@@ -223,7 +229,7 @@ def test_kiosk_banks_follow_recorded_pillars(tmp_path):
 )
 def test_reject_bad_kiosk_rows(tmp_path, bad):
     p = tmp_path / "kiosk.json"
-    p.write_text(json.dumps({"kiosk_rows": bad}))
+    p.write_text(json.dumps({"kiosk_rows": bad}), encoding="utf-8")
     with pytest.raises(ValueError):
         profile.resolve(p, 0, "ABCDEF")
 
@@ -247,12 +253,12 @@ def test_enquiry_media_and_passage(tmp_path):
     assert panels[0]["u0"] == 0 and panels[-1]["u1"] == 1
     assert all(a["u1"] == b["u0"] for a, b in itertools.pairwise(panels))
     for key in ("blue", "gradient", "off"):
-        path.write_text(json.dumps(dict(enquiry_program=key)))
+        path.write_text(json.dumps(dict(enquiry_program=key)), encoding="utf-8")
         cfg = profile.resolve(path, 1, t1.ISLAND_LETTERS)
         profile.apply(objects, cfg, t1.ISLAND_LETTERS)
         assert {p["label"] for p in panels} == {key}
         assert {o["name"]: o["pos"] for o in objects} == anchor
-    path.write_text('{"enquiry_program":"loop"}')
+    path.write_text('{"enquiry_program":"loop"}', encoding="utf-8")
     with pytest.raises(ValueError):
         profile.resolve(path, 1, t1.ISLAND_LETTERS)
 
@@ -278,10 +284,12 @@ def test_counter_reuse_and_inset():
 
 def test_diffuse_roof_is_independent_of_direct_sun(tmp_path):
     original = tmp_path / "light.json"
-    original.write_text("{}")
+    original.write_text("{}", encoding="utf-8")
     assert profile.resolve(original, 42, "ABC")["skylight_diffuse"] == 1
     for gain in (0, 1, 4):
-        original.write_text(json.dumps({"skylight_diffuse": gain, "direct": 0.7}))
+        original.write_text(
+            json.dumps({"skylight_diffuse": gain, "direct": 0.7}), encoding="utf-8"
+        )
         cfg = profile.resolve(original, 42, "ABC")
         sun = {"sun_lux": 1000, "sky_lux": 650}
         profile.aim_sun(sun, cfg)
@@ -289,7 +297,7 @@ def test_diffuse_roof_is_independent_of_direct_sun(tmp_path):
         assert sun["sun_lux"] == pytest.approx(700)
         assert sun["sky_lux"] == 650
     for value in (True, -0.01, 4.1, "sun"):
-        original.write_text(json.dumps({"skylight_diffuse": value}))
+        original.write_text(json.dumps({"skylight_diffuse": value}), encoding="utf-8")
         with pytest.raises(ValueError, match="skylight_diffuse"):
             profile.resolve(original, 42, "ABC")
 
@@ -442,7 +450,7 @@ def test_inner_roof_on_recorded_axes():
 def test_horizon_and_stone_controls(tmp_path):
     study = importlib.import_module("t1_studio")
     path = tmp_path / "edge.json"
-    path.write_text("{}")
+    path.write_text("{}", encoding="utf-8")
     original = profile.resolve(path, 42, "ABCDEF")
     assert original["horizon_fill"] == original["stone_tone"] == 0
     assert original["pane_transmission"] == 0.744
@@ -466,11 +474,11 @@ def test_horizon_and_stone_controls(tmp_path):
         ("daylight_return", (0, 1)),
     ):
         for v in bounds:
-            path.write_text(json.dumps({key: v}))
+            path.write_text(json.dumps({key: v}), encoding="utf-8")
             control = profile.resolve(path, 42, "ABCDEF")
             assert control == {**original, key: v}
         for value in (bounds[0] - 0.01, bounds[1] + 0.01, True, None, "1"):
-            path.write_text(json.dumps({key: value}))
+            path.write_text(json.dumps({key: value}), encoding="utf-8")
             with pytest.raises(ValueError, match=key):
                 profile.resolve(path, 42, "ABCDEF")
 
@@ -585,11 +593,11 @@ def test_profile_patrol_bypasses_fitted_bay_supports(tmp_path, banks):
     row = dict(dx_m=-1.003, dy_m=-3.129, pitch_m=1.28, yaw_deg=-84.869)
     profile_file = tmp_path / "banks.json"
     rows = {"AB": row, "EF": row} if banks else {}
-    profile_file.write_text(json.dumps({"kiosk_rows": rows}))
+    profile_file.write_text(json.dumps({"kiosk_rows": rows}), encoding="utf-8")
     out = tmp_path / "run"
     scenario.generate(out, scene=t1.SCENE, events=(), seed=0, t1_profile=profile_file)
-    layout = json.loads((out / "layout.json").read_text())
-    route = json.loads((out / "route.json").read_text())["waypoints"]
+    layout = json.loads((out / "layout.json").read_text(encoding="utf-8"))
+    route = json.loads((out / "route.json").read_text(encoding="utf-8"))["waypoints"]
     assert route[-1]["t_s"] == pytest.approx(361.25)
     for bay in ("AB", "EF"):
         p = next(o for o in layout["objects"] if o["name"] == "aisle_support_" + bay)
@@ -604,7 +612,7 @@ def test_profile_patrol_bypasses_fitted_bay_supports(tmp_path, banks):
 @pytest.mark.parametrize("seed", [True, None, -1, 3.5, "0", 2**32])
 def test_garden_needs_unsigned_seed(tmp_path, seed):
     file = tmp_path / "garden.json"
-    file.write_text(json.dumps({"bridge_garden_seed": seed}))
+    file.write_text(json.dumps({"bridge_garden_seed": seed}), encoding="utf-8")
     with pytest.raises(ValueError, match="bridge_garden_seed"):
         profile.resolve(file, 0, "ABCDEF")
 
@@ -730,7 +738,7 @@ def test_bridge_lifts_screen_inner_trunks_only_from_the_welcome_side():
 def test_garden_avoids_landings_and_randomizes_only_within_beds(tmp_path):
     garden = importlib.import_module("bridge_garden")
     file = tmp_path / "scene.json"
-    file.write_text("{}")
+    file.write_text("{}", encoding="utf-8")
     assert "bridge_garden_seed" not in profile.resolve(file, 0, "ABCDEF")
     rng = random.Random(17)
     h = t1.SCENE.hall(rng)
@@ -1079,7 +1087,7 @@ def test_clerestory_tracks_recorded_rim_and_clears_bearings():
 def test_reflected_daylight_does_not_drive_artificial_light(tmp_path):
     studio = importlib.import_module("t1_studio")
     p = tmp_path / "finish.json"
-    p.write_text("{}")
+    p.write_text("{}", encoding="utf-8")
     cfg = profile.resolve(p, 0, "ABCDEF")
     assert cfg["daylight_return"] == cfg["roof_neutrality"] == cfg["soffit_paint"] == 0
     assert cfg["stone_contrast"] == cfg["stone_relief"] == 1
@@ -1093,10 +1101,10 @@ def test_reflected_daylight_does_not_drive_artificial_light(tmp_path):
 def test_barriers_are_optional_and_move_as_whole_units(tmp_path):
     barriers = importlib.import_module("bridge_barriers")
     file = tmp_path / "scene.json"
-    file.write_text("{}")
+    file.write_text("{}", encoding="utf-8")
     assert "bridge_barriers" not in profile.resolve(file, 0, "ABCDEF")
     run = dict(x_m=-8, setback_m=4, yaw_deg=90, count=2)
-    file.write_text(json.dumps({"bridge_barriers": [run]}))
+    file.write_text(json.dumps({"bridge_barriers": [run]}), encoding="utf-8")
     cfg = profile.resolve(file, 0, "ABCDEF")
     rng = random.Random(6)
     h = t1.SCENE.hall(rng)

@@ -25,7 +25,11 @@ def image_size(path):
 
 def import_plates(base, folder):
     """Copy the five stills only. Never embed a full contact sheet or run its JS."""
-    index = (base / "00 室内选图.html").read_text().split("const data=", 1)[1]
+    index = (
+        (base / "00 室内选图.html")
+        .read_text(encoding="utf-8")
+        .split("const data=", 1)[1]
+    )
     records, _ = json.JSONDecoder().raw_decode(index)
     selected = {it["id"]: it for it in records if it["id"] in SURVEY_KEYS}
     photos = folder / "ref"
@@ -41,20 +45,24 @@ def import_plates(base, folder):
         target = photos / (key + ".webp")
         shutil.copyfile(src, target)
         manifest[key] = dict(source=item["url"], sha256=digest(target))
-    (photos / "sources.json").write_text(json.dumps(manifest, indent=2))
+    (photos / "sources.json").write_text(
+        json.dumps(manifest, indent=2), encoding="utf-8"
+    )
 
 
 def build(folder):
-    settings = json.loads((folder / "cameras.json").read_text())
-    baseline = json.loads((folder / "baseline/cameras.json").read_text())
+    settings = json.loads((folder / "cameras.json").read_text(encoding="utf-8"))
+    baseline = json.loads(
+        (folder / "baseline/cameras.json").read_text(encoding="utf-8")
+    )
     layout = settings["layout_sha256"]
     for field in ("layout_sha256", "width", "samples", "cameras"):
         if settings[field] != baseline[field]:
             raise ValueError(f"Comparison mismatch: {field}")
     if abs(settings["exposure"] - baseline["exposure"]) > 1e-5:
         raise ValueError("Comparison mismatch: exposure")
-    reference = json.loads((folder / "ref/sources.json").read_text())
-    review = json.loads((folder / "review.json").read_text())
+    reference = json.loads((folder / "ref/sources.json").read_text(encoding="utf-8"))
+    review = json.loads((folder / "review.json").read_text(encoding="utf-8"))
     latest = digest(folder / "F.blend")
     if review["study"] != latest:
         raise ValueError("Update the review for this .blend file")
@@ -63,7 +71,7 @@ def build(folder):
     for key in SURVEY_KEYS:
         aspect = settings["cameras"][key]["aspect"]
         for root in (folder, folder / "baseline"):
-            if (root / f"{key}.sha256").read_text().strip() != layout:
+            if (root / f"{key}.sha256").read_text(encoding="utf-8").strip() != layout:
                 raise ValueError(f"Stale layout for {root / key}")
             picture = root / f"{key}.png"
             if (
@@ -92,7 +100,7 @@ def build(folder):
     for key, _ in review["details"]:
         if (
             key not in settings["cameras"]
-            or (folder / f"{key}.sha256").read_text().strip() != layout
+            or (folder / f"{key}.sha256").read_text(encoding="utf-8").strip() != layout
         ):
             raise ValueError(f"Check detail image {key}")
         if digest(folder / f"{key}.png") != review["images"][key + ".png"]:
@@ -103,14 +111,19 @@ def build(folder):
             (name, sha)
             for sha, name in (
                 line.split()
-                for line in (folder / "locked.sha256").read_text().splitlines()
+                for line in (folder / "locked.sha256")
+                .read_text(encoding="utf-8")
+                .splitlines()
             )
         )
         if locks["F.blend"] != latest or locks["poses.json"] != digest(
             folder / "poses.json"
         ):
             raise ValueError("Study or holdout cameras have changed")
-        expected = [p[0] for p in json.loads((folder / "poses.json").read_text())]
+        expected = [
+            p[0]
+            for p in json.loads((folder / "poses.json").read_text(encoding="utf-8"))
+        ]
         if [key for key, _, _ in heldout] != expected:
             raise ValueError("Include every holdout camera in its original order")
         for key, _, _ in heldout:
@@ -127,7 +140,7 @@ def build(folder):
     ):
         raise ValueError("Carpet comparison image changed")
     if review.get("movie"):
-        clip = json.loads((folder / "track-render.json").read_text())
+        clip = json.loads((folder / "track-render.json").read_text(encoding="utf-8"))
         if (
             clip["blend"] != latest
             or clip["track"] != settings["track_sha256"]
@@ -135,13 +148,15 @@ def build(folder):
         ):
             raise ValueError("Film does not match the reviewed version")
     if review.get("inspection"):
-        clip = json.loads((folder / "east-render.json").read_text())
+        clip = json.loads((folder / "east-render.json").read_text(encoding="utf-8"))
         plan = digest(folder / "east-camera.json")
         freeze = dict(
             (name, sha)
             for sha, name in (
                 line.split()
-                for line in (folder / "east.sha256").read_text().splitlines()
+                for line in (folder / "east.sha256")
+                .read_text(encoding="utf-8")
+                .splitlines()
             )
         )
         if (
@@ -175,7 +190,10 @@ def build(folder):
         eastCues=review.get("eastCues", []),
     )
     body = json.dumps(info, ensure_ascii=False).replace("</", "<\\/")
-    (folder / "index.html").write_text(TEMPLATE.read_text().replace("__SURVEY__", body))
+    (folder / "index.html").write_text(
+        TEMPLATE.read_text(encoding="utf-8").replace("__SURVEY__", body),
+        encoding="utf-8",
+    )
 
 
 if __name__ == "__main__":

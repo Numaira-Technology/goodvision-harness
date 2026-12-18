@@ -31,7 +31,7 @@ SOURCE = BASE / "current/xiangan-t1-0/world.usdc"
 OUT = BASE / "reports/xiangan-island"
 FPS = 24
 COUNT = 10 * FPS
-ROCKETBOX = json.loads((HERE / "references/rocketbox.json").read_text())
+ROCKETBOX = json.loads((HERE / "references/rocketbox.json").read_text(encoding="utf-8"))
 
 
 def digest(path):
@@ -140,7 +140,10 @@ def encode(folder, dest, frames):
 
 
 def publish(folder, out, sha, width, samples):
-    poses = [json.loads((folder / f"{i:04}.json").read_text()) for i in range(COUNT)]
+    poses = [
+        json.loads((folder / f"{i:04}.json").read_text(encoding="utf-8"))
+        for i in range(COUNT)
+    ]
     people = len(poses[0]["people"])
     if any(
         len(f["people"]) != people or not (folder / f"{i:04}.png").is_file()
@@ -166,8 +169,12 @@ def publish(folder, out, sha, width, samples):
             fps=FPS,
             frames=COUNT,
         )
-        (tmp / "island.json").write_text(json.dumps(manifest, indent=2) + "\n")
-        (tmp / "track.json").write_text(json.dumps(poses, separators=(",", ":")))
+        (tmp / "island.json").write_text(
+            json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+        )
+        (tmp / "track.json").write_text(
+            json.dumps(poses, separators=(",", ":")), encoding="utf-8"
+        )
         shutil.copyfile(ASSETS / "LICENSE.md", tmp / "Rocketbox-LICENSE.md")
         for item in tmp.iterdir():
             item.replace(out / item.name)
@@ -201,7 +208,8 @@ def main():
         width, samples = (960, 5) if args.proof else (1280, 8)
         job = tmp / "take.json"
         job.write_text(
-            json.dumps(job_data(world.open_world(SOURCE), ids, width, samples))
+            json.dumps(job_data(world.open_world(SOURCE), ids, width, samples)),
+            encoding="utf-8",
         )
         subprocess.run(
             [*cmd, str(HERE / "terminal_people.py"), "--", str(tmp / "baked")],

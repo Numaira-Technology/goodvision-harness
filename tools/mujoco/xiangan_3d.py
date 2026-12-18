@@ -621,11 +621,11 @@ def glb(stage, hall_mesh):
 def run(args):
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
-    manifest = json.loads((args.cad / "manifest.json").read_text())
+    manifest = json.loads((args.cad / "manifest.json").read_text(encoding="utf-8"))
     hall = args.scene / "world.usdc"
     replay = args.scene / "web/replay.html"
     sha = hashlib.sha256(hall.read_bytes()).hexdigest()
-    track = json.loads((args.scene / "web/track.json").read_text())
+    track = json.loads((args.scene / "web/track.json").read_text(encoding="utf-8"))
     if sha != manifest["usd_sha256"] or sha != track["world_sha256"]:
         raise ValueError("Regenerate CAD for current hall")
     if hashlib.sha256(args.three.read_bytes()).hexdigest() != THREE:
@@ -668,11 +668,12 @@ def run(args):
         ],
     }
     (out / "study.json").write_text(
-        json.dumps(report, indent=2, ensure_ascii=False) + "\n"
+        json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
-    html = Path(__file__).with_suffix(".html").read_text()
+    html = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
     html = html.replace(
-        "@@WALKJS@@", Path(__file__).with_name("xiangan_walk.js").read_text()
+        "@@WALKJS@@",
+        Path(__file__).with_name("xiangan_walk.js").read_text(encoding="utf-8"),
     )
     html = html.replace("@@NEAR@@", json.dumps(near))
     html = html.replace("@@DATA@@", base64.b64encode(payload).decode()).replace(
@@ -681,7 +682,7 @@ def run(args):
     html = html.replace(
         "@@THREE@@", f"/* {license_text} */\n(function(exports){{{three}}})(THREE);"
     )
-    (out / "index.html").write_text(html)
+    (out / "index.html").write_text(html, encoding="utf-8")
     for key, origin in [("hall.html", replay), ("cad", args.cad)]:
         dest = out / key
         if dest.is_symlink() and dest.resolve() == origin.resolve():

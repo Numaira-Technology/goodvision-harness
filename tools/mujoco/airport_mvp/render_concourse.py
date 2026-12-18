@@ -116,10 +116,12 @@ def prepare(tmp, fetch=False):
     assets(fetch)
     stage = REVIEW / "world.usdc"
     sha = digest(stage)
-    crowd = json.loads((REVIEW / "passengers.json").read_text())
+    crowd = json.loads((REVIEW / "passengers.json").read_text(encoding="utf-8"))
     if crowd["world_sha256"] != sha:
         raise ValueError("Queue positions are for a different revision")
-    track = json.loads((SOURCE.parent / "web/track.json").read_text())["frames"]
+    track = json.loads((SOURCE.parent / "web/track.json").read_text(encoding="utf-8"))[
+        "frames"
+    ]
     eye = sum(f["camera"][14] for f in track) / len(track)
     layout, images = layout_bridge.web_layout(world.open_world(stage))
     # Keep the camera and queue fields in a fixed order. The input digest
@@ -137,10 +139,10 @@ def prepare(tmp, fetch=False):
         layout,
         images,
         driver="\nwindow.startFilm=async (cast,textures,width)=>{\n"
-        + (HERE / "xiangan_web/film.js").read_text()
+        + (HERE / "xiangan_web/film.js").read_text(encoding="utf-8")
         + "\n};\n",
     )
-    (tmp / "screen.html").write_text(page)
+    (tmp / "screen.html").write_text(page, encoding="utf-8")
     baked = tmp / "baked"
     latest = max(
         (HERE / name).stat().st_mtime_ns
@@ -189,7 +191,9 @@ def prepare(tmp, fetch=False):
         for f in sorted(baked.glob("*.npz"))
         if not f.stem.endswith("_read")
     }
-    (tmp / "cast.json").write_text(json.dumps([cast, textures], separators=(",", ":")))
+    (tmp / "cast.json").write_text(
+        json.dumps([cast, textures], separators=(",", ":")), encoding="utf-8"
+    )
     return dict(
         world_sha256=sha,
         eye_height=eye,
@@ -246,7 +250,7 @@ def render(tmp, width, frames, route=None):
         # The larger ensemble can exceed a single DevTools message.
         # Pass chunks as data, then parse once in the page.
         page.evaluate("window.castChunks = []; void 0")
-        with (tmp / "cast.json").open() as stream:
+        with (tmp / "cast.json").open(encoding="utf-8") as stream:
             while chunk := stream.read(4 * 1024 * 1024):
                 page.evaluate("chunk => window.castChunks.push(chunk)", chunk)
         stats = page.evaluate(
@@ -313,11 +317,13 @@ def publish(tmp, info):
         target = REVIEW / "验收/独立路线"
     target.parent.mkdir(exist_ok=True)
     shutil.copyfile(video, target.with_suffix(".mp4"))
-    target.with_suffix(".json").write_text(json.dumps(info, indent=2) + "\n")
+    target.with_suffix(".json").write_text(
+        json.dumps(info, indent=2) + "\n", encoding="utf-8"
+    )
 
 
 def read_route(path):
-    route = json.loads(path.read_text())
+    route = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(route, list) or len(route) != 2:
         raise ValueError("Expected two shots, at passenger and inspection height")
     for shot in route:

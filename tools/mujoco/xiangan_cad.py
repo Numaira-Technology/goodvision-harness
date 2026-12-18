@@ -272,7 +272,10 @@ def hall(folder):
     ):
         raise ValueError("USD and recorded layout disagree")
     track = folder / "web/track.json"
-    if track.exists() and json.loads(track.read_text())["world_sha256"] != sha:
+    if (
+        track.exists()
+        and json.loads(track.read_text(encoding="utf-8"))["world_sha256"] != sha
+    ):
         raise ValueError("Web replay is from another stage")
     doc = new_doc()
     rings = {}
@@ -381,12 +384,12 @@ def preview(doc):
 
 
 def deliver(out, data, sha):
-    page = Path(__file__).with_suffix(".html").read_text()
+    page = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
     for name, content in data.items():
         page = page.replace(f"@@{name}@@", content)
     page = page.replace("@@hash@@", sha[:12]).replace("@@wp20@@", SECTION_SOURCE)
     page = page.replace("@@delta@@", f"{DATUM['GTC_F2'] - DATUM['T1_F2']:.1f}")
-    (out / "index.html").write_text(page)
+    (out / "index.html").write_text(page, encoding="utf-8")
     with ZipFile(out / "xiangan-cad.zip", "w", ZIP_DEFLATED) as archive:
         for file in [
             "index.html",
@@ -448,7 +451,7 @@ def main():
             Counter(e.dxf.layer for e in read.modelspace())
         )
     (out / "manifest.json").write_text(
-        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
     deliver(out, pages, sha)
     print(manifest)

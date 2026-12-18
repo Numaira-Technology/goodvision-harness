@@ -15,7 +15,7 @@ from lighting import Daylight
 from materials import FLOOR_TILE_M
 
 job = Path(sys.argv[-1])
-data = json.loads(job.read_text())
+data = json.loads(job.read_text(encoding="utf-8"))
 parts = {p["name"]: p for p in data["parts"]}
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene

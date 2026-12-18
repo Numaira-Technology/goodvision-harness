@@ -41,7 +41,7 @@ def test_stale_photos_are_never_embedded(tmp_path):
     preview = importlib.import_module("preview_fall")
     cameras = [{"key": "island"}]
     image.new("RGB", (32, 18)).save(tmp_path / "island.png")
-    (tmp_path / "island.sha256").write_text("first\n")
+    (tmp_path / "island.sha256").write_text("first\n", encoding="utf-8")
     assert 'id="photo0"' in next(preview.gallery(tmp_path, cameras, "first"))
     with pytest.raises(ValueError, match="Stale Cycles view"):
         list(preview.gallery(tmp_path, cameras, "second"))
@@ -80,32 +80,38 @@ def test_viewer_rebuilds_when_a_render_is_missing(tmp_path, monkeypatch):
     def mock_pipeline(step, *args):
         calls.append(step)
         if step == "scenario.py":
-            folder.mkdir(exist_ok=True)
-            (folder / "scene.json").write_text('{"events": [], "variation": {}}')
-            (folder / "layout.json").write_text("{}")
+            build = args[args.index("--out") + 1]
+            (build / "scene.json").write_text(
+                '{"events": [], "variation": {}}', encoding="utf-8"
+            )
+            for name in ("layout.json", "people.json", "events.json", "route.json"):
+                (build / name).write_text("{}", encoding="utf-8")
         elif step == "record_world.py":
-            (folder / "world.usdc").touch()
-            (folder / "go1").mkdir(exist_ok=True)
+            (args[0] / "world.usdc").touch()
+            (args[0] / "go1").mkdir()
             for name in ("robot-trace.csv", "walk.json"):
-                (folder / "go1" / name).touch()
+                (args[0] / "go1" / name).touch()
         elif step == "render_route.py":
-            (folder / "run").mkdir(exist_ok=True)
+            run = args[args.index("--out") + 1]
+            run.mkdir()
             for name in ("labels.json", "result.json"):
-                (folder / "run" / name).write_text("{}")
+                (run / name).write_text("{}", encoding="utf-8")
         elif step == "render_stills.py":
-            assert args == (folder / "world.usdc", "--views", *review.PRESETS)
-            (folder / "stills").mkdir(exist_ok=True)
+            world, *views = args
+            assert views == ["--views", *review.PRESETS]
+            (world.parent / "stills").mkdir()
             for name in review.PRESETS:
                 for ext in ("png", "sha256"):
-                    (folder / "stills" / f"{name}.{ext}").touch()
+                    (world.parent / "stills" / f"{name}.{ext}").touch()
         else:
             assert step == "preview_fall.py"
+            web = args[args.index("--out") + 1]
             if "--stills" in args:
-                assert args[-1] == folder / "stills"
+                assert args[-1] == web.parent / "stills"
                 assert calls[-2] == "render_stills.py"
-            (folder / "web").mkdir(exist_ok=True)
+            web.mkdir(exist_ok=True)
             for name in ("track.json", "layout.json", "replay.html"):
-                (folder / "web" / name).touch()
+                (web / name).touch()
 
     monkeypatch.setattr(produce, "_run", mock_pipeline)
 
@@ -153,10 +159,10 @@ def test_studio_track_preserves_camera_cut_and_rejects_bad_poses(tmp_path):
     eye = [[-102, 2, 1.63], [0, 0, 0, 1], 54]
     low = [[-101.62, 52.3, 0.65], [0, 0, 0, 1], 66]
     frames = [eye] * 528 + [low] * 192
-    path.write_text(json.dumps(frames))
+    path.write_text(json.dumps(frames), encoding="utf-8")
     assert studio.load_track(path)[527:529] == [eye, low]
     for invalid in (frames[:-1], [*frames[:-1], [low[0], [0, 0, 0, 0], 66]]):
-        path.write_text(json.dumps(invalid))
+        path.write_text(json.dumps(invalid), encoding="utf-8")
         with pytest.raises(ValueError):
             studio.load_track(path)
 
@@ -182,13 +188,13 @@ def test_studio_review_rejects_incomparable_or_replaced_plates(tmp_path):
     review = dict(study=studio.digest(blend), details=[], views={}, images={})
     sources = {}
     for folder in (tmp_path, original):
-        (folder / "cameras.json").write_text(json.dumps(settings))
+        (folder / "cameras.json").write_text(json.dumps(settings), encoding="utf-8")
         for key in studio.SURVEY_KEYS:
             picture = folder / (key + ".png")
             picture.write_bytes(
                 b"\x89PNG\r\n\x1a\n" + b"\0" * 8 + struct.pack(">II", 16, 9)
             )
-            (folder / (key + ".sha256")).write_text("base")
+            (folder / (key + ".sha256")).write_text("base", encoding="utf-8")
             review["images"][picture.relative_to(tmp_path).as_posix()] = studio.digest(
                 picture
             )
@@ -198,15 +204,17 @@ def test_studio_review_rejects_incomparable_or_replaced_plates(tmp_path):
                 source="https://example.com", sha256=studio.digest(photo)
             )
             review["views"][key] = [key, "</script>", "check"]
-    (ref / "sources.json").write_text(json.dumps(sources))
-    (tmp_path / "review.json").write_text(json.dumps(review))
+    (ref / "sources.json").write_text(json.dumps(sources), encoding="utf-8")
+    (tmp_path / "review.json").write_text(json.dumps(review), encoding="utf-8")
     studio.build(tmp_path)
-    body = (tmp_path / "index.html").read_text()
+    body = (tmp_path / "index.html").read_text(encoding="utf-8")
     assert "__SURVEY__" not in body and body.count("</script>") == 1
-    (tmp_path / "cameras.json").write_text(json.dumps(dict(settings, exposure=1.4)))
+    (tmp_path / "cameras.json").write_text(
+        json.dumps(dict(settings, exposure=1.4)), encoding="utf-8"
+    )
     with pytest.raises(ValueError, match="exposure"):
         studio.build(tmp_path)
-    (tmp_path / "cameras.json").write_text(json.dumps(settings))
+    (tmp_path / "cameras.json").write_text(json.dumps(settings), encoding="utf-8")
     (original / "F02.png").write_bytes(b"modified")
     with pytest.raises(ValueError, match="Changed render"):
         studio.build(tmp_path)

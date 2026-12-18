@@ -8065,7 +8065,9 @@ def save_native():
         samples=data["samples"],
         exposure=scene.view_settings.exposure,
     )
-    (job.parent / "cameras.json").write_text(json.dumps(manifest, indent=2))
+    (job.parent / "cameras.json").write_text(
+        json.dumps(manifest, indent=2), encoding="utf-8"
+    )
 
 
 cameras = prepare_views()

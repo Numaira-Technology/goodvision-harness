@@ -85,7 +85,7 @@ def test_observations_do_not_leak_answers(tmp_path):
             {"i": 1, "t_s": 0.04, "box_px": None},
         ],
     )
-    text = (tmp_path / "tracks.jsonl").read_text()
+    text = (tmp_path / "tracks.jsonl").read_text(encoding="utf-8")
     assert "fall" not in text
     a, b = [RichLabelSnapshot.from_dict(json.loads(line)) for line in text.splitlines()]
     assert a.objects[0].bbox.x1 == 0.5

@@ -37,7 +37,7 @@ def cameras(parts):
 
 def load_track(path):
     """Validate the uncut concourse camera before starting Blender."""
-    frames = json.loads(path.read_text())
+    frames = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(frames, list) or len(frames) != 720:
         raise ValueError("Expected exactly 720 camera poses")
     for i, (pos, quat, fov) in enumerate(frames):

@@ -10,6 +10,7 @@ the pictures here are flat colours, not screen_content's drawings.
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import math
 import random
@@ -34,6 +35,7 @@ screen_content = importlib.import_module("screen_content")
 scenario = importlib.import_module("scenario")
 materials = importlib.import_module("materials")
 generated = importlib.import_module("layouts.generated")
+xiangan = importlib.import_module("layouts.xiangan_t1")
 variation = importlib.import_module("variation")
 
 from pxr import Gf, UsdGeom, UsdValidation  # noqa: E402
@@ -59,9 +61,7 @@ def _hall(lit: bool = True):
     return hall
 
 
-def _rings(lit: bool = True) -> dict[str, list[dict]]:
-    """Each island's ring segments."""
-    hall = _hall(lit)
+def _ring_segments(hall) -> dict[str, list[dict]]:
     rings = defaultdict(list)
     for obj in hall.objects:
         match = re.fullmatch(r"island_(\d+)_ring_(\d+)", obj["name"])
@@ -69,6 +69,22 @@ def _rings(lit: bool = True) -> dict[str, list[dict]]:
             rings[match[1]].append(obj)
     assert len(rings) == hall.islands
     return rings
+
+
+def _rings(lit: bool = True) -> dict[str, list[dict]]:
+    """Each island's ring segments."""
+    return _ring_segments(_hall(lit))
+
+
+def _xiangan_rings() -> dict[str, list[dict]]:
+    """Xiang'an's rings, lit: only they carry the desk numbers (counter_u)."""
+    island = xiangan.ISLAND
+    lit = dataclasses.replace(island, ring=dataclasses.replace(island.ring, lit=True))
+    hall = xiangan.SCENE.hall(None)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(xiangan, "ISLAND", lit)
+        xiangan.SCENE.build(hall, None)
+    return _ring_segments(hall)
 
 
 def _outward(obj: dict) -> np.ndarray:
@@ -81,7 +97,7 @@ def _outward(obj: dict) -> np.ndarray:
 
 def test_ring_pitch_preserves_screen_heights_and_desk_numbers() -> None:
     spec = xiangan.ISLAND
-    for segments in _rings().values():
+    for segments in _xiangan_rings().values():
         marks = segments[0]["screen"]["counter_u"]
         count = sum(len(spec.row(side)) for side in (-1, 1))
         assert [n for n, _ in marks] == list(range(1, count + 1))

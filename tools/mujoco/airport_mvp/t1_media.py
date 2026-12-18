@@ -9,7 +9,7 @@ import screen_content
 
 
 def prepare(layout, output, cache):
-    doc = json.loads(layout.read_text())
+    doc = json.loads(layout.read_text(encoding="utf-8"))
     programs = doc["t1_profile"]
     finish = {}
     if "stone_seed" in programs:
@@ -68,7 +68,8 @@ def prepare(layout, output, cache):
             },
             indent=2,
         )
-        + "\n"
+        + "\n",
+        encoding="utf-8",
     )
     return len(by_screen)
 

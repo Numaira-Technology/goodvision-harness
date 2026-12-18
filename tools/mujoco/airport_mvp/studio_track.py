@@ -860,12 +860,12 @@ def main():
         landscape_ribbon(scene)
         settings["landscape_ribbon"] = True
     if manifest.exists():
-        if json.loads(manifest.read_text()) != settings:
+        if json.loads(manifest.read_text(encoding="utf-8")) != settings:
             parser.error("Existing frames use different settings or a different scene")
     elif any(out.glob("*.png")):
         parser.error("The output folder already contains unrelated images")
     else:
-        manifest.write_text(json.dumps(settings, indent=2))
+        manifest.write_text(json.dumps(settings, indent=2), encoding="utf-8")
     for index in args.frames:
         final = out / f"{index:04}.png"
         if final.exists():

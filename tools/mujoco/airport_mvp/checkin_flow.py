@@ -74,5 +74,5 @@ def xiangan_stations(objects):
 if __name__ == "__main__":
     import sys
 
-    layout = json.loads(Path(sys.argv[1]).read_text())
+    layout = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     print(json.dumps(xiangan_stations(layout["objects"]), indent=2))

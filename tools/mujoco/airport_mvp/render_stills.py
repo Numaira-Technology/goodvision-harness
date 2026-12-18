@@ -265,7 +265,7 @@ def main():
                 subprocess.run([*cmd, bake, "--", *options, str(baked)], check=True)
             scene["baked"] = str(baked)
             worker = worker.with_name("island_take.py")
-        job.write_text(json.dumps(scene))
+        job.write_text(json.dumps(scene), encoding="utf-8")
         subprocess.run([*cmd, str(worker), "--", str(job.resolve())], check=True)
         if hashlib.sha256(args.world.read_bytes()).hexdigest() != digest:
             raise RuntimeError("USD changed while rendering")
@@ -280,18 +280,22 @@ def main():
                         exposure=0.60,
                     ),
                     indent=2,
-                )
+                ),
+                encoding="utf-8",
             )
         if args.studio:
             for name in ("F.blend", "cameras.json"):
                 (Path(tmp) / name).replace(out / name)
             for k, route in studio_views.inspection_paths(scene["parts"]).items():
-                (out / f"{k}-camera.json").write_text(json.dumps(route))
+                (out / f"{k}-camera.json").write_text(
+                    json.dumps(route), encoding="utf-8"
+                )
         if args.passengers:
             (out / "passengers.json").write_text(
                 json.dumps(
                     dict(world_sha256=digest, passengers=scene["passengers"]), indent=2
-                )
+                ),
+                encoding="utf-8",
             )
             shutil.copyfile(
                 render_island.ASSETS / "LICENSE.md", out / "Rocketbox-LICENSE.md"
@@ -299,7 +303,7 @@ def main():
         for name in args.views:
             path = Path(tmp) / f"{name}.png"
             path.replace(out / path.name)
-            (out / f"{name}.sha256").write_text(digest + "\n")
+            (out / f"{name}.sha256").write_text(digest + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

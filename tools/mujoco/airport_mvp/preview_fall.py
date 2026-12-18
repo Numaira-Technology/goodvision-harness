@@ -155,7 +155,7 @@ def gallery(folder, cameras, digest):
     """Embed only stills traced from this exact USD, in preset order."""
     for i, pose in enumerate(cameras):
         key = pose["key"]
-        if (folder / f"{key}.sha256").read_text().strip() != digest:
+        if (folder / f"{key}.sha256").read_text(encoding="utf-8").strip() != digest:
             raise ValueError(f"Stale Cycles view {key}")
         stream = io.BytesIO()
         with Image.open(folder / f"{key}.png") as image:
@@ -191,22 +191,22 @@ def build_html(archive, clip, layout, images, stills=None, *, driver=None):
     controls = driver or (
         '\nif (location.hash === "#patrol" || /^#\\d+,\\d+$/.test(location.hash)) {\n'
         + 'document.body.classList.add("patrol");\n'
-        + (WEB / "replay.js").read_text()
+        + (WEB / "replay.js").read_text(encoding="utf-8")
         + "\n} else {\n"
-        + (WEB / "studio.js").read_text()
+        + (WEB / "studio.js").read_text(encoding="utf-8")
         + "\n}"
     )
     viewer = (
         'window.addEventListener("load", () => {\nconst clip='
         + payload
         + ";\n"
-        + (WEB / "terminal.js").read_text()
+        + (WEB / "terminal.js").read_text(encoding="utf-8")
         + controls
         + "\nloading.hidden=true;\n});"
     )
     return (
         (WEB / "index.html")
-        .read_text()
+        .read_text(encoding="utf-8")
         .replace("<!-- TEXTURES -->", textures)
         .replace("/* ENGINE */", engine)
         .replace("/* VIEWER */", viewer)
@@ -242,7 +242,7 @@ def write_tracks(out, labels):
     from goodvision_harness.contracts import NormalizedBBox
     from goodvision_harness.rich_labeling import RichLabelObject, RichLabelSnapshot
 
-    with (out / "tracks.jsonl").open("w") as fp:
+    with (out / "tracks.jsonl").open("w", encoding="utf-8") as fp:
         for row in labels:
             people = ()
             if row["box_px"]:
@@ -299,7 +299,7 @@ def encode(out, batches, clip):
         "sensor": MODEL.to_json(),
         "frames": labels,
     }
-    (out / "actor.json").write_text(json.dumps(doc, indent=2) + "\n")
+    (out / "actor.json").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     write_tracks(out, labels)
 
 
@@ -328,13 +328,17 @@ def main():
     clip["world_sha256"] = hashlib.sha256(args.world.read_bytes()).hexdigest()
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
-    (out / "track.json").write_text(json.dumps(clip, separators=(",", ":")) + "\n")
+    (out / "track.json").write_text(
+        json.dumps(clip, separators=(",", ":")) + "\n", encoding="utf-8"
+    )
     html = out / "replay.html"
     layout, images = layout_bridge.web_layout(stage)
-    (out / "layout.json").write_text(json.dumps(layout, separators=(",", ":")))
+    (out / "layout.json").write_text(
+        json.dumps(layout, separators=(",", ":")), encoding="utf-8"
+    )
     page = build_html(args.three or three_archive(), clip, layout, images, args.stills)
     temporary = html.with_suffix(".tmp")
-    temporary.write_text(page)
+    temporary.write_text(page, encoding="utf-8")
     temporary.replace(html)
     print(html, flush=True)
     if args.chrome:

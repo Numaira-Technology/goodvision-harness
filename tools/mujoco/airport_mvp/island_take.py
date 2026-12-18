@@ -334,7 +334,8 @@ def frame(i):
     (out / "frames" / f"{i:04}.json").write_text(
         json.dumps(
             dict(eye=list(eye), target=list(target), lens=cam.lens, people=centres)
-        )
+        ),
+        encoding="utf-8",
     )
     bpy.ops.render.render(write_still=True)
 

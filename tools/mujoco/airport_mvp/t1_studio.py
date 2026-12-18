@@ -515,7 +515,7 @@ def bind(bpy, path):
     s = bpy.context.scene
     if "t1_controls" in s:
         raise ValueError("Start from an unmodified studio file")
-    spec = json.loads(path.read_text())
+    spec = json.loads(path.read_text(encoding="utf-8"))
     bind_kiosks(bpy, s, spec)
     controls = spec["controls"]
     islands = controls["islands"]
