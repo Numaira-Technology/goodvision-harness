@@ -25,6 +25,7 @@ import itertools
 import math
 import random
 from dataclasses import dataclass
+from pathlib import Path
 
 import assets
 import gallery_court
@@ -357,6 +358,40 @@ class XiangAnScene:
             "route_start_x": island_xs[0] - ISLAND_PITCH_M / 4,
             "route_end_x": island_xs[-1] + ISLAND_PITCH_M / 4,
         }
+
+    def operate(self, hall: Hall, layout: dict, profile: Path | str, seed: int) -> dict:
+        """Put the built hall into an operating state; return its controls.
+
+        profile is "sample" (drawn from the seed) or the path of a JSON
+        state (t1_profile.resolve). The optional fixtures are fitted here,
+        before anything is recorded, so every consumer sees the same hall.
+        """
+        import t1_profile
+        from kiosk_rows import arrange
+
+        controls = t1_profile.resolve(
+            None if profile == "sample" else Path(profile), seed, ISLAND_LETTERS
+        )
+        t1_profile.apply(hall.objects, controls, ISLAND_LETTERS)
+        arrange(hall, ISLAND_LETTERS, controls.get("kiosk_rows", {}))
+        if "bridge_garden_seed" in controls:
+            import bridge_garden
+
+            bridge_garden.fit(hall, controls["bridge_garden_seed"])
+        if controls.get("bridge_barriers"):
+            import bridge_barriers
+
+            bridge_barriers.fit(hall, controls["bridge_barriers"])
+        # Both fitted bays add a column on the former centreline. Pass on
+        # the inward side, away from the kiosk banks. Mirrored offsets
+        # keep total travel and number of turns unchanged.
+        layout["aisle_offsets"].update({0: 2.5, len(layout["island_xs"]) - 2: -2.5})
+        return controls
+
+    def aim_sun(self, daylight: dict, controls: dict) -> None:
+        import t1_profile
+
+        t1_profile.aim_sun(daylight, controls)
 
 
 SCENE = XiangAnScene()

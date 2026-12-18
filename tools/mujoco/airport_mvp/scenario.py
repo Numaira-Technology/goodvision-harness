@@ -358,29 +358,10 @@ def generate(
     layout = scene.build(hall, rng, variation)
     controls = None
     if t1_profile is not None:
-        if scene.name != "xiangan-t1":
+        # An operating state belongs to the scene that knows its fixtures.
+        if not hasattr(scene, "operate"):
             raise ValueError("T1 controls require --layout xiangan-t1")
-        from kiosk_rows import arrange
-        from layouts.xiangan_t1 import ISLAND_LETTERS
-        from t1_profile import aim_sun, apply, resolve
-
-        controls = resolve(
-            None if t1_profile == "sample" else Path(t1_profile), seed, ISLAND_LETTERS
-        )
-        apply(hall.objects, controls, ISLAND_LETTERS)
-        arrange(hall, ISLAND_LETTERS, controls.get("kiosk_rows", {}))
-        if "bridge_garden_seed" in controls:
-            import bridge_garden
-
-            bridge_garden.fit(hall, controls["bridge_garden_seed"])
-        if controls.get("bridge_barriers"):
-            import bridge_barriers
-
-            bridge_barriers.fit(hall, controls["bridge_barriers"])
-        # Both fitted bays add a column on the former centreline. Pass on
-        # the inward side, away from the kiosk banks. Mirrored offsets
-        # keep total travel and number of turns unchanged.
-        layout["aisle_offsets"].update({0: 2.5, len(layout["island_xs"]) - 2: -2.5})
+        controls = scene.operate(hall, layout, t1_profile, seed)
         variation = replace(
             variation,
             daylight_scale=controls["daylight"],
@@ -411,7 +392,7 @@ def generate(
         "lights": light_hall(hall, random.Random(f"{seed}-lights"), scene, variation),
     }
     if controls is not None:
-        aim_sun(layout_doc["lights"]["daylight"], controls)
+        scene.aim_sun(layout_doc["lights"]["daylight"], controls)
         layout_doc["t1_profile"] = controls
     (out / "layout.json").write_text(
         json.dumps(layout_doc, indent=1) + "\n", encoding="utf-8"

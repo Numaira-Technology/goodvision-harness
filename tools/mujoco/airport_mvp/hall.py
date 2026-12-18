@@ -254,6 +254,10 @@ class Scene(Protocol):
     optionally route_start_x (where it starts; default the hall's west end).
     ceiling_z() says where a ceiling luminaire at (x, y) mounts, or None
     where the roof is open to the sky.
+
+    A scene with operating states also has operate(hall, layout, profile,
+    seed), which fits them and returns the controls, and aim_sun(daylight,
+    controls). scenario.generate refuses a profile for a scene without them.
     """
 
     name: str

@@ -4,12 +4,8 @@ from __future__ import annotations
 
 import math
 
-import court_portal
-import gallery_court
-import roof_liner
 import screen_spill
-import t1_profile
-import timber_court
+import t1_derived
 import world
 from mjcf.geometry import primitive
 from pxr import Gf, UsdGeom, UsdLux
@@ -18,6 +14,10 @@ from pxr import Gf, UsdGeom, UsdLux
 # collision geometry. Only the robot's group 3 may touch an obstacle.
 OBSTACLE_BIT = 2
 GO1_HEIGHT_M = 1.0
+# One module per terminal: geometry it derives from recorded part names
+# (contacts for MuJoCo, web for the viewer). Each gates itself on the names
+# it needs, so this adapter never asks which hall it was handed.
+DERIVED = (t1_derived,)
 
 
 def parts(stage):
@@ -124,23 +124,17 @@ def add_obstacles(spec, stage):
     instances = list(parts(stage))
     _support_surfaces(spec, instances)
     by_name = {part["name"]: part for _, part in instances}
-    portal = court_portal.portal(by_name)
-    if portal:
-        # Contact reports still resolve to an existing recorded USD instance.
-        parent = by_name["security_screen"]
-        for index, (pos, dims) in enumerate(portal["contacts"]):
-            instances.append(
-                (
-                    None,
-                    {
-                        **parent,
-                        "name": f"court_return_{index}",
-                        "pos": pos,
-                        "size": [d / 2 for d in dims],
-                        "quat": [1, 0, 0, 0],
-                    },
-                )
-            )
+    for terminal in DERIVED:
+        for name, parent, pos, dims in terminal.contacts(by_name):
+            # Contact reports still resolve to an existing recorded USD instance.
+            box = {
+                **by_name[parent],
+                "name": name,
+                "pos": pos,
+                "size": [d / 2 for d in dims],
+                "quat": [1, 0, 0, 0],
+            }
+            instances.append((None, box))
     for _, part in instances:
         if not part["obstacle"]:
             continue
@@ -250,19 +244,12 @@ def web_layout(stage):
     meta = world.metadata(stage)
     by_name = {o["name"]: o for o in instances}
     _join_desk_panels(by_name)
-    for key, joint in timber_court.band_joints(by_name).items():
-        by_name[key]["join_y"] = joint
+    derived = {}
+    for terminal in DERIVED:
+        derived.update(terminal.web(by_name, meta))
     return {
         "parts": instances,
-        "exterior": {
-            key: meta[f"goodvision:t1:{key}"]
-            for key in t1_profile.SURFACE_KEYS
-            if f"goodvision:t1:{key}" in meta
-        },
-        "apron_liner": roof_liner.apron(by_name),
-        "bridge_soffit": gallery_court.soffit(),
-        "court_portal": court_portal.portal(by_name),
-        "court_returns": timber_court.returns(by_name),
+        **derived,
         "materials": materials,
         "daylight": world.daylight(stage),
         "spots": list(spots(stage)),
