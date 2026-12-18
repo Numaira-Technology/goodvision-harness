@@ -1,0 +1,1908 @@
+"""A T1 lighting or media change must not shift fixed architecture."""
+
+from __future__ import annotations
+
+import importlib
+import itertools
+import json
+import math
+import random
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(
+    0, str(Path(__file__).resolve().parents[1] / "tools/mujoco/airport_mvp")
+)
+profile = importlib.import_module("t1_profile")
+t1 = importlib.import_module("layouts.xiangan_t1")
+demo = importlib.import_module("variation").DEMO
+
+
+def test_repeatable():
+    seed = 73
+    a = profile.resolve(None, seed, "ABCDEF")
+    assert a == profile.resolve(None, seed, "ABCDEF")
+    assert a != profile.resolve(None, seed + 1, "ABCDEF")
+    assert a["islands"]["F"] == profile.resolve(None, seed, "F")["islands"]["F"]
+
+
+def test_groups(tmp_path):
+    rng = random.Random(7)
+    h = t1.SCENE.hall(rng)
+    t1.SCENE.build(h, rng, demo)
+    before = {o["name"]: list(o["pos"]) for o in h.objects}
+    path = tmp_path / "night.json"
+    path.write_text(
+        json.dumps(
+            dict(daylight=0, islands={"F": {"queue_m": 0.32, "program": "shandong"}})
+        )
+    )
+    c = profile.resolve(path, 0, t1.ISLAND_LETTERS)
+    profile.apply(h.objects, c, t1.ISLAND_LETTERS)
+    n = 0
+    programs = []
+    for o in h.objects:
+        x, y, z = before[o["name"]]
+        if o["name"].startswith("island_5_"):
+            if o["class"] in ("queue_belt", "stanchion"):
+                y += 0.32
+                n += 1
+            screen = o.get("screen", {})
+            if screen.get("content") in ("ring", "counter"):
+                programs.append(screen["program"])
+        assert o["pos"] == [x, y, z]
+    assert n > 0 and programs == ["shandong"] * (
+        2 * t1.ISLAND.ring.end_segments + 2 + t1.ISLAND.counters
+    )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"daylight": -1},
+        {"stone_seed": True},
+        {"stone_seed": -1},
+        {"stone_seed": 2**32},
+        {"polish": 1.41},
+        {"electric": True},
+        {"islands": {"Z": {}}},
+        {"islands": {"F": {"program": "foo"}}},
+        {"islands": {"F": {"queue_m": 0.9}}},
+    ],
+)
+def test_reject_invalid(tmp_path, bad):
+    file = tmp_path / "bad.json"
+    file.write_text(json.dumps(bad))
+    with pytest.raises(ValueError):
+        profile.resolve(file, 0, "ABCDEF")
+
+
+def test_custom_art(tmp_path):
+    img = pytest.importorskip("PIL.Image")
+    pytest.importorskip("numpy")
+    media = importlib.import_module("screen_content")
+    s = dict(content="ring", label="F", width_m=10, height_m=1)
+    picture = tmp_path / "strip.png"
+    img.new("RGB", media.pixel_size(s), "blue").save(picture)
+    f = tmp_path / "config.json"
+    f.write_text(json.dumps({"islands": {"F": {"artwork": "strip.png"}}}))
+    control = profile.resolve(f, 0, "F")
+    profile.apply(
+        [dict(name="island_0_ring_0", screen=s, **{"class": "led_screen"})],
+        control,
+        "F",
+    )
+    off = dict(content="ring", label="F", width_m=10, height_m=1, program="off")
+    blank = media.image(tmp_path, off)
+    asset = media.image(tmp_path, s)
+    assert asset != blank and picture.read_bytes() == asset.read_bytes()
+    with img.open(blank) as im:
+        assert im.getbbox() is None
+    img.new("RGB", (20, 10), "red").save(picture)
+    with pytest.raises(ValueError):
+        media.image(tmp_path, dict(s, label="D"))
+
+
+@pytest.mark.parametrize(
+    "el,az,expected",
+    [
+        (0, 0, [-1, 0, 0]),
+        (0, 90, [0, -1, 0]),
+        (30, 180, [3**0.5 / 2, 0, -0.5]),
+        (90, 259, [0, 0, -1]),
+    ],
+)
+def test_t1_solar_angles(tmp_path, el, az, expected):
+    path = tmp_path / "sun.json"
+    path.write_text(
+        json.dumps(dict(sun_elevation_deg=el, sun_azimuth_deg=az, direct=1.7))
+    )
+    controls = profile.resolve(path, 0, "F")
+    env = dict(sky_lux=4000, sun_lux=10000)
+    profile.aim_sun(env, controls)
+    assert env["sun_direction"] == pytest.approx(expected)
+    assert env["sky_lux"] == 4000
+    assert env["sun_lux"] == 17000
+
+
+@pytest.mark.parametrize(
+    "field,bad",
+    [
+        ("sun_elevation_deg", -2),
+        ("sun_elevation_deg", 90.01),
+        ("sun_azimuth_deg", 361),
+        ("sun_azimuth_deg", float("nan")),
+        ("direct", True),
+        ("direct", 3.1),
+    ],
+)
+def test_solar_range(tmp_path, field, bad):
+    path = tmp_path / "sun.json"
+    path.write_text(json.dumps({field: bad}))
+    with pytest.raises(ValueError):
+        profile.resolve(path, 0, "F")
+
+
+def test_service_stations():
+    flow = importlib.import_module("checkin_flow")
+    rng = random.Random(7)
+    h = t1.SCENE.hall(rng)
+    t1.SCENE.build(h, rng, demo)
+    before = json.dumps(h.objects)
+    stations = flow.xiangan_stations(h.objects)
+    assert set(stations) == set(t1.ISLAND_LETTERS)
+    assert json.dumps(h.objects) == before
+    for k, bank in stations.items():
+        printers = {item["id"] for item in bank["printers"]}
+        assert len(printers) == 8
+        assert [d["label"] for d in bank["drops"]] == [f"{k}{i}" for i in range(1, 24)]
+        for d in bank["drops"]:
+            one = d["plans"]["integrated"]
+            two = d["plans"]["two_stage"]
+            assert len(two) == 2 and len(one) == 1
+            assert two[0]["station"] in printers
+            assert two[-1]["station"] == one[-1]["station"] == d["id"]
+
+
+def test_service_plans_do_not_require_t1_labels():
+    flow = importlib.import_module("checkin_flow")
+    q = dict(id="Q-12", xy=[1, 4])
+    p = [dict(id="B", xy=[1, 7]), dict(id="A", xy=[-1, 4])]
+    assert flow.service_steps("two_stage", q, p)[0]["station"] == "A"
+    assert flow.service_steps("integrated", q, [])[0]["station"] == "Q-12"
+    with pytest.raises(ValueError):
+        flow.service_steps("two_stage", q, [])
+
+
+def test_kiosk_banks_follow_recorded_pillars(tmp_path):
+    import math
+
+    rows = importlib.import_module("kiosk_rows")
+    trial = dict(dx_m=-1.003, dy_m=-3.129, yaw_deg=-84.869, pitch_m=1.28)
+    path = tmp_path / "banks.json"
+    path.write_text(json.dumps(dict(kiosk_rows=dict(EF=trial, AB=trial))))
+    controls = profile.resolve(path, 0, t1.ISLAND_LETTERS)
+    rng = random.Random(8)
+    h = t1.SCENE.hall(rng)
+    t1.SCENE.build(h, rng, demo)
+    rows.arrange(h, t1.ISLAND_LETTERS, controls["kiosk_rows"])
+    obj = {o["name"]: o for o in h.objects}
+    assert len(obj) == len(h.objects)
+    for bay, sign in [("EF", 1), ("AB", -1)]:
+        col = obj[f"aisle_support_{bay}"]["pos"]
+        assert col[:2] == [-72 * sign, 50.42]
+        keys = [
+            o
+            for o in obj.values()
+            if "_kiosk_base_" in o["name"] and abs(o["pos"][0] - col[0]) < 3
+        ]
+        assert len(keys) == 5
+        keys.sort(key=lambda o: o["pos"][1])
+        assert keys[2]["pos"][:2] == pytest.approx(
+            [col[0] + sign * trial["dx_m"], col[1] + trial["dy_m"]]
+        )
+        for a, b in itertools.pairwise(keys):
+            assert math.dist(a["pos"], b["pos"]) == pytest.approx(1.28)
+        for base in keys:
+            panel = obj[base["name"].replace("_base_", "_screen_")]
+            yaw = sign * trial["yaw_deg"]
+            assert panel["euler_deg"] == [-10, 0, yaw]
+            assert panel["pos"][:2] == pytest.approx(
+                [
+                    base["pos"][0] + 0.239 * math.sin(math.radians(yaw)),
+                    base["pos"][1] - 0.239 * math.cos(math.radians(yaw)),
+                ]
+            )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [{"EF": {}}, {"UX": {}}, {"AB": dict(yaw_deg=-90, dx_m=-1, dy_m=-4, pitch_m=0.35)}],
+)
+def test_reject_bad_kiosk_rows(tmp_path, bad):
+    p = tmp_path / "kiosk.json"
+    p.write_text(json.dumps({"kiosk_rows": bad}))
+    with pytest.raises(ValueError):
+        profile.resolve(p, 0, "ABCDEF")
+
+
+def test_pitch_and_angle_together_can_block_the_pillar():
+    rows = importlib.import_module("kiosk_rows")
+    cfg = dict(dx_m=-1.0, dy_m=-3.1, pitch_m=1.5, yaw_deg=-104)
+    with pytest.raises(ValueError, match="support"):
+        rows.validate({"EF": cfg}, "ABCDEF")
+
+
+def test_enquiry_media_and_passage(tmp_path):
+    scenario = importlib.import_module("scenario")
+    h = t1.SCENE.hall(None)
+    layout = t1.SCENE.build(h, None)
+    assert scenario.corridors(h, layout)["aisle_xs"][2] == -5.6
+    objects = [o for o in h.objects if o["name"].startswith("enquiry_")]
+    anchor = {o["name"]: o["pos"].copy() for o in objects}
+    path = tmp_path / "states.json"
+    panels = [o["screen"] for o in objects if o["name"].startswith("enquiry_led_")]
+    assert panels[0]["u0"] == 0 and panels[-1]["u1"] == 1
+    assert all(a["u1"] == b["u0"] for a, b in itertools.pairwise(panels))
+    for key in ("blue", "gradient", "off"):
+        path.write_text(json.dumps(dict(enquiry_program=key)))
+        cfg = profile.resolve(path, 1, t1.ISLAND_LETTERS)
+        profile.apply(objects, cfg, t1.ISLAND_LETTERS)
+        assert {p["label"] for p in panels} == {key}
+        assert {o["name"]: o["pos"] for o in objects} == anchor
+    path.write_text('{"enquiry_program":"loop"}')
+    with pytest.raises(ValueError):
+        profile.resolve(path, 1, t1.ISLAND_LETTERS)
+
+
+def test_counter_reuse_and_inset():
+    design = importlib.import_module("enquiry_design")
+    pose = importlib.import_module("assets.kit").Pose
+    cases = []
+    for depth in (0, 0.54):
+        h = t1.SCENE.hall(None)
+        design.build(h, pose(12, 9, heading_deg=90), recess=depth)
+        cases.append({o["name"]: o["pos"] for o in h.objects})
+    assert cases[0]["enquiry_access"][0] - cases[1]["enquiry_access"][
+        0
+    ] == pytest.approx(0.54)
+    for name, pos in cases[0].items():
+        if name.startswith(("enquiry_shell_1_", "enquiry_plinth_1_", "enquiry_access")):
+            continue
+        assert pos == cases[1][name]
+    with pytest.raises(ValueError):
+        design.build(h, pose(0, 0), recess=1)
+
+
+def test_diffuse_roof_is_independent_of_direct_sun(tmp_path):
+    original = tmp_path / "light.json"
+    original.write_text("{}")
+    assert profile.resolve(original, 42, "ABC")["skylight_diffuse"] == 1
+    for gain in (0, 1, 4):
+        original.write_text(json.dumps({"skylight_diffuse": gain, "direct": 0.7}))
+        cfg = profile.resolve(original, 42, "ABC")
+        sun = {"sun_lux": 1000, "sky_lux": 650}
+        profile.aim_sun(sun, cfg)
+        assert cfg["skylight_diffuse"] == gain
+        assert sun["sun_lux"] == pytest.approx(700)
+        assert sun["sky_lux"] == 650
+    for value in (True, -0.01, 4.1, "sun"):
+        original.write_text(json.dumps({"skylight_diffuse": value}))
+        with pytest.raises(ValueError, match="skylight_diffuse"):
+            profile.resolve(original, 42, "ABC")
+
+
+def test_periodic_stone_finish(tmp_path):
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("PIL.Image")
+    stone = importlib.import_module("stone_finish")
+    base = stone.field(1, 47, 256)
+    assert np.array_equal(base, stone.field(1, 47, 256))
+    assert not np.array_equal(base, stone.field(1, 86, 256))
+    matte = stone.field(0.65, 47, 256)
+    shiny = stone.field(1.4, 47, 256)
+    assert np.all(matte >= base) and np.all(shiny <= base)
+    assert matte.mean() > base.mean() > shiny.mean()
+    # At both wrap edges and every internal 1.2 m seam, both adjacent
+    # texels represent the joint. Elsewhere even the dullest slab is smoother.
+    pitch = 256 // stone.FLOOR_ATLAS_TILES
+    edge = np.arange(256) % pitch
+    joint = (edge == 0) | (edge == pitch - 1)
+    mask = joint[:, None] | joint[None, :]
+    assert shiny[mask].min() > matte[~mask].max()
+    config = {"stone_seed": 47, "polish": 1}
+    path = stone.texture(tmp_path, config)
+    original = path.read_bytes()
+    path.write_bytes(b"broken")
+    assert stone.texture(tmp_path, config).read_bytes() == original
+    assert stone.texture(tmp_path, dict(config, stone_seed=86)) != path
+
+
+def test_inner_roof_on_recorded_axes():
+    roof = importlib.import_module("roof_liner")
+    assert roof.apron({}) is None
+    rng = random.Random(7)
+    h = t1.SCENE.hall(rng)
+    t1.SCENE.build(h, rng, demo)
+    parts = {o["name"]: o for o in h.objects}
+    spec = roof.apron(parts)
+    assert roof.apron({k: v for k, v in parts.items() if k != "column_2_3"}) is None
+    # The outside roof follows the surveyed grid. Inside, H01/H04
+    # show a free strip between the central enquiry and C/D.
+    assert t1._oar_xs(h) == list(range(-108, 109, 18))
+    axes = [w["x"] for w in spec["wells"]]
+    assert axes == [-108, -90, -72, -54, -27, -13.5, 0, 13.5, 27, 54, 72, 90, 108]
+    assert roof.enquiry_support({}) is None
+    for i in range(6):
+        key = f"column_{i}_3"
+        px, py, _ = parts[key]["pos"]
+        collar = parts[f"apron_collar_{i}_3"]
+        assert collar["pos"][:2] == parts[key]["pos"][:2]
+        assert py == t1.pillar_stations(px)[-1]
+        if i in (2, 3):
+            well = next(w for w in spec["wells"] if w["x"] == px)
+            assert well["posts"] == [t1.POD_Y]
+            assert py - well["end"] > roof.CLEAR
+            # H04. Use a common perspective for both rows, inferred from
+            # the bridge and tree pillars. Coordinates are approximate.
+            assert py == pytest.approx(t1.ISLAND_Y0 + t1.ISLAND.ring_ends()[2])
+            assert py == pytest.approx(parts[f"island_{5 - i}_carpet_tail"]["pos"][1])
+            for row, dx, top_y in ((py, 260, 464), (t1.POD_Y, 167, 544)):
+                scale = 505 / (126.55 - row)
+                assert abs(px) * scale == pytest.approx(dx, abs=12)
+                cap = roof.HEIGHT + roof.rise(px, row) + roof.offset(px, spec["datum"])
+                assert 610 - (cap - 1.72) * scale == pytest.approx(top_y, abs=10)
+        else:
+            assert py == 68
+    assert spec["datum"] == (30, 51, roof.CENTRAL_DROP)
+    for x in (0, 27, 30, 40.5, 51, 54, 90):
+        assert roof.offset(x, spec["datum"]) == roof.offset(-x, spec["datum"])
+        if x >= 51:
+            assert roof.offset(x, spec["datum"]) == 0
+    assert roof.offset(40.5, spec["datum"]) == pytest.approx(-roof.CENTRAL_DROP / 2)
+    for name in ("centre_cabinet", "centre_pier"):
+        assert parts[name]["pos"][1] == t1.INNER_TAIL_Y
+    legacy = parts.copy()
+    for i in (2, 3):
+        name = f"column_{i}_3"
+        legacy[name] = dict(parts[name], pos=[parts[name]["pos"][0], 68, 9])
+    assert roof.apron(legacy)["datum"] is None
+    # Previously recorded worlds keep their old liner, including sockets.
+    legacy = parts.copy()
+    for i, sign in ((2, -1), (3, 1)):
+        for j, station in enumerate((14, 32, 50, 76.1)):
+            name = f"column_{i}_{j}"
+            legacy[name] = dict(parts[name], pos=[sign * 18, station, 9])
+    old = roof.apron(legacy)
+    assert [w["x"] for w in old["wells"]] == list(range(-108, 109, 18))
+    assert old["wells"][5]["posts"] == [50]
+    suspension = spec["suspension"]
+    foot, head, radius = suspension["mast"]
+    collar = parts["enquiry_collar"]
+    x, y, z = collar["pos"]
+    assert foot == (x, y, 0)
+    assert head[:2] == (x, y)
+    assert head[2] > roof.HEIGHT + roof.rise(x, y) + roof.offset(x, spec["datum"])
+    assert 0 < radius < collar["size"][0]
+    assert len({a for a, _, _ in suspension["stays"]}) == 16
+    for root, tip, r in suspension["stays"]:
+        assert radius < math.dist(root[:2], foot[:2]) <= collar["size"][0]
+        assert 0 < r < radius and abs(root[2] - z) < collar["size"][1]
+        assert tip[2] < root[2] and math.dist(tip[:2], foot[:2]) > 4
+    centers = [(w["x"], q) for w in spec["wells"] for q in w["posts"]]
+    assert centers.count((x, y)) == 1
+    assert len(centers) == len(spec["sockets"])
+    socket = spec["sockets"][centers.index((x, y))]
+    for ring in socket:
+        assert len(ring) == 64
+        for u, v, _ in ring:
+            assert radius < math.hypot(u - x, v - y)
+            assert max(abs(u - x), abs(v - y)) <= roof.CLEAR + 1e-6
+    for label, pos, dims, _, _ in spec["boxes"]:
+        if label in {
+            "Mullion",
+            "Crown bar",
+            "Well rafter",
+            "Daylight baffle",
+            "Clerestory glass",
+        }:
+            assert (
+                max(abs(pos[i] - foot[i]) - dims[i] / 2 for i in range(2))
+                >= roof.CLEAR - 1e-6
+            )
+    assert roof.rise(0, 26) == 0
+    assert roof.rise(0, 74) > 4
+    assert roof.rise(-72, 62) == pytest.approx(roof.rise(72, 62))
+    coverage = 0
+    for label, pos, dims, _, tilt in spec["boxes"]:
+        x, y, z = pos
+        assert min(dims) > 0 and z - dims[2] / 2 > 13
+        if label == "Apron liner":
+            coverage += dims[0] * dims[1]
+        if label == "Daylight baffle":
+            w = min(spec["wells"], key=lambda o: abs(x - o["x"]))
+            assert w["y"] < y < w["end"] and tilt > 0
+            for post in w["posts"]:
+                if abs(post - y) <= roof.CLEAR:
+                    assert abs(x - w["x"]) - dims[0] / 2 >= roof.CLEAR - 1e-6
+        if label == "Clerestory glass":
+            panes = list(roof.split_pane(x, dims[0], spec["wells"], spec["centre"]))
+            assert sum(q[1] for q in panes) == pytest.approx(dims[0])
+            assert panes[-1][2]
+            assert min(a - w / 2 for a, w, _ in panes) == pytest.approx(x - dims[0] / 2)
+            assert max(a + w / 2 for a, w, _ in panes) == pytest.approx(x + dims[0] / 2)
+    holes = sum(2 * w["half"] * (w["end"] - w["y"]) for w in spec["wells"])
+    assert coverage + holes == pytest.approx(299.9 * spec["depth"])
+    del parts["column_0_3"]
+    assert roof.apron(parts) is None
+
+
+def test_horizon_and_stone_controls(tmp_path):
+    study = importlib.import_module("t1_studio")
+    path = tmp_path / "edge.json"
+    path.write_text("{}")
+    original = profile.resolve(path, 42, "ABCDEF")
+    assert original["horizon_fill"] == original["stone_tone"] == 0
+    assert original["pane_transmission"] == 0.744
+    for sine in (-1, -0.25, 0, 0.5, 1):
+        assert study.exterior_gain(sine, 0) == 1
+    assert study.exterior_gain(-0.5, 1) == pytest.approx(2.9)
+    assert study.exterior_gain(0, 1) == pytest.approx(3.5)
+    assert study.exterior_gain(1, 1) == pytest.approx(1.13)
+    assert study.exterior_gain(0, 1) > study.exterior_gain(0.5, 1) > 1
+    for key, bounds in (
+        ("horizon_fill", (0, 1.5)),
+        ("pane_transmission", (0.5, 1)),
+        ("stone_tone", (0, 1)),
+        ("stone_body", (0.35, 1.25)),
+        ("stone_ior", (1.345, 1.65)),
+        ("shaft_haze", (0, 0.25)),
+        ("roof_neutrality", (0, 1)),
+        ("stone_contrast", (0, 1)),
+        ("stone_relief", (0, 1)),
+        ("soffit_paint", (0, 1)),
+        ("daylight_return", (0, 1)),
+    ):
+        for v in bounds:
+            path.write_text(json.dumps({key: v}))
+            control = profile.resolve(path, 42, "ABCDEF")
+            assert control == {**original, key: v}
+        for value in (bounds[0] - 0.01, bounds[1] + 0.01, True, None, "1"):
+            path.write_text(json.dumps({key: value}))
+            with pytest.raises(ValueError, match=key):
+                profile.resolve(path, 42, "ABCDEF")
+
+
+def test_timber_court_has_one_collidable_row_and_both_banks_meet_the_rim():
+    court = importlib.import_module("timber_court")
+    rng = random.Random(6)
+    hall = t1.SCENE.hall(rng)
+    t1.SCENE.build(hall, rng, demo)
+    parts = {p["name"]: p for p in hall.objects}
+    assert len(parts) == len(hall.objects)
+    axis = parts["boat_spine"]["pos"][1]
+    # S09's lift next to the atrium must not also appear against the
+    # screen wall. Preserve both the entry lift and all four light wells.
+    assert not any(k.startswith(("lift_0_", "lift_1_")) for k in parts)
+    assert "lift_90_foot_0" in parts
+    assert all(f"court_{i}_shaft" in parts for i in range(4))
+    for bank in ("l", "a"):
+        centre = parts[f"boat_batten_{bank}_150_0"]
+        assert centre["size"][0] == pytest.approx(0.072)
+        assert centre["size"][2] == pytest.approx(0.112, abs=0.001)
+    xs = court.FORK_AXES
+    assert t1.island_positions() == [-90, -54, -27, 27, 54, 90]
+    assert xs[2] < -18 and xs[3] > 18
+    for i in range(7, 18):
+        assert f"column_{i}_1" not in parts
+        if i % 2 == 0:
+            assert f"column_{i}_0" not in parts
+            continue
+        name = f"column_{i}_0"
+        p = parts[name]
+        assert p["pos"][:2] == [xs[(i - 7) // 2], axis]
+        assert p["size"][0] == court.RADIUS
+        lower = parts["court_lower"]
+        foot = lower["pos"][2] + lower["size"][2] if i in (11, 13) else 0
+        assert p["pos"][2] - p["size"][1] == pytest.approx(foot)
+        assert p["pos"][2] + p["size"][1] == pytest.approx(court.SPRING + 0.57)
+        assert p["class"] == "column" and p["shape"] == "cylinder"
+        for j in range(4):
+            arm = parts[f"{name}_branch_{j}"]
+            assert arm["pos"][2] - arm["size"][1] > 1
+    # The finish pass must use the recorded bearings, including in saved
+    # worlds created before the section was revised.
+    for i, x in enumerate(xs):
+        head = parts[f"boat_crosshead_{i}"]
+        spring, run, reach, level = court.recorded_fork(parts, 7 + 2 * i)
+        assert (spring, run) == pytest.approx((court.SPRING, court.ARM_X), abs=0.002)
+        assert (reach, level) == pytest.approx(court.fore_aft(x), abs=0.002)
+        assert reach + 0.45 < head["size"][1]
+        assert abs(level - head["pos"][2]) < head["size"][2]
+        if i in (2, 3):
+            # Both axial photographs show the far branch below the limb
+            # meeting the spine. Check the projected ordering from both sides.
+            assert reach > court.ARM_Y
+            for depth, eye in [(25.6, 1.2), (23.55, 1.44)]:
+                inward = math.atan2(parts["boat_spine"]["pos"][2] - spring, run)
+                far = math.atan2(
+                    (level - spring) * depth / reach - (spring - eye), abs(x)
+                )
+                assert 6 < math.degrees(inward - far) < 18
+    panels = court.returns(parts)
+    assert len(panels) == 2 and court.returns({}) is None
+    for rear, bank in enumerate(("l", "a")):
+        p = panels[rear]
+        edge = {x: (y, z) for x, _, y, z, _ in p["rows"]}
+        previous = -math.inf
+        for i in range(301):
+            bar = parts[f"boat_batten_{bank}_{i}_0"]
+            x, y, z = bar["pos"]
+            assert x - previous > 0.5
+            previous = x
+            if min(abs(x - cx) for cx in xs) <= 0.74:
+                # At the two central bearings the rail crosses well below
+                # the arm. Hangers still have to miss the four-way casting.
+                assert abs(abs(x) - court.CENTRE_AXIS) <= 0.74
+                assert f"boat_frame_{bank}_{i}" not in parts
+                assert f"boat_rail_{bank}_{i}" in parts
+                theta = math.radians(bar["euler_deg"][0])
+                offset = abs(y - axis) - abs(math.cos(theta)) * bar["size"][1]
+                assert offset > 5.0
+                # Check both ends against the sloping arm. A centre height
+                # compared to the inner tip's depth mixes two stations.
+                slope = (court.COURT_GIRDER - court.SPRING) / court.COURT_REACH
+                for sign in (-1, 1):
+                    length = sign * bar["size"][1]
+                    station = abs(y + length * math.cos(theta) - axis)
+                    level = z + length * math.sin(theta)
+                    gap = court.SPRING + slope * station - level
+                    assert gap / math.hypot(1, slope) > 0.61 + bar["size"][2]
+                    assert level + bar["size"][2] < court.COURT_GIRDER - 0.12
+            angle = math.radians(bar["euler_deg"][0])
+            length = bar["size"][1] * (1 if rear else -1)
+            outer = y + length * math.cos(angle), z + length * math.sin(angle)
+            # Compare recorded and independently evaluated design rim.
+            expected = court.rim(x, rear, axis)[1:]
+            assert math.dist(expected, outer) < 0.002
+            assert math.dist(edge[x], outer) < 0.002
+            assert outer[1] < parts["skylight_glazing"]["pos"][2]
+            assert court.mount(x, y, axis, t1.BOAT) == pytest.approx(
+                z - bar["size"][2], abs=0.007
+            )
+    assert all(
+        bar["pos"][2] > 1 + bar["size"][1]
+        for name, bar in parts.items()
+        if name.startswith(("boat_frame_", "boat_rail_"))
+    )
+
+
+@pytest.mark.parametrize("banks", [False, True])
+def test_profile_patrol_bypasses_fitted_bay_supports(tmp_path, banks):
+    scenario = importlib.import_module("scenario")
+    row = dict(dx_m=-1.003, dy_m=-3.129, pitch_m=1.28, yaw_deg=-84.869)
+    profile_file = tmp_path / "banks.json"
+    rows = {"AB": row, "EF": row} if banks else {}
+    profile_file.write_text(json.dumps({"kiosk_rows": rows}))
+    out = tmp_path / "run"
+    scenario.generate(out, scene=t1.SCENE, events=(), seed=0, t1_profile=profile_file)
+    layout = json.loads((out / "layout.json").read_text())
+    route = json.loads((out / "route.json").read_text())["waypoints"]
+    assert route[-1]["t_s"] == pytest.approx(361.25)
+    for bay in ("AB", "EF"):
+        p = next(o for o in layout["objects"] if o["name"] == "aisle_support_" + bay)
+        x, y, _ = p["pos"]
+        # Minimum horizontal clearance to the column over every segment.
+        for a, b in itertools.pairwise(route):
+            dx = max(min(a["x"], b["x"]) - x, 0, x - max(a["x"], b["x"]))
+            dy = max(min(a["y"], b["y"]) - y, 0, y - max(a["y"], b["y"]))
+            assert math.hypot(dx, dy) - p["size"][0] >= 0.5
+
+
+@pytest.mark.parametrize("seed", [True, None, -1, 3.5, "0", 2**32])
+def test_garden_needs_unsigned_seed(tmp_path, seed):
+    file = tmp_path / "garden.json"
+    file.write_text(json.dumps({"bridge_garden_seed": seed}))
+    with pytest.raises(ValueError, match="bridge_garden_seed"):
+        profile.resolve(file, 0, "ABCDEF")
+
+
+def test_boat_free_edges_turn_inboard_of_the_forks_on_both_sides():
+    # H03, H04 and G03. Check the actual free endpoints after rotation
+    # and rounding. Island pitch and fork spacing do not fix the trough.
+    rng = random.Random(6)
+    hall = t1.SCENE.hall(rng)
+    t1.SCENE.build(hall, rng, demo)
+    parts = {p["name"]: p for p in hall.objects}
+    tree_x = parts["column_13_0"]["pos"][0]
+    shaft = parts["court_2_shaft"]
+    for bank, sign in (("a", -1), ("l", 1)):
+        tips = []
+        for i in range(150, 198):
+            bar = parts[f"boat_batten_{bank}_{i}_0"]
+            x, y, z = bar["pos"]
+            angle = math.radians(bar["euler_deg"][0])
+            length = sign * bar["size"][1]
+            tips.append((x, y + length * math.cos(angle), z + length * math.sin(angle)))
+        j = min(range(len(tips)), key=lambda k: tips[k][2])
+        x, y, z = tips[j]
+        assert 28 <= j <= 37
+        # H03 looks towards a different pair of lifts. The low point
+        # appears above an upper lift, inboard of the near shaft. H04
+        # looks back towards the near shaft from across the void.
+        if bank == "a":
+            far = importlib.import_module("court_portal").portal(parts)
+            caps = [box for box in far["boxes"] if box[0] == "Mezzanine lift cap"]
+            _, (cx, cy, _), dims, _ = max(caps, key=lambda q: q[1][0])
+            assert abs(x * (cy - 78.4) / (y - 78.4) - cx) < dims[0]
+        else:
+            sx, sy, _ = shaft["pos"]
+            w, depth, _ = shaft["size"]
+            near_face = (sx + w) / (127.55 - sy - depth)
+            far_face = (sx - w) / (127.55 - sy + depth)
+            assert far_face < x / (127.55 - y) < near_face
+        assert tree_x - x > 2 * parts["column_13_0"]["size"][0]
+        assert abs(tips[0][1] - t1.BOAT_AXIS_Y) + 2 < abs(y - t1.BOAT_AXIS_Y)
+        assert z > parts["court_2_cap"]["pos"][2]
+        assert (t1.BOAT_AXIS_Y - y) * sign > 0
+        assert tips[0][2] - z > 5.5
+        assert all(tips[k][2] > tips[k + 1][2] for k in range(j))
+
+
+def test_bridge_lifts_screen_inner_trunks_only_from_the_welcome_side():
+    # Use horizontal sightlines at standing height. H03 and H04 have
+    # inferred stations, so check occlusion order, not fitted pixel errors.
+    court = importlib.import_module("gallery_court")
+    rng = random.Random(6)
+    hall = t1.SCENE.hall(rng)
+    t1.SCENE.build(hall, rng, demo)
+    parts = {p["name"]: p for p in hall.objects}
+    built = court.recorded(parts)
+    for i, column in ((1, 11), (2, 13)):
+        shaft = parts[f"court_{i}_shaft"]
+        x, y, _ = shaft["pos"]
+        w, d, _ = shaft["size"]
+        trunk = parts[f"column_{column}_0"]
+        tx, ty, _ = trunk["pos"]
+        assert y + d < ty < built.rear
+        for end, depth in enumerate((built.front, built.rear)):
+            edge = parts[f"court_{i}_edge_{end}"]
+            assert edge["pos"][1] == pytest.approx(depth)
+            assert edge["pos"][2] - edge["size"][2] == pytest.approx(-court.FASCIA_DROP)
+            assert edge["pos"][2] + edge["size"][2] == pytest.approx(court.FASCIA_TOP)
+            assert 0.40 < edge["size"][2] / w < 0.55
+        # G03 and G07 show a continuous rail from the bridge to the
+        # lift. Stairs is the upper edge of an outward flight; its whole
+        # plan width stays in front of the opening and the through-column.
+        stair = built.bays[i].stairs
+        assert built.bays[i].outward
+        assert x * stair > 0
+        assert abs(stair) > abs(x) + w
+        assert built.front < ty - trunk["size"][0]
+        assert abs(tx) + trunk["size"][0] < max(
+            abs(built.bays[i].left), abs(built.bays[i].right)
+        )
+        rail = parts[f"court_{i}_guard_{3 if x > 0 else 5}_pane"]
+        half = parts["floor_apron_link_2"]["size"][0]
+        assert half == pytest.approx(court.BRIDGE_HALF)
+        assert built.bays[i].half_width == pytest.approx(w)
+        assert built.bays[i].head == pytest.approx(shaft["pos"][2] + shaft["size"][2])
+        bar = parts[f"court_{i}_guard_{1 if i == 1 else 0}_bar_1"]
+        assert abs(bar["pos"][0]) == pytest.approx(half - 0.172)
+        assert bar["pos"][2] / (2 * half) < 0.20
+        assert rail["size"][0] * 2 == pytest.approx(abs(x) - w - half, abs=0.002)
+        # Stay within the observed image-space bands from both ends,
+        # without prescribing a unique true width in metres.
+        front = 75.6
+        screen = parts["security_banner"]["pos"][1]
+        ratio = 2 * half / (built.front - front) * (screen - front) / 19.28
+        assert 0.50 < ratio < 0.67
+        # The closest handrail stands on the landing beyond the void.
+        stop = bar["pos"][1] + bar["size"][1]
+        assert stop > built.rear
+        reverse = half / (126 - stop) * (126 - ty) / abs(tx)
+        assert 0.19 < reverse < 0.26
+        # Keep the full landing and the jamb clearance when trimming the cap.
+        assert parts[f"court_{i}_jamb_0_0"]["size"][2] * 2 >= 2.60
+        assert parts[f"court_{i}_cap"]["pos"][2] > built.bays[i].head
+        assert shaft["pos"][2] - shaft["size"][2] == pytest.approx(-court.DROP)
+        # Silhouette spans the far inside corner to the near outside corner.
+        assert x * tx > 0
+        bearing = abs(tx) / (ty - front)
+        assert (abs(x) - w) / (y + d - front) < bearing < (abs(x) + w) / (y - d - front)
+        assert (abs(x) + w) / (126 - y - d) < (abs(tx) - trunk["size"][0]) / (126 - ty)
+        side = 1 if x > 0 else -1
+        for j, dy in enumerate((-0.821, 0.821)):
+            flight = parts[f"court_{i}_flight_{j}"]
+            assert flight["pos"][0] == pytest.approx(
+                side * (21.6 + court.RUN / 2), abs=0.002
+            )
+            assert flight["pos"][1] == pytest.approx(
+                built.front - 1.655 + dy, abs=0.002
+            )
+        outboard = max(abs(built.bays[i].left), abs(built.bays[i].right))
+        assert outboard == pytest.approx(44.45, abs=0.002)
+        assert 21.6 + court.RUN + 2 < outboard
+
+
+def test_garden_avoids_landings_and_randomizes_only_within_beds(tmp_path):
+    garden = importlib.import_module("bridge_garden")
+    file = tmp_path / "scene.json"
+    file.write_text("{}")
+    assert "bridge_garden_seed" not in profile.resolve(file, 0, "ABCDEF")
+    rng = random.Random(17)
+    h = t1.SCENE.hall(rng)
+    t1.SCENE.build(h, rng, demo)
+    count = len(h.objects)
+
+    def sample(seed):
+        del h.objects[count:]
+        garden.fit(h, seed)
+        plants = h.objects[count:]
+        result = {o["name"]: o for o in plants}
+        assert len(result) == len(plants)
+        return result
+
+    a, b = sample(0), sample(43)
+    assert a == sample(0) and a != b
+    for tag, bay in zip(("west", "east"), t1.COURT.bays[1:3], strict=True):
+        key = f"garden_{tag}_rim"
+        assert a[key] == b[key]
+        x, y, _ = a[key]["pos"]
+        w, d, _ = a[key]["size"]
+        assert abs(x) - w > min(abs(bay.left), abs(bay.right)) + 0.6
+        # For outward flights stairs is the upper edge, not a lane centre.
+        # Keep the previous clear length as an approach to that edge.
+        assert bay.outward
+        assert abs(x) + w < abs(bay.stairs) - 1.655 - 0.5
+        assert abs(x) + w < abs(bay.lift) - bay.half_width - 0.5
+        assert y + d < t1.COURT.front - 0.15
+        for obj in b.values():
+            if obj["name"].startswith(f"garden_{tag}_"):
+                assert abs(obj["pos"][0] - x) <= w
+                assert abs(obj["pos"][1] - y) <= d
+
+
+def test_inner_flights_descend_outward_through_guarded_deck_notches():
+    """BV1bBsw6HE96 85 s, corroborated by G03 and T05."""
+    court = importlib.import_module("gallery_court")
+    assert court.Bay(0, 10, 2, 7).outward is False
+    rng = random.Random(6)
+    hall = t1.SCENE.hall(rng)
+    t1.SCENE.build(hall, rng, demo)
+    parts = {p["name"]: p for p in hall.objects}
+    built = court.recorded(parts)
+    front, rear = 97.168, 113.2
+    notch = front - 3.310
+    start, edge = 21.6, 44.45
+    assert (built.front, built.rear) == pytest.approx((front, rear), abs=0.002)
+    assert [b.outward for b in built.bays] == [False, True, True, False]
+    assert [b.outward for b in t1.COURT.bays] == [False, True, True, False]
+
+    def bounds(p, axis):
+        return p["pos"][axis] - p["size"][axis], p["pos"][axis] + p["size"][axis]
+
+    def upright(p):
+        return len(p["size"]) == 3 and not any(p.get("euler_deg") or ())
+
+    slabs = {
+        k: p
+        for k, p in parts.items()
+        if k in ("floor", "floor_apron_rear")
+        or k.startswith(("floor_apron_link_", "floor_apron_lip_"))
+    }
+    assert {k for k in slabs if "_lip_" in k} == {
+        f"floor_apron_lip_{k}" for k in range(3)
+    }
+    assert bounds(slabs["floor"], 1)[1] == pytest.approx(notch, abs=0.002)
+    left, right = bounds(slabs["floor"], 0)
+    spans = [(left, -edge), (-start, start), (edge, right)]
+    for k, span in enumerate(spans):
+        lip = slabs[f"floor_apron_lip_{k}"]
+        assert bounds(lip, 0) == pytest.approx(span, abs=0.002)
+        assert bounds(lip, 1) == pytest.approx((notch, front), abs=0.002)
+
+    holes = [(b.left, b.right, front, rear) for b in t1.COURT.bays]
+    holes += [(-edge, -start, notch, front), (start, edge, notch, front)]
+    xs = sorted({left, right, *(v for h in holes for v in h[:2])})
+    low, high = bounds(slabs["floor"], 1)[0], bounds(slabs["floor_apron_rear"], 1)[1]
+    ys = sorted({low, notch, front, rear, high})
+    for x0, x1 in itertools.pairwise(xs):
+        for y0, y1 in itertools.pairwise(ys):
+            if min(x1 - x0, y1 - y0) < 0.01:
+                continue
+            x, y = (x0 + x1) / 2, (y0 + y1) / 2
+            count = sum(
+                bounds(p, 0)[0] < x < bounds(p, 0)[1]
+                and bounds(p, 1)[0] < y < bounds(p, 1)[1]
+                for p in slabs.values()
+            )
+            void = any(a < x < b and c < y < d for a, b, c, d in holes)
+            assert count == (0 if void else 1), (x, y, count)
+
+    # Estimated T05 standing station, on the side deck beyond the opening.
+    station = 44.807, 110.781
+    support = [
+        k
+        for k, p in slabs.items()
+        if all(bounds(p, a)[0] < station[a] < bounds(p, a)[1] for a in (0, 1))
+    ]
+    assert support == ["floor_apron_link_3"]
+    assert bounds(slabs[support[0]], 2)[1] == pytest.approx(0, abs=0.002)
+
+    panes = [
+        p
+        for k, p in parts.items()
+        if p["class"] == "railing" and k.endswith("_pane") and upright(p)
+    ]
+
+    def guarded(x, y):
+        return any(
+            abs(x - p["pos"][0]) <= p["size"][0] + 0.15
+            and abs(y - p["pos"][1]) <= p["size"][1] + 0.15
+            and bounds(p, 2)[0] < 0.6 < bounds(p, 2)[1]
+            for p in panes
+        )
+
+    def clear(x0, x1, y0, y1):
+        for p in parts.values():
+            if not upright(p) or p["class"] not in (
+                "railing",
+                "bulkhead",
+                "elevator",
+                "partition",
+                "planter",
+            ):
+                continue
+            ranges = [bounds(p, k) for k in range(3)]
+            if all(
+                lo < b and hi > a
+                for (lo, hi), (a, b) in zip(
+                    ranges, ((x0, x1), (y0, y1), (0.05, 2.0)), strict=True
+                )
+            ):
+                return False, p["name"]
+        return True, None
+
+    angle = math.degrees(math.atan2(court.DROP, court.RUN))
+    for i, side in ((1, -1), (2, 1)):
+        stem = f"court_{i}_"
+        assert built.bays[i].stairs == pytest.approx(side * start, abs=0.002)
+
+        fascia = parts[stem + "edge_0"]
+        span = sorted((side * 2.4, side * start))
+        assert bounds(fascia, 0) == pytest.approx(span, abs=0.002)
+        assert fascia["pos"][1] == pytest.approx(front, abs=0.002)
+        face = parts[stem + "notch_face"]
+        assert bounds(face, 0) == pytest.approx(
+            sorted((side * start, side * edge)), abs=0.002
+        )
+        assert face["pos"][1] == pytest.approx(notch, abs=0.07)
+
+        # Keep the along-rail probe spacing below 0.36 m on the longer notch.
+        for n in range(65):
+            u = start + 0.15 + (edge - start - 0.30) * n / 64
+            assert guarded(side * u, notch), ("outer y", side, u)
+        for n in range(21):
+            v = notch + 0.15 + (front - notch - 0.30) * n / 20
+            assert guarded(side * edge, v), ("outboard x", side, v)
+
+        # The whole flight and 2 m of landing beyond its foot are open to above.
+        reach = sorted((side * start, side * (start + court.RUN + 2)))
+        for name, p in slabs.items():
+            (a, b), (c, d) = bounds(p, 0), bounds(p, 1)
+            assert not (
+                a < reach[1] - 0.002
+                and b > reach[0] + 0.002
+                and c < front - 0.002
+                and d > notch + 0.002
+            ), ("covered flight or landing", name)
+        lower = parts["court_lower"]
+        assert bounds(lower, 2)[1] == pytest.approx(-court.DROP, abs=0.002)
+        assert bounds(lower, 0)[0] < reach[0] < reach[1] < bounds(lower, 0)[1]
+        assert bounds(lower, 1)[0] < notch < front < bounds(lower, 1)[1]
+
+        landing = sorted((side * (start - 1.2), side * (start - 0.02)))
+        ok, blocker = clear(*landing, notch + 0.15, front - 0.20)
+        assert ok, ("upper landing", blocker)
+        lift = built.bays[i].lift
+        ok, blocker = clear(lift - 0.75, lift + 0.75, front - 1.2, front - 0.20)
+        assert ok, ("lift mouth", blocker)
+        bridge = sorted((side * 0.05, side * 2.15))
+        ok, blocker = clear(*bridge, notch, front - 0.05)
+        assert ok, ("bridge access", blocker)
+
+        rail = parts[stem + f"guard_{5 if side < 0 else 3}_pane"]
+        inner_shaft = abs(lift) - built.bays[i].half_width
+        assert bounds(rail, 0) == pytest.approx(
+            sorted((side * 2.4, side * inner_shaft)), abs=0.002
+        )
+        for j, x in ((0, side * edge), (1, side * 2.4)):
+            index = j if side < 0 else 1 - j
+            assert parts[stem + f"guard_{index}_pane"]["pos"][0] == pytest.approx(
+                x, abs=0.2
+            )
+        assert parts[stem + "guard_2_pane"]["pos"][1] == pytest.approx(rear, abs=0.002)
+
+        # Scan the recorded parts once per bay, keeping only those over the notch.
+        x0, x1 = sorted((side * start, side * (start + court.RUN)))
+        nearby = [
+            p
+            for p in parts.values()
+            if upright(p)
+            and not p["name"].startswith(stem + "step_")
+            and bounds(p, 0)[0] < x1 + 0.1
+            and bounds(p, 0)[1] > x0 - 0.1
+            and bounds(p, 1)[0] < front
+            and bounds(p, 1)[1] > notch
+        ]
+        for j, dy in enumerate((-0.821, 0.821)):
+            y = front - 1.655 + dy
+            flight = parts[stem + f"flight_{j}"]
+            assert flight["pos"] == pytest.approx(
+                [side * (start + court.RUN / 2), y, -0.279 - court.DROP / 2],
+                abs=0.002,
+            )
+            assert flight["size"] == pytest.approx(
+                [math.hypot(court.DROP, court.RUN) / 2, 0.765, 0.26], abs=0.002
+            )
+            assert flight["euler_deg"] == pytest.approx([0, side * angle, 0], abs=0.002)
+            steps = [parts[stem + f"step_{j}_{n}"] for n in range(34)]
+            assert f"{stem}step_{j}_34" not in parts
+            for n, step in enumerate(steps):
+                t = (n + 0.5) / 34
+                assert step["pos"] == pytest.approx(
+                    [side * (start + court.RUN * t), y, -court.DROP * t - 0.081],
+                    abs=0.002,
+                )
+                assert step["size"] == pytest.approx(
+                    [court.RUN / 68 + 0.001, 0.602, 0.095], abs=0.002
+                )
+                assert upright(step)
+                assert notch < bounds(step, 1)[0] < bounds(step, 1)[1] < front
+            assert all(
+                side * (b["pos"][0] - a["pos"][0]) > 0 and b["pos"][2] < a["pos"][2]
+                for a, b in itertools.pairwise(steps)
+            )
+
+            for step in steps:
+                top = bounds(step, 2)[1]
+                over = [
+                    p
+                    for p in nearby
+                    if all(
+                        bounds(p, k)[0] < bounds(step, k)[1] - 1e-9
+                        and bounds(p, k)[1] > bounds(step, k)[0] + 1e-9
+                        for k in (0, 1)
+                    )
+                ]
+                floors = [
+                    p["name"]
+                    for p in over
+                    if p["class"] == "floor" and bounds(p, 2)[1] > top
+                ]
+                assert not floors, (step["name"], floors)
+                headroom = min(
+                    (bounds(p, 2)[0] - top for p in over if bounds(p, 2)[0] > top),
+                    default=math.inf,
+                )
+                assert headroom >= 2.3, (step["name"], headroom)
+
+
+def test_recorded_rim_respects_edits_and_the_usd_quaternion():
+    court = importlib.import_module("timber_court")
+    theta = math.radians(-30)
+    parts = {"boat_spine": {"pos": [0, 104, 16]}, "boat_crosshead_0": {}}
+    for i, x in enumerate((-1, 1)):
+        parts[f"boat_batten_l_{i}_0"] = dict(
+            pos=(x, 95, 13 + x),
+            size=(0.1, 4, 0.15),
+            quat=(math.cos(theta / 2), math.sin(theta / 2), 0, 0),
+        )
+    read = court.recorded_rim(parts, False)
+    for x in (-1, 0, 1):
+        assert read(x) == pytest.approx((x, 95 - 4 * math.cos(theta), 15 + x))
+
+
+def test_recorded_fork_uses_the_archived_shape():
+    court = importlib.import_module("timber_court")
+    stage = {
+        "boat_crosshead_0": {},
+        "boat_spine": {"pos": (0, 104, 20.593)},
+        "column_11_0": {"pos": (-18, 104, 1.52)},
+        "column_11_0_branch_1": {"pos": (-10.265, 104, 14.6365)},
+        "column_11_0_branch_3": {"pos": (-18, 108.155, 15.93)},
+    }
+    assert court.recorded_fork(stage) == pytest.approx((8.68, 15.47, 8.31, 23.18))
+
+
+def test_low_banks_light_the_next_row_without_extra_flux():
+    lighting = importlib.import_module("lighting")
+    rng = random.Random(0)
+    h = t1.SCENE.hall(rng)
+    lamps = lighting.light_hall(h, rng, t1.SCENE, demo)["luminaires"]
+    pitch = lighting.LUMINAIRE_SPACING_M
+    flux = round(lighting.luminaire_flux_lm(lighting.DEPARTURE_HALL_LUX, pitch))
+    widened = []
+    for lamp in lamps:
+        x, y, z = lamp["pos"]
+        angle = lamp["beam_half_angle_deg"]
+        assert lamp["flux_lm"] == flux
+        if abs(y - t1.BOAT_AXIS_Y) >= t1.BOAT.half(x):
+            assert angle == pytest.approx(lighting.beam_half_angle_deg(z), abs=0.01)
+        else:
+            radius = z * math.tan(math.radians(angle))
+            assert radius >= math.hypot(pitch, pitch / 2)
+            if angle > lighting.beam_half_angle_deg(z) + 0.01:
+                widened.append(y)
+    assert min(widened) < t1.BOAT_AXIS_Y < max(widened)
+
+
+def test_clerestory_tracks_recorded_rim_and_clears_bearings():
+    court = importlib.import_module("timber_court")
+    rng = random.Random(0)
+    hall = t1.SCENE.hall(rng)
+    t1.SCENE.build(hall, rng, demo)
+    parts = {p["name"]: p for p in hall.objects}
+    heads = [
+        (p["pos"][0], p["size"][0])
+        for name, p in parts.items()
+        if name.startswith(("boat_crosshead_", "boat_band_a_"))
+    ]
+    deck = parts["skylight_glazing"]["pos"][2]
+    panels = court.returns(parts)
+    for panel in panels:
+        frames = panel["clerestory"]["frames"]
+        panes = panel["clerestory"]["panes"]
+        assert frames and panes
+        for a, b, w, d in frames:
+            assert w > 0 and d > 0 and math.dist(a, b) > 0.02
+            assert 12 < min(a[2], b[2]) <= max(a[2], b[2]) < deck
+        for pane in panes:
+            x0, x1 = pane[0][0], pane[1][0]
+            assert x0 < x1 and pane[0][2] < pane[3][2]
+            assert all(x1 < x - width or x0 > x + width for x, width in heads)
+        for x, _, _, level, top in panel["rows"]:
+            assert level < top
+            if abs(x) <= 25:
+                spine = parts["boat_spine"]
+                assert top == pytest.approx(spine["pos"][2] - spine["size"][2])
+            if 36 <= abs(x) < 36.01:
+                assert top == pytest.approx(level + 0.62)
+    # An older, shallow roof cannot take the extra frame.
+    parts["skylight_glazing"] = dict(parts["skylight_glazing"], pos=[0, 104, 21])
+    assert all("clerestory" not in p for p in court.returns(parts))
+
+
+def test_reflected_daylight_does_not_drive_artificial_light(tmp_path):
+    studio = importlib.import_module("t1_studio")
+    p = tmp_path / "finish.json"
+    p.write_text("{}")
+    cfg = profile.resolve(p, 0, "ABCDEF")
+    assert cfg["daylight_return"] == cfg["roof_neutrality"] == cfg["soffit_paint"] == 0
+    assert cfg["stone_contrast"] == cfg["stone_relief"] == 1
+    for name in studio.RETURN_WEIGHTS:
+        assert studio.daylight_gain(name, 0) == 1
+        assert studio.daylight_gain(name, 0.6) > 1
+    for name in ("Sun", "Fascia bounce", "Oar diffuser", "Work light", "Downlight"):
+        assert studio.daylight_gain(name, 1) == 1
+
+
+def test_barriers_are_optional_and_move_as_whole_units(tmp_path):
+    barriers = importlib.import_module("bridge_barriers")
+    file = tmp_path / "scene.json"
+    file.write_text("{}")
+    assert "bridge_barriers" not in profile.resolve(file, 0, "ABCDEF")
+    run = dict(x_m=-8, setback_m=4, yaw_deg=90, count=2)
+    file.write_text(json.dumps({"bridge_barriers": [run]}))
+    cfg = profile.resolve(file, 0, "ABCDEF")
+    rng = random.Random(6)
+    h = t1.SCENE.hall(rng)
+    t1.SCENE.build(h, rng, demo)
+    start = len(h.objects)
+    barriers.fit(h, cfg["bridge_barriers"])
+    sections = {o["name"]: o for o in h.objects[start:]}
+    for label in ("base", "cap", "rib_0", "mark_0"):
+        a, b = (sections[f"portable_0_{i}_{label}"] for i in (0, 1))
+        assert a["yaw_deg"] == b["yaw_deg"] == 90
+        assert b["pos"][0] == a["pos"][0]
+        assert b["pos"][1] - a["pos"][1] == pytest.approx(barriers.PITCH)
+    base = sections["portable_0_0_base"]
+    assert base["pos"][2] == base["size"][2]
+    assert base["pos"][1] == pytest.approx(t1.COURT.front - 4)
+    with pytest.raises(ValueError, match="outside departure slab"):
+        barriers.fit(h, [dict(run, setback_m=0)])
+    # One unit astride the floor/lip seam is supported. The same unit over
+    # the east or west notch overlaps the void.
+    parts = {p["name"]: p for p in h.objects}
+    seam = parts["floor"]["pos"][1] + parts["floor"]["size"][1]
+    x, y, dx, dy = -8, seam, 0.5, 0.18
+    assert any(
+        a <= x - dx and x + dx <= b and c <= y - dy and y + dy <= d
+        for a, b, c, d in barriers._slabs(parts)
+    )
+    astride = dict(x_m=x, setback_m=t1.COURT.front - seam, yaw_deg=0, count=1)
+    barriers.fit(h, [astride])
+    for void_x in (-35, 35):
+        with pytest.raises(ValueError, match="outside departure slab"):
+            barriers.fit(h, [dict(astride, x_m=void_x)])
+    for change in [dict(count=True), dict(x_m=float("nan")), dict(yaw_deg="90")]:
+        with pytest.raises(ValueError, match="bridge_barriers"):
+            barriers.validate([dict(run, **change)])
+
+
+def test_central_section_exposes_the_free_tips_below_the_glazing():
+    # H03, H04, T04: clear strip on either side of the spine and a shallow
+    # arch between the two tree centres. These are design constraints,
+    # not photogrammetric distances or calibrated camera poses.
+    court = importlib.import_module("timber_court")
+    spec = t1.BOAT
+    axis = t1.BOAT_AXIS_Y
+    for rear in (False, True):
+
+        def ends(x, airside=rear):
+            return court.section(
+                x,
+                airside,
+                axis,
+                spec.half(x) * spec.batten_inner,
+                spec.gunwale_z(x),
+                spec.half_length,
+            )[:2]
+
+        rim, crest = ends(0)
+        _, dip = ends(spec.dip_x)
+        assert dip[2] < crest[2] < rim[2] < court.RIDGE
+        assert spec.spine_half < abs(crest[1] - axis) < spec.half(0) / 3
+        assert abs(crest[1] - axis) < abs(rim[1] - axis)
+        for x in range(1, 125):
+            a, b = ends(x)
+            assert a[2] > b[2]
+            assert abs(a[1] - axis) > abs(b[1] - axis) > 0
+
+
+def test_t1_island_clearances_and_shared_capsule_axes():
+    rng = random.Random(6)
+    h = t1.SCENE.hall(rng)
+    t1.SCENE.build(h, rng, demo)
+    parts = {p["name"]: p for p in h.objects}
+    spec = t1.ISLAND
+    width, head, tail = spec.ring_ends()
+    assert spec.pod.wall_radius < spec.pod.radius < width
+    for i in range(6):
+        stem = f"island_{i}_"
+        centre = parts[stem + "pod_wall"]["pos"]
+        assert centre[0] == t1.island_positions()[5 - i]
+        assert parts[f"column_{5 - i}_2"]["pos"][:2] == centre[:2]
+        # F01/F09. Preserve the service headroom and blade clearance
+        # when fitting the screen to the photographed envelope.
+        z0, z1 = spec.ring.z
+        assert abs(z0 - 3.1) <= 0.35 and abs(z1 - 4.0) <= 0.4
+        assert 0.48 <= (z1 - z0) / (z1 + spec.ring.fascia_m + 0.195 - 2.95) <= 0.57
+        for j in (0, 24, 49, 73):
+            fascia = parts[stem + f"ring_fascia_{j}"]
+            soffit = parts[stem + f"soffit_{j}"]
+            led = parts[stem + f"ring_{j}"]
+            assert fascia["pos"][2] - fascia["size"][2] == pytest.approx(z1)
+            assert soffit["pos"][2] - soffit["size"][2] == pytest.approx(
+                2.95, abs=0.003
+            )
+            assert soffit["pos"][2] + soffit["size"][2] == pytest.approx(z0, abs=0.003)
+            slope = math.radians(spec.ring.tilt_deg)
+            assert 2 * led["size"][2] * math.cos(slope) == pytest.approx(
+                z1 - z0, abs=0.001
+            )
+        mount = parts[stem + "letter_mount"]
+        letter = parts[stem + "letter"]
+        assert mount["pos"][2] + mount["size"][1] == pytest.approx(
+            letter["pos"][2] - letter["size"][2]
+        )
+        for name, station in (("head", head), ("tail", tail)):
+            end = parts[stem + "carpet_" + name]
+            assert end["pos"][:2] == pytest.approx(
+                [centre[0], centre[1] + station - head], abs=0.001
+            )
+        for k in (0, 12, 51, 63):
+            p = parts[stem + f"pod_panel_{k}"]
+            assert math.dist(centre[:2], p["pos"][:2]) + p["size"][1] == pytest.approx(
+                spec.pod.radius, abs=0.002
+            )
+        assert centre[1] - spec.pod.radius > t1.Y_MAIN
+
+
+def test_recesses_below_mezzanine_lifts_are_set_back_and_bounded():
+    rng = random.Random(6)
+    hall = t1.SCENE.hall(rng)
+    t1.SCENE.build(hall, rng, demo)
+    a, b = t1.GALLERY_BAY
+    parts = {p["name"]: p for p in hall.objects}
+    for side in ("l", "r"):
+        bay = {
+            k: parts[f"gallery_recess_{side}_{k}"]
+            for k in ("lip", "back", "inner", "outer", "jamb", "end", "head", "soffit")
+        }
+        lip = bay["lip"]
+        assert lip["pos"][2] + lip["size"][2] == pytest.approx(t1.MEZZANINE_Z)
+        assert lip["size"][0] * 2 == pytest.approx(b - a)
+        assert bay["back"]["pos"][1] > bay["jamb"]["pos"][1] > t1.DOCK_Y
+        assert bay["head"]["pos"][2] - bay["head"]["size"][2] > 2.4
+        assert bay["back"]["pos"][2] == bay["back"]["size"][2]
+    for k, obj in parts.items():
+        if k.startswith("wall_dock_"):
+            x, w = abs(obj["pos"][0]), obj["size"][0]
+            assert x + w <= a + 0.001 or x - w >= b - 0.001
+
+
+def test_upper_lift_terraces_and_central_arch():
+    rng = random.Random(6)
+    hall = t1.SCENE.hall(rng)
+    t1.SCENE.build(hall, rng, demo)
+    parts = {p["name"]: p for p in hall.objects}
+    portal = importlib.import_module("court_portal").portal(parts)
+    slabs = [p for n, p in parts.items() if n.startswith("mezzanine_slab")]
+    panes = [p for n, p in parts.items() if n.startswith("mezzanine_balustrade_")]
+    assert len(slabs) == 8
+    # Four inner guard ends must meet the two flight mouths. Every other
+    # joint except the two ends at the external walls remains continuous.
+    ends = []
+    for p in panes:
+        x, y, z = p["pos"]
+        a, b, h = p["size"]
+        assert z - h == pytest.approx(t1.MEZZANINE_Z)
+        dx, dy = (a, 0) if a > b else (0, b)
+        for sign in (-1, 1):
+            ends.append((round(x + sign * dx, 3), round(y + sign * dy, 3)))
+    breaks = {
+        (sign * t1.GALLERY_BAY[0], round(t1.DOCK_Y + dy, 3))
+        for dy in t1.TERRACE_FLIGHT.opening
+        for sign in (-1, 1)
+    }
+    assert sum(ends.count(e) == 1 for e in ends) == 2 + len(breaks)
+    assert (
+        set(e for e in ends if ends.count(e) == 1 and abs(e[0]) < hall.length / 2)
+        == breaks
+    )
+    assert all(ends.count(e) <= 2 for e in ends)
+    for p in panes:
+        x, y, _ = p["pos"]
+        dx, dy, _ = p["size"]
+        if abs(x) == t1.GALLERY_BAY[0]:
+            lo, hi = t1.TERRACE_FLIGHT.opening
+            assert y + dy <= t1.DOCK_Y + lo + 0.001 or y - dy >= t1.DOCK_Y + hi - 0.001
+    for side in ("l", "r"):
+        lip = parts[f"gallery_recess_{side}_lip"]
+        x, y, _ = lip["pos"]
+        _, half, _ = lip["size"]
+        assert y - half == pytest.approx(t1.DOCK_Y + t1.GALLERY_INSET)
+        under = [p for p in slabs if abs(p["pos"][0] - x) < p["size"][0]]
+        assert len(under) == 1
+        assert under[0]["pos"][1] - under[0]["size"][1] == pytest.approx(y + half)
+        assert any(
+            abs(p["pos"][0] - x) < 0.01 and abs(p["pos"][1] - y) < half for p in panes
+        )
+        back = parts[f"gallery_recess_{side}_back"]
+        assert back["pos"][1] + back["size"][1] < hall.depth
+    # H03 / G09. In projection, a support appears between the near lift
+    # and the lift house on each side. This does not identify the real post.
+    for sign in (-1, 1):
+        lift = next(
+            pos
+            for name, pos, _, _ in portal["boxes"]
+            if name == "Mezzanine lift cap" and pos[0] * sign > 0
+        )
+        pier = next(p for p in portal["upper"]["piers"] if p[0] == sign * 54)
+        shaft = parts["court_1_shaft" if sign < 0 else "court_2_shaft"]
+        a, b, _ = shaft["size"]
+        x, y, _ = shaft["pos"]
+        assert abs(lift[0]) / (lift[1] - 78.4) < 54 / (pier[1] - 78.4)
+        assert 54 / (pier[1] - 78.4) < (abs(x) - a) / (y + b - 78.4)
+    arch = [
+        (p[0], d[0], p[2] - d[2] / 2)
+        for name, p, d, _ in portal["boxes"]
+        if name == "Quay arch"
+    ]
+    assert sum(w for _, w, _ in arch) == pytest.approx(2 * portal["opening_half"])
+    assert 2.6 < arch[0][2] < arch[len(arch) // 2][2]
+    centre, dims = portal["banner"]
+    assert max(z for _, _, z in arch) < centre[2] - dims[2] / 2
+    assert abs(centre[2] - t1.MEZZANINE_Z) < dims[2] / 4
+
+
+def test_gallery_shops_step_back_onto_the_stepped_slab():
+    hall = t1.SCENE.hall(random.Random(0))
+    t1.gallery_shops(hall)
+    parts = {p["name"]: p for p in hall.objects}
+    assert len(parts) == len(hall.objects)
+    a, b = t1.GALLERY_BAY
+    # Every post and return needs support, especially at the lift recess.
+    for name, obj in parts.items():
+        x, y, z = obj["pos"]
+        if "_swallowtail_" in name:  # sloping ridge tips are cylinders
+            continue
+        w, d, h = obj["size"]
+        if not math.isclose(z - h, t1.MEZZANINE_Z, abs_tol=0.001):
+            continue
+        inside_recess = abs(x) + w > a and abs(x) - w < b
+        edge = t1.DOCK_Y + 0.5 + (t1.GALLERY_INSET if inside_recess else 0)
+        assert y - d >= edge, name
+        assert y + d <= hall.depth, name
+
+    rows = [parts[f"gallery_arch_{i}_slab_0"] for i in range(2)]
+    assert rows[0]["pos"][1] > rows[1]["pos"][1]  # G09
+    assert rows[0]["pos"][2] > rows[1]["pos"][2]
+    assert not any(n.startswith("gallery_arch_") and "_slab_1" in n for n in parts)
+    ridges = [parts[f"pavilion_{k}_ridge"] for k in (4, 5, 6)]
+    assert all(p["pos"][0] < 0 for p in ridges)
+    assert ridges[0]["pos"][1] > ridges[1]["pos"][1] > ridges[2]["pos"][1]
+    # Check the right wing's rhythm independently of its left-hand neighbour.
+    assert sum(n.startswith("gallery_arch_") and "_back_" in n for n in parts) == 9
+
+
+def test_boat_paired_edges_and_suspended_crossbands():
+    """T04/T13: a common throat in plan with discrete folds below the glass."""
+    hall = t1.SCENE.hall(random.Random(1))
+    t1.boat(hall)
+    objects = {p["name"]: p for p in hall.objects}
+    _, axis, _ = objects["boat_spine"]["pos"]
+    spec = t1.BOAT
+    assert objects["boat_spine"]["size"][1] == pytest.approx(spec.spine_half)
+    depth = []
+    for i in range(spec.battens_per_side):
+        offsets = []
+        for bank, direction in (("l", -1), ("a", 1)):
+            rib = objects[f"boat_batten_{bank}_{i}_0"]
+            tilt = math.radians(rib["euler_deg"][0])
+            tip = rib["pos"][1] - direction * rib["size"][1] * math.cos(tilt)
+            offsets.append(direction * (tip - axis))
+        assert offsets[0] == pytest.approx(offsets[1], abs=0.002)
+        depth.append((abs(rib["pos"][0]), offsets[0]))
+    # T04: the tips open up well before reaching the first fork. A
+    # 14 m straight throat obscures the braces and the next glass bay.
+    assert all(spec.spine_half < d < 3.0 for x, d in depth if x <= 3)
+    assert all(3.5 < d < 4.6 for x, d in depth if 8 <= x <= 11)
+    assert all(4.8 < d < 5.9 for x, d in depth if 13 <= x <= 16)
+    half = sorted(set((round(x, 3), round(d, 3)) for x, d in depth if 2 < x < 23))
+    assert all(0 < b - a < 0.3 for (_, a), (_, b) in itertools.pairwise(half))
+    assert all(d > 5 for x, d in depth if 23 <= x <= 26)
+    folds = [n for n in objects if n.startswith("boat_band_")]
+    assert len(folds) == 38
+    for n in folds:
+        box = objects[n]
+        x, y, z = box["pos"]
+        theta = math.radians(box.get("euler_deg", (0, 0, 0))[0])
+        sign = 1 if y > axis else -1
+        assert sign * theta <= 0
+        assert y - sign * box["size"][1] * math.cos(theta) == pytest.approx(
+            axis, abs=0.002
+        )
+        beam = next(
+            p
+            for k, p in objects.items()
+            if k.startswith("boat_purlin_") and abs(p["pos"][0] - x) < 0.001
+        )
+        posts = [
+            p
+            for k, p in objects.items()
+            if k.startswith(n.replace("band", "hanger") + "_")
+        ]
+        assert len(posts) >= 2
+        for post in posts:
+            px, py, pz = post["pos"]
+            assert px == x and abs(py - axis) < beam["size"][1]
+            assert pz + post["size"][2] == pytest.approx(beam["pos"][2], abs=0.002)
+            surface = z + (py - y) * math.tan(theta)
+            assert 0 < pz - post["size"][2] - surface < box["size"][2]
+
+
+def test_skylight_bands_meet_at_ridge_and_mirror_about_court():
+    court = importlib.import_module("timber_court")
+    hall = t1.SCENE.hall(random.Random(1))
+    t1.boat(hall)
+    parts = {p["name"]: p for p in hall.objects}
+    axis = parts["boat_spine"]["pos"][1]
+    bands = {k: p for k, p in parts.items() if k.startswith("boat_band_")}
+    for part in bands.values():
+        angle = math.radians(part.get("euler_deg", (0,))[0])
+        part["quat"] = (math.cos(angle / 2), math.sin(angle / 2), 0, 0)
+    joints = court.band_joints(parts)
+    assert joints.keys() == bands.keys()
+    faces = {}
+    for key, (side, low, high) in joints.items():
+        part = bands[key]
+        x, y, z = part["pos"]
+        _, b, c = part["size"]
+        w, q, _, _ = part["quat"]
+        cs, sn = 1 - 2 * q * q, 2 * w * q
+        assert side * (axis - y) > 0
+        assert side * low <= b + 0.002 and side * high >= b - 0.002
+        for local_y, local_z in ((low, -c), (high, c)):
+            assert y + cs * local_y - sn * local_z == pytest.approx(axis, abs=1e-6)
+        faces[x, side] = (z + sn * low - cs * c, z + sn * high + cs * c)
+    assert (0, 1) in faces
+    for (x, side), face in faces.items():
+        assert faces[x, -side] == pytest.approx(face, abs=0.002)
+        assert faces[-x, side] == pytest.approx(face, abs=0.002)
+
+
+def test_roof_box_girder_leaves_daylight_above_and_below():
+    """H03/H04: a tall face, a shallow underside, then a gap above the tips."""
+    court = importlib.import_module("timber_court")
+    hall = t1.SCENE.hall(random.Random(1))
+    t1.boat(hall)
+    objects = {p["name"]: p for p in hall.objects}
+    chord = objects["boat_spine"]
+    web = objects["boat_web"]
+    _, axis, mid = chord["pos"]
+    _, width, half = chord["size"]
+    top = web["pos"][2] + web["size"][2]
+    assert web["pos"][:2] == chord["pos"][:2]
+    assert web["size"][1] == width
+    assert web["pos"][2] - web["size"][2] == pytest.approx(mid + half)
+    assert max(court.FORK_AXES) < web["size"][0] < t1.BOAT.half_length
+    assert top < objects["boat_mullion_14"]["pos"][2]
+    for key, band in objects.items():
+        if not key.startswith("boat_band_"):
+            continue
+        tilt = math.radians(band.get("euler_deg", (0, 0, 0))[0])
+        # At the edge of the upright web the swept lower plane must
+        # clear its upper corner, including the depth along its normal.
+        underside = (
+            band["pos"][2]
+            + (abs(band["pos"][1] - axis) - width) * abs(math.tan(tilt))
+            - band["size"][2] / math.cos(tilt)
+        )
+        assert underside > top + 0.1
+    for eye_y, eye_z, bank, sign in ((78.4, 1.20, "l", 1), (126.55, 1.72, "a", -1)):
+        near = abs(axis - eye_y) - width
+        far = near + 2 * width
+        tip = objects[f"boat_batten_{bank}_150_0"]
+        angle = math.radians(tip["euler_deg"][0])
+        length = sign * tip["size"][1]
+        y = tip["pos"][1] + length * math.cos(angle)
+        z = tip["pos"][2] + length * math.sin(angle)
+        # Ratios of projected distances cancel focal length and lens shift.
+        face = (top - mid + half) / near
+        soffit = (mid - half - eye_z) * (1 / near - 1 / far)
+        gap = (mid - half - eye_z) / far - (z - eye_z) / abs(y - eye_y)
+        assert 2.4 < face / soffit < 4.0
+        assert 0.30 < gap / face < 0.65
+
+
+def test_t1_roof_daylight_gap_survives_both_bridge_directions():
+    """H03/H04 at 1080 px high. The opening is similar in both directions."""
+    hall = t1.SCENE.hall(random.Random(1))
+    t1.boat(hall)
+    objects = {p["name"]: p for p in hall.objects}
+    tips = []
+    middle = t1.BOAT.battens_per_side // 2
+    for bank, sign in (("l", 1), ("a", -1)):
+        rib = objects[f"boat_batten_{bank}_{middle}_0"]
+        x, y, z = rib["pos"]
+        tilt = math.radians(rib["euler_deg"][0])
+        length = sign * rib["size"][1]
+        assert abs(x) < 0.001
+        tips.append((y + length * math.cos(tilt), z + length * math.sin(tilt)))
+        # The flanks read as a continuous wing when looking along the ridge.
+        flank = objects[f"boat_batten_{bank}_{middle + 23}_0"]
+        assert 1.45 < flank["size"][2] / rib["size"][2] < 1.95
+    # Camera positions and focal lengths in pixels are estimated. Measure
+    # separation only, independent of the vertical framing and lens shift.
+    for eye_y, eye_z, focal, gap in ((78.4, 1.2, 690, 74), (127.55, 1.44, 563, 80)):
+        a, b = [focal * (z - eye_z) / abs(y - eye_y) for y, z in tips]
+        assert abs(a - b) == pytest.approx(gap, abs=12)
+
+
+def test_gallery_roof_clears_the_rear_glazing_at_the_crown():
+    """Check the roof behind the gap, independently of the batten tips."""
+    portal = importlib.import_module("court_portal")
+    court = importlib.import_module("timber_court")
+    rng = random.Random(0)
+    hall = t1.SCENE.hall(rng)
+    t1.SCENE.build(hall, rng, demo)
+    parts = {p["name"]: p for p in hall.objects}
+    rear = court.returns(parts)[1]
+    roof = portal.portal(parts)["upper"]
+    start = roof["start"]
+    assert rear["outer"] == pytest.approx(start)
+    assert start < min(well["first"] for well in roof["wells"])
+
+    # Lower boundary of the clear sky in H03, with the same projection
+    # as the bridge check. Both endpoints of the linear reveal must clear it.
+    def sightline(y):
+        return 1.2 + (617.1 - 310) * (y - 78.4) / 690
+
+    for x, height, y, level, lip in rear["rows"]:
+        assert y < start and level < lip
+        assert height == pytest.approx(roof["soffit"] + roof["lift"])
+        if abs(x) <= 6:
+            assert lip < sightline(y)
+            assert height + 0.72 < sightline(start)
+
+
+def test_terrace_flights_connect_the_deck_to_departures():
+    hall = t1.SCENE.hall(random.Random(3))
+    t1.dock_wall(hall)
+    parts = {p["name"]: p for p in hall.objects}
+    height = t1.MEZZANINE_Z
+    inner, outer = t1.GALLERY_BAY
+    for label, sign in (("l", -1), ("r", 1)):
+        bay = f"gallery_recess_{label}_"
+        cheek = parts[bay + "cap"]
+        assert cheek["pos"][2] + cheek["size"][2] < height
+        lip = parts[bay + "lip"]
+        for j in (0, 1):
+            stem = f"terrace_{label}_"
+            body = parts[stem + f"case_{j}"]
+            x, y, z = body["pos"]
+            w, d, _ = body["size"]
+            angle = math.radians(body["euler_deg"][1])
+            run = 2 * w * math.cos(angle)
+            assert sign * math.sin(angle) * 2 * w == pytest.approx(height, abs=0.002)
+            assert y - d > cheek["pos"][1] + cheek["size"][1]
+            assert y + d < lip["pos"][1] - lip["size"][1]
+            head = parts[stem + f"head_{j}"]
+            foot = parts[stem + f"toe_{j}"]
+            mouth = inner - t1.TERRACE_FLIGHT.setback
+            assert abs(head["pos"][0]) - head["size"][0] == pytest.approx(mouth)
+            assert head["pos"][2] + head["size"][2] == pytest.approx(height)
+            assert abs(head["pos"][0]) + head["size"][0] == pytest.approx(
+                abs(x) - run / 2, abs=0.002
+            )
+            assert abs(foot["pos"][0]) - foot["size"][0] == pytest.approx(
+                abs(x) + run / 2, abs=0.002
+            )
+            assert abs(foot["pos"][0]) + foot["size"][0] < outer
+            assert foot["pos"][2] == foot["size"][2]
+            steps = [p for k, p in parts.items() if k.startswith(stem + f"tread_{j}_")]
+            assert len(steps) > 20
+            assert all(
+                sign * (b["pos"][0] - a["pos"][0]) > 0 and b["pos"][2] < a["pos"][2]
+                for a, b in itertools.pairwise(steps)
+            )
+            for k in (0, 1):
+                rail = parts[stem + f"rail_{j}_{k}"]
+                assert rail["euler_deg"] == body["euler_deg"]
+                assert rail["pos"][2] == pytest.approx(z + 1.46)
+
+
+def test_terrace_slot_is_open_and_bounded_by_the_stepped_slab():
+    hall = t1.SCENE.hall(random.Random(0))
+    t1.dock_wall(hall)
+    objects = {p["name"]: p for p in hall.objects}
+    slabs = [p for k, p in objects.items() if k.startswith("mezzanine_slab")]
+    flight = t1.TERRACE_FLIGHT
+    edge = t1.GALLERY_BAY[0]
+    mouth = edge - flight.setback
+    near, far = (v + t1.DOCK_Y for v in flight.opening)
+    assert mouth < edge and near < far
+
+    def covered(x, y):
+        return sum(
+            abs(x - p["pos"][0]) < p["size"][0] and abs(y - p["pos"][1]) < p["size"][1]
+            for p in slabs
+        )
+
+    for side, label in ((-1, "l"), (1, "r")):
+        x = side * (mouth + edge) / 2
+        assert covered(x, near - 0.1) == covered(x, far + 0.1) == 1
+        for j in (0, 1):
+            landing = objects[f"terrace_{label}_head_{j}"]
+            y = landing["pos"][1]
+            assert covered(side * (mouth - 0.01), y) == 1
+            assert covered(side * (mouth + 0.01), y) == 0
+            assert covered(x, y) == 0
+        for part in slabs:
+            u, v, _ = part["pos"]
+            a, b, _ = part["size"]
+            assert (
+                abs(x - u) >= a + flight.setback / 2 - 0.001
+                or v + b <= near + 0.001
+                or v - b >= far - 0.001
+            )
+        wall = objects[f"gallery_recess_{label}_inner"]
+        assert abs(wall["pos"][0]) + wall["size"][0] == pytest.approx(mouth)
+
+
+def test_side_panels_within_rear_guard_and_links_support_trees():
+    rng = random.Random(4)
+    hall = t1.SCENE.hall(rng)
+    t1.SCENE.build(hall, rng, demo)
+    parts = {p["name"]: p for p in hall.objects}
+    portal = importlib.import_module("court_portal").portal(parts)
+    built = importlib.import_module("gallery_court").recorded(parts)
+    axis = parts["boat_spine"]["pos"][1]
+    for index, sign in ((0, -1), (3, 1)):
+        bay = built.bays[index]
+        assert bay.right - bay.left == pytest.approx(17.02, abs=0.002)
+        edge = bay.left if sign < 0 else bay.right
+        assert bay.lift - edge == pytest.approx(-sign * 5.99, abs=0.002)
+        assert bay.stairs - edge == pytest.approx(-sign * 2.05, abs=0.002)
+    for i, (pos, dims) in enumerate(portal["flanks"], 1):
+        rail = parts[f"court_{i}_guard_2_bar_1"]
+        link = parts[f"floor_apron_link_{1 if i == 1 else 3}"]
+        assert 2 * link["size"][0] == pytest.approx(13.55, abs=0.002)
+        sign = -1 if i == 1 else 1
+        assert sorted(
+            sign * (link["pos"][0] + end * link["size"][0]) for end in (-1, 1)
+        ) == pytest.approx([44.45, 58], abs=0.002)
+        trees = [
+            p
+            for name, p in parts.items()
+            if name.startswith("column_")
+            and name.endswith("_0")
+            and p["class"] == "column"
+            and p["pos"][:2] == pytest.approx([54 * sign, axis], abs=0.002)
+        ]
+        assert len(trees) == 1
+        x, y, _ = trees[0]["pos"]
+        assert link["size"][0] - abs(x - link["pos"][0]) >= 3
+        assert link["size"][1] - abs(y - link["pos"][1]) >= 3
+        assert abs(pos[0] - rail["pos"][0]) + dims[0] / 2 < rail["size"][0]
+        assert pos[1] + dims[1] / 2 < rail["pos"][1] - rail["size"][1]
+        # The lateral trim stops inside the edge of the opening.
+        outer = abs(pos[0]) + dims[0] / 2
+        assert 28 < outer < abs(link["pos"][0]) - link["size"][0]
+
+
+def test_bridge_returns_are_on_solid_floor_and_do_not_narrow_passage():
+    """H05 shows the last guard posts on the concourse past the opening."""
+    court = importlib.import_module("gallery_court")
+    rng = random.Random(4)
+    hall = t1.SCENE.hall(rng)
+    t1.SCENE.build(hall, rng, demo)
+    parts = {p["name"]: p for p in hall.objects}
+    built = court.recorded(parts)
+    rear = parts["floor_apron_rear"]
+    for i, j in [(1, 1), (2, 0)]:
+        rim = parts[f"court_{i}_guard_2_pane"]["pos"][1]
+        long = parts[f"court_{i}_guard_{j}_bar_1"]
+        turn = parts[f"court_{i}_landing_turn_1"]
+        fold = parts[f"court_{i}_landing_back_1"]
+        assert rim == pytest.approx(built.rear)
+        assert rim == pytest.approx(rear["pos"][1] - rear["size"][1])
+        end = turn["pos"][1]
+        assert rim < end < rear["pos"][1] + rear["size"][1]
+        assert end == pytest.approx(long["pos"][1] + long["size"][1])
+        assert end == pytest.approx(fold["pos"][1] + fold["size"][1])
+        assert rim == pytest.approx(fold["pos"][1] - fold["size"][1])
+        assert abs(turn["pos"][0]) + turn["size"][0] == pytest.approx(
+            abs(fold["pos"][0])
+        )
+        assert abs(turn["pos"][0]) - turn["size"][0] == pytest.approx(
+            abs(long["pos"][0])
+        )
+        assert abs(long["pos"][0]) - long["size"][0] > 2.1
+
+
+def test_gallery_landing_clear_of_adjacent_shopfronts():
+    """Keep a clear strip across both lanes at the top of each flight."""
+    rng = random.Random(4)
+    hall = t1.SCENE.hall(rng)
+    t1.SCENE.build(hall, rng, demo)
+    parts = {p["name"]: p for p in hall.objects}
+    for label, sign in (("l", -1), ("r", 1)):
+        heads = [parts[f"terrace_{label}_head_{i}"] for i in (0, 1)]
+        limit = sign * heads[0]["pos"][0] - heads[0]["size"][0]
+        low = min(h["pos"][1] - h["size"][1] for h in heads)
+        high = max(h["pos"][1] + h["size"][1] for h in heads)
+        for name, p in parts.items():
+            if not name.startswith(("gallery_arch_", "pavilion_")):
+                continue
+            if len(p["size"]) != 3:
+                continue
+            x, y, z = p["pos"]
+            a, b, c = p["size"]
+            if y + b < low or y - b > high or z - c > t1.MEZZANINE_Z + 2.05:
+                continue
+            assert sign * x - a >= limit or sign * x + a < limit - 2.0, name
+
+
+def test_boat_batten_depth_growth():
+    """T04/T13: deeper wings, unchanged centre and fork heads, same widths."""
+    court = importlib.import_module("timber_court")
+    hall = t1.SCENE.hall(random.Random(1))
+    t1.boat(hall)
+    parts = {p["name"]: p for p in hall.objects}
+    base = 0.064 * 1.745
+    # index, approximate |x|, half width, original height factor, growth
+    cases = {
+        "l": [
+            (150, 0, 0.072, 1.0, 1.0),
+            (217, 53.202, 0.090, 1.514, 1.0),
+            (234, 68.764, 0.090, 1.514, 1.42),
+        ],
+        "a": [
+            (150, 0, 0.072, 1.0, 1.0),
+            (217, 53.202, 0.088074, 1.459002, 1.0),
+            (234, 68.764, 0.088074, 1.459002, 1.42),
+        ],
+    }
+    for bank, rows in cases.items():
+        for index, radius, width, original, growth in rows:
+            for i, sign in ((index, 1), (300 - index, -1)):
+                bar = parts[f"boat_batten_{bank}_{i}_0"]
+                assert bar["pos"][0] == pytest.approx(sign * radius, abs=0.002)
+                assert bar["size"][0] == pytest.approx(width, abs=0.0006)
+                assert bar["size"][2] == pytest.approx(
+                    base * original * growth, abs=0.0006
+                )
+                axis = parts["boat_spine"]["pos"][1]
+                assert court.mount(
+                    bar["pos"][0], bar["pos"][1], axis, t1.BOAT
+                ) == pytest.approx(bar["pos"][2] - bar["size"][2], abs=0.007)
+
+
+def _recorded_boat_parts():
+    hall = t1.SCENE.hall(random.Random(1))
+    t1.boat(hall)
+    return {p["name"]: p for p in hall.objects}
+
+
+def test_transverse_bands_clear_battens():
+    parts = _recorded_boat_parts()
+    axis = parts["boat_spine"]["pos"][1]
+    bands = [p for k, p in parts.items() if k.startswith("boat_band_")]
+    battens = [p for k, p in parts.items() if k.startswith("boat_batten_")]
+    assert len(bands) == 38 and len(battens) == 602
+    for band in bands:
+        x, y, z = band["pos"]
+        theta = math.radians(band.get("euler_deg", (0, 0, 0))[0])
+        ny, nz = -math.sin(theta), math.cos(theta)
+        for rib in battens:
+            rx, ry, rz = rib["pos"]
+            if (ry - axis) * (y - axis) < 0:
+                continue
+            if abs(rx - x) >= band["size"][0] + rib["size"][0] + 0.08:
+                continue
+            tilt = math.radians(rib.get("euler_deg", (0, 0, 0))[0])
+            c, s = math.cos(tilt), math.sin(tilt)
+            highest = max(
+                (ry + u * c - w * s - y) * ny + (rz + u * s + w * c - z) * nz
+                for u in (-rib["size"][1], rib["size"][1])
+                for w in (-rib["size"][2], rib["size"][2])
+            )
+            gap = -band["size"][2] - highest
+            assert gap >= 0.08, (band["name"], rib["name"], gap)
+
+
+def _roof_segment_distance(p, q, r, s):
+    def dot(a, b):
+        return sum(i * j for i, j in zip(a, b, strict=True))
+
+    def clamp(t):
+        return min(1.0, max(0.0, t))
+
+    u = [b - a for a, b in zip(p, q, strict=True)]
+    v = [b - a for a, b in zip(r, s, strict=True)]
+    w = [a - b for a, b in zip(p, r, strict=True)]
+    a, b, c, d, e = dot(u, u), dot(u, v), dot(v, v), dot(u, w), dot(v, w)
+    det = a * c - b * b
+    i = clamp((b * e - c * d) / det) if det > 1e-12 else 0.0
+    j = (b * i + e) / c
+    if not 0 <= j <= 1:
+        j = clamp(j)
+        i = clamp((b * j - d) / a)
+    return (
+        sum((wk + i * uk - j * vk) ** 2 for wk, uk, vk in zip(w, u, v, strict=True))
+        ** 0.5
+    )
+
+
+def test_ridge_braces_clear_fork_arms():
+    court = importlib.import_module("timber_court")
+    parts = _recorded_boat_parts()
+    axis = parts["boat_spine"]["pos"][1]
+    arms = [
+        ((x, axis, court.SPRING), (x + side * court.ARM_X, axis, court.RIDGE))
+        for x in court.FORK_AXES
+        for side in (-1, 1)
+    ]
+    for bank, sign in (("l", 1), ("a", -1)):
+        for name, p in parts.items():
+            if not name.startswith(f"boat_frame_{bank}_"):
+                continue
+            x = p["pos"][0]
+            rib = parts[name.replace("frame", "batten") + "_0"]
+            assert abs(x - rib["pos"][0]) < 0.002
+            start = (x, axis - sign * 0.085, court.RIDGE - 0.34)
+            end = tuple(2 * m - n for m, n in zip(p["pos"], start, strict=True))
+            for arm in arms:
+                gap = _roof_segment_distance(start, end, *arm) - 0.51 - 0.11
+                assert gap >= 0, (name, arm, gap)
+
+
+def test_rails_and_frames_meet_in_batten_local_coordinates():
+    clearance = importlib.import_module("timber_court").RAIL_CLEARANCE
+    assert clearance == 0.0464
+    parts = _recorded_boat_parts()
+    counts = {"rail": 0, "frame": 0}
+    for name, bar in parts.items():
+        if not name.startswith(("boat_rail_", "boat_frame_")):
+            continue
+        _, kind, bank, index = name.split("_")
+        counts[kind] += 1
+        _, ey, ez = map(math.radians, bar.get("euler_deg", (0, 0, 0)))
+        axis = (math.sin(ey) * math.cos(ez), math.sin(ey) * math.sin(ez), math.cos(ey))
+        ends = [(0, 1)] if kind == "frame" else [(-1, -1), (0, 1)]
+        for offset, end in ends:
+            rib = parts[f"boat_batten_{bank}_{int(index) + offset}_0"]
+            x, y, z = (
+                p + end * bar["size"][1] * d - q
+                for p, d, q in zip(bar["pos"], axis, rib["pos"], strict=True)
+            )
+            tilt = math.radians(rib.get("euler_deg", (0,))[0])
+            cs, sn = math.cos(tilt), math.sin(tilt)
+            _, length, depth = rib["size"]
+            inset = length - (1 if bank == "l" else -1) * (y * cs + z * sn)
+            assert (x, inset, z * cs - y * sn) == pytest.approx(
+                (0, min(0.674, 0.24 * length), depth + clearance), abs=0.004
+            ), (name, rib["name"], end)
+    assert counts == {"rail": 592, "frame": 126}
+
+
+def test_centre_span_braces_form_mirrored_six_rib_bays():
+    import re
+
+    parts = _recorded_boat_parts()
+    expected = list(range(120, 181, 6))
+    for bank in ("l", "a"):
+        frames = {}
+        for name, part in parts.items():
+            match = re.fullmatch(rf"boat_frame_{bank}_(\d+)", name)
+            if match and abs(part["pos"][0]) < 23.35:
+                frames[int(match[1])] = part["pos"][0]
+        assert sorted(frames) == expected, bank
+        for index, x in frames.items():
+            rib = parts[f"boat_batten_{bank}_{index}_0"]
+            assert x == pytest.approx(rib["pos"][0], abs=0.002), (bank, index)
+        xs = [frames[index] for index in expected]
+        assert xs == pytest.approx([-x for x in reversed(xs)], abs=0.002), bank
+        pitches = [b - a for a, b in itertools.pairwise(xs)]
+        assert pitches == pytest.approx([4.39] * 10, abs=0.015), bank
+
+
+def test_centre_throat_draws_rib_tips_inward():
+    parts = _recorded_boat_parts()
+    axis = parts["boat_spine"]["pos"][1]
+    for bank in ("l", "a"):
+        for index, side in ((124, -1), (176, 1)):
+            rib = parts[f"boat_batten_{bank}_{index}_0"]
+            x, y, _ = rib["pos"]
+            assert x == pytest.approx(side * 19.028, abs=0.003)
+            tilt = math.radians(rib.get("euler_deg", (0,))[0])
+            reach = rib["size"][1] * math.cos(tilt)
+            half_width = min(abs(y + end * reach - axis) for end in (-1, 1))
+            # The old 6.38 m half-opening leaves too much empty sky in T04/T13.
+            assert half_width == pytest.approx(5.70, abs=0.01), (bank, index)
+
+
+def test_second_trough_hangs_below_adjacent_crest():
+    parts = _recorded_boat_parts()
+    axis = parts["boat_spine"]["pos"][1]
+    for bank in ("l", "a"):
+        ribs = [p for k, p in parts.items() if k.startswith(f"boat_batten_{bank}_")]
+
+        def tip(station, ribs=ribs):
+            rib = min(ribs, key=lambda item: abs(item["pos"][0] - station))
+            _, y, z = rib["pos"]
+            tilt = math.radians(rib.get("euler_deg", (0,))[0])
+            length = rib["size"][1]
+            return min(
+                (
+                    (
+                        abs(y + end * length * math.cos(tilt) - axis),
+                        z + end * length * math.sin(tilt),
+                    )
+                    for end in (-1, 1)
+                ),
+                key=lambda q: q[0],
+            )
+
+        for side in (-1, 1):
+            distance, level = tip(side * 54)
+            _, crest = tip(side * 38)
+            assert 6.7 <= level <= 7.25, (bank, side, level)
+            assert 4.7 <= distance <= 5.2, (bank, side, distance)
+            assert crest - level >= 4, (bank, side, crest, level)

@@ -185,7 +185,7 @@ if(batch.length===2){
       y:1-2*(e.clientY-rect.top)/rect.height},camera);
     const hit=ray.intersectObjects(architecture,false)[0];
     if(!hit){pick.textContent=hint;return}
-    const part=hit.object.userData.parts[hit.instanceId];
+    const part=hit.object.userData.roofFaces?.[hit.faceIndex]??hit.object.userData.parts[hit.instanceId];
     pick.textContent='#'+part.id+' · '+part.name+' · '+part.class+' · '+
       (part.obstacle?'Go1 障碍物':part.name==='floor'?'Go1 地面':'无障碍物代理')+
       ' · 中心 ('+part.pos.map(v=>v.toFixed(2)).join(', ')+') m';

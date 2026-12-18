@@ -11,6 +11,7 @@ model is within the measurement's uncertainty.
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import math
 import re
@@ -27,18 +28,20 @@ SHAFT_HALF_M = 0.55
 
 
 def _corners(obj: dict) -> list[tuple[float, float, float]]:
-    """The 8 corners of a box, turned by its yaw about z."""
+    """Use the same fixed-axis XYZ rotation as the USD writer."""
     if obj["shape"] != "box":
         raise ValueError(f"{obj['name']}: corners of a {obj['shape']}, only boxes")
     (x, y, z), (hx, hy, hz) = obj["pos"], obj["size"]
-    yaw = math.radians(obj.get("yaw_deg") or 0.0)
-    c, s = math.cos(yaw), math.sin(yaw)
-    return [
-        (x + c * dx - s * dy, y + s * dx + c * dy, z + dz)
-        for dx in (-hx, hx)
-        for dy in (-hy, hy)
-        for dz in (-hz, hz)
+    angles = obj.get("euler_deg", (0, 0, obj.get("yaw_deg", 0)))
+    (cx, sx), (cy, sy), (cz, sz) = [
+        (math.cos(a), math.sin(a)) for a in map(math.radians, angles)
     ]
+    corners = []
+    for dx, dy, dz in itertools.product((-hx, hx), (-hy, hy), (-hz, hz)):
+        dy, dz = cx * dy - sx * dz, sx * dy + cx * dz
+        dx, dz = cy * dx + sy * dz, -sy * dx + cy * dz
+        corners.append((x + cz * dx - sz * dy, y + sz * dx + cz * dy, z + dz))
+    return corners
 
 
 def _ring_corners(objects: list[dict]) -> list[tuple[float, float, float]]:

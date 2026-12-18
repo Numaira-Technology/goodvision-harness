@@ -17,9 +17,10 @@ import itertools
 import json
 import math
 import random
+from dataclasses import replace
 from pathlib import Path
 
-from hall import COUNTER_FACE_M, SIDE, Hall, Scene, frange, maze_rows
+from hall import SIDE, Hall, Scene, frange, maze_rows
 from layouts.generated import GeneratedScene
 from lighting import light_hall
 from variation import DEMO, Variation
@@ -34,14 +35,17 @@ def corridors(hall: Hall, layout: dict) -> dict:
     """Centre lines the robot patrols; people keep to one side of each.
 
     The landside aisle runs along y_main, the far aisle along y_far, and the
-    island aisles along x = each midpoint between adjacent islands. The scene
+    island aisles near each midpoint, allowing for local obstacles. The scene
     gives y_main and x_east (where the hall ends for patrols) in its layout,
     and may give y_far; by default it runs just past the islands' far ends.
     """
     return {
         "y_main": layout["y_main"],
         "y_far": layout.get("y_far", layout["island_y0"] + hall.island_length + 2.5),
-        "aisle_xs": [(a + b) / 2 for a, b in itertools.pairwise(layout["island_xs"])],
+        "aisle_xs": [
+            (a + b) / 2 + layout.get("aisle_offsets", {}).get(i, 0.0)
+            for i, (a, b) in enumerate(itertools.pairwise(layout["island_xs"]))
+        ],
         "x_west": -hall.length / 2 + 6,
         "x_east": layout["x_east"],
     }
@@ -146,7 +150,7 @@ def place_people(
     """Walkers loop beside each robot corridor; others queue at counters.
 
     Walkers keep to the landside side of the main aisle, the airside side of
-    the far aisle and the west side of each island aisle, at least 1.5 m from
+    the far aisle and a separate strip along each island aisle, at least 1.5 m from
     the robot's centre line. Everyone on one loop walks at the same speed with
     equal spacing, so nobody meets.
     """
@@ -167,10 +171,11 @@ def place_people(
         ),
     ]
     y0, y1 = layout["island_y0"] + 1.0, layout["island_y0"] + hall.island_length - 1
-    for x in lanes["aisle_xs"]:
+    for i, x in enumerate(lanes["aisle_xs"]):
+        left, right = layout.get("walking_lanes", {}).get(i, (x - 3.2, x - 1.8))
         loops.append(
             (
-                [[x - 3.2, y0], [x - 1.8, y0], [x - 1.8, y1], [x - 3.2, y1]],
+                [[left, y0], [right, y0], [right, y1], [left, y1]],
                 _crowd(rng.randint(1, 3), crowd),
             )
         )
@@ -198,7 +203,7 @@ def place_people(
     spots = list(frange(y0 + 2.0, y0 + hall.island_length - 2.0, 0.9))
     for k, cx in enumerate(layout["island_xs"]):
         for side in (-1, 1):
-            face = cx + side * COUNTER_FACE_M
+            face = cx + side * hall.island.counter_face_m
             facing = 180.0 if side > 0 else 0.0
             desks = [y0 + dy for dy in hall.island.row(side)]
             # The served passenger stands 0.7 m from the desk.
@@ -339,6 +344,7 @@ def generate(
     max_seconds: float | None = None,
     events: tuple[str, ...] = EVENT_TYPES,
     variation: Variation = DEMO,
+    t1_profile: Path | str | None = None,
 ) -> dict:
     """Write layout.json, route, people and events; return the report.
 
@@ -350,6 +356,36 @@ def generate(
     rng = random.Random(seed)
     hall = scene.hall(rng)
     layout = scene.build(hall, rng, variation)
+    controls = None
+    if t1_profile is not None:
+        if scene.name != "xiangan-t1":
+            raise ValueError("T1 controls require --layout xiangan-t1")
+        from kiosk_rows import arrange
+        from layouts.xiangan_t1 import ISLAND_LETTERS
+        from t1_profile import aim_sun, apply, resolve
+
+        controls = resolve(
+            None if t1_profile == "sample" else Path(t1_profile), seed, ISLAND_LETTERS
+        )
+        apply(hall.objects, controls, ISLAND_LETTERS)
+        arrange(hall, ISLAND_LETTERS, controls.get("kiosk_rows", {}))
+        if "bridge_garden_seed" in controls:
+            import bridge_garden
+
+            bridge_garden.fit(hall, controls["bridge_garden_seed"])
+        if controls.get("bridge_barriers"):
+            import bridge_barriers
+
+            bridge_barriers.fit(hall, controls["bridge_barriers"])
+        # Both fitted bays add a column on the former centreline. Pass on
+        # the inward side, away from the kiosk banks. Mirrored offsets
+        # keep total travel and number of turns unchanged.
+        layout["aisle_offsets"].update({0: 2.5, len(layout["island_xs"]) - 2: -2.5})
+        variation = replace(
+            variation,
+            daylight_scale=controls["daylight"],
+            luminaire_scale=controls["electric"],
+        )
     waypoints = patrol_route(hall, layout, speed, turn_s=1.5)
     if max_seconds is not None:
         waypoints = truncate_route(waypoints, max_seconds)
@@ -374,6 +410,9 @@ def generate(
         # Its own stream, so lighting leaves the hall, people and route alone.
         "lights": light_hall(hall, random.Random(f"{seed}-lights"), scene, variation),
     }
+    if controls is not None:
+        aim_sun(layout_doc["lights"]["daylight"], controls)
+        layout_doc["t1_profile"] = controls
     (out / "layout.json").write_text(
         json.dumps(layout_doc, indent=1) + "\n", encoding="utf-8"
     )
@@ -392,6 +431,24 @@ def generate(
     (out / "route.json").write_text(
         json.dumps(route, indent=2) + "\n", encoding="utf-8"
     )
+    # The landing visible through the departure slab sits below the walk.
+    bottom = min(
+        (
+            obj["pos"][2] - obj["size"][2]
+            for obj in hall.objects
+            if obj["class"] == "floor" and obj["shape"] == "box"
+        ),
+        default=-0.1,
+    )
+    # T1's central roof sits above the nominal hall ceiling.
+    top = max(
+        (
+            obj["pos"][2] + obj["size"][2]
+            for obj in hall.objects
+            if obj["name"] == "skylight_glazing" and obj["shape"] == "box"
+        ),
+        default=hall.height,
+    )
     report = {
         "seed": seed,
         "islands": hall.islands,
@@ -404,8 +461,12 @@ def generate(
         "events": [e["type"] for e in staged],
         "variation": variation.to_json(),
         "route_s": waypoints[-1]["t_s"],
-        "bounds_min_m": [-hall.length / 2 - 0.4, -0.2, -0.1],
-        "bounds_max_m": [hall.length / 2 + 0.4, hall.depth + 0.2, hall.height + 0.2],
+        "bounds_min_m": [-hall.length / 2 - 0.4, -0.2, min(-0.1, bottom)],
+        "bounds_max_m": [
+            hall.length / 2 + 0.4,
+            hall.depth + 0.2,
+            max(hall.height, top) + 0.2,
+        ],
     }
     (out / "scene.json").write_text(
         json.dumps(report, indent=2) + "\n", encoding="utf-8"
@@ -456,6 +517,10 @@ def main() -> None:
         default=",".join(EVENT_TYPES),
         help="comma-separated events to stage (fall, fight, weapon), or none",
     )
+    parser.add_argument(
+        "--t1-profile",
+        help="T1 operating state JSON or sample for seeded queues and screens",
+    )
     args = parser.parse_args()
     events = () if args.events == "none" else tuple(args.events.split(","))
     unknown = set(events) - set(EVENT_TYPES)
@@ -466,7 +531,14 @@ def main() -> None:
     )
     variation = sample_variation(args.seed) if args.vary else DEMO
     report = generate(
-        args.out, args.seed, scene, args.speed, args.max_seconds, events, variation
+        args.out,
+        args.seed,
+        scene,
+        args.speed,
+        args.max_seconds,
+        events,
+        variation,
+        args.t1_profile,
     )
     print(json.dumps(report))
 

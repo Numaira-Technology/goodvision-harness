@@ -71,7 +71,8 @@ class Hall:
     @property
     def island_pitch(self) -> float:
         """Centre to centre: two counter rows, two queues and the aisle."""
-        return 2 * COUNTER_FACE_M + 2 * self.queue_depth + self.aisle_width
+        face = getattr(self.island, "counter_face_m", COUNTER_FACE_M)
+        return 2 * face + 2 * self.queue_depth + self.aisle_width
 
     def max_islands(self) -> int:
         """Islands that fit west of security, which needs a pitch plus 11 m."""
@@ -139,9 +140,13 @@ class Hall:
         yaw_deg: float = 0.0,
         *,
         cls: str,
+        pitch_deg: float = 0.0,
     ) -> None:
-        """An ellipsoid with semi-axes radii along x, y and z, turned yaw_deg."""
-        self._add(name, cls, "ellipsoid", centre, radii, material, color, yaw_deg)
+        """Pitch the local long axis about Y before turning it about Z."""
+        euler = (0.0, pitch_deg, yaw_deg) if pitch_deg else None
+        self._add(
+            name, cls, "ellipsoid", centre, radii, material, color, yaw_deg, euler
+        )
 
     def strut(
         self,

@@ -167,7 +167,7 @@ def gallery(folder, cameras, digest):
         )
 
 
-def build_html(archive, clip, layout, images, stills=None):
+def build_html(archive, clip, layout, images, stills=None, *, driver=None):
     tags = []
     for i, path in enumerate(images):
         data = base64.b64encode(Path(path).read_bytes()).decode("ascii")
@@ -188,17 +188,21 @@ def build_html(archive, clip, layout, images, stills=None):
         f"/* {license_text} */\nconst THREE={{}};"
         f"(function(exports){{{library}}})(THREE);"
     )
+    controls = driver or (
+        '\nif (location.hash === "#patrol" || /^#\\d+,\\d+$/.test(location.hash)) {\n'
+        + 'document.body.classList.add("patrol");\n'
+        + (WEB / "replay.js").read_text()
+        + "\n} else {\n"
+        + (WEB / "studio.js").read_text()
+        + "\n}"
+    )
     viewer = (
         'window.addEventListener("load", () => {\nconst clip='
         + payload
         + ";\n"
         + (WEB / "terminal.js").read_text()
-        + '\nif (location.hash === "#patrol" || /^#\\d+,\\d+$/.test(location.hash)) {\n'
-        + 'document.body.classList.add("patrol");\n'
-        + (WEB / "replay.js").read_text()
-        + "\n} else {\n"
-        + (WEB / "studio.js").read_text()
-        + "\n}\nloading.hidden=true;\n});"
+        + controls
+        + "\nloading.hidden=true;\n});"
     )
     return (
         (WEB / "index.html")

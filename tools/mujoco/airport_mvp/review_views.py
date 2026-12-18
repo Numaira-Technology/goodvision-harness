@@ -30,7 +30,7 @@ def cameras(layout):
             lens=lens,
         )
 
-    return [
+    result = [
         view("atrium", "龙舟天窗", x - 52, boat_y - 9, x - 24, boat_y + 2, 7.35, 23),
         view("column", "树形柱", x - 29, boat_y - 7, x - 12, boat_y - 18, 6.6, 22),
         view("hall", "值机大厅", x + 5, fy - 24, x + 9, fy + 9, 5.9, 21),
@@ -39,3 +39,23 @@ def cameras(layout):
         view("service", "服务台", fx, fy - 15.8, fx, fy, 3.52, 26),
         view("counter", "柜台细节", dx + 4.72, dy - 2.75, dx, dy + 2, 1.49, 30),
     ]
+    if "boat_crosshead_0" in parts:
+        # The published inspection stations look along and across the new
+        # fork row from continuous paving west of the gallery openings.
+        cx, cy, _ = parts["column_7_0"]["pos"]
+        result[0] = view("atrium", "龙舟天窗", cx + 22, cy, cx + 6, cy, 12.7, 15)
+        result[1] = view("column", "树形柱", cx + 17, cy - 19.8, cx, cy, 7.8, 17)
+    if "floor_apron_link_2" in parts:
+        link = parts["floor_apron_link_2"]
+        cx, cy, _ = link["pos"]
+        result[4] = view(
+            "gallery",
+            "中庭连桥",
+            cx,
+            cy + link["size"][1] - 1.4,
+            cx - 12,
+            cy - 6,
+            1.75,
+            17,
+        )
+    return result

@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>F 岛建筑复核 · 厦门翔安 T1</title>
+<style>
+:root{--ink:#182d34;--blue:#075f67;--line:#cdd7d3;--paper:#f8f9f6;--mono:"SFMono-Regular",Consolas,monospace}
+*{box-sizing:border-box}
+body{background:var(--paper);color:var(--ink);margin:0;font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{margin:auto;max-width:1980px;padding:20px 3vw 5rem}
+h1,h2,p,figure{margin:0}
+h1{font-size:clamp(23px,2vw,36px);font-weight:630;letter-spacing:.015em}
+header,nav,.row,figcaption,.actions,.switch{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+header,.row,figcaption{justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding-bottom:16px}
+small,.tag{font:600 12px/1.7 var(--mono);letter-spacing:.07em;color:var(--blue)}
+nav{margin:15px 0 10px}
+button,a{font:inherit;color:var(--blue);cursor:pointer}
+button{border:1px solid var(--line);background:transparent;border-radius:6px;padding:.36em .87em;color:inherit}
+button:hover,a:hover{color:var(--blue);background:#e6efea}
+button.on,button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:white}
+button:focus-visible,a:focus-visible{outline:3px solid #d98a4f;outline-offset:3px}
+a{text-decoration:underline;text-underline-offset:4px}
+.switch{gap:3px;background:#e8eeeb;padding:4px;border-radius:8px}
+.switch button{border:0;font-weight:500;padding:.37em .88em}
+.note,footer{font-size:14px;color:#53676c}
+figcaption{padding:6px 0 8px;gap:.2em;min-height:37px}
+figcaption b{font-weight:600}
+.frame{position:relative;overflow:hidden;cursor:zoom-in;background:#e3e9e6;aspect-ratio:var(--ratio);touch-action:pan-y}
+.frame img{width:100%;height:100%;object-fit:contain;display:block;transform-origin:0 0;user-select:none;pointer-events:none}
+.enlarged .frame{cursor:grab;touch-action:none}
+.enlarged .frame:active{cursor:grabbing}
+#pair,.gallery,.prose{display:grid;grid-template-columns:1fr 1fr;gap:1.1vw}
+#pair.portrait{width:min(100%,98vh);margin:auto}
+#pair.solo{display:block;width:min(100%,146vh);margin:auto}
+#pair.solo.portrait{width:min(100%,59vh)}
+#pair.blind{grid-template-columns:1fr 1fr 1fr}
+#pair.blind.portrait{width:min(100%,145vh)}
+#pair:not(.blind) figure:last-child,#pair.solo figure:not(:nth-child(2)),[hidden]{display:none!important}
+#pair figure{min-width:0}
+#tools{margin:12px 0;gap:8px}
+#tools button{font-size:14px;padding:.22em .9em}
+h2{font-size:19px;line-height:1.4;margin-bottom:.35rem}
+section{border-top:1px solid var(--line);padding:20px 0}
+#review{padding:15px 0}
+#review .prose{gap:4vw}
+#observations,#risks{line-height:1.78}
+.accent{color:#944e20}
+#blindbar{background:#e5eeeb;padding:14px 18px;margin:14px 0;border-radius:7px}
+#feedback{font-weight:600}
+#reason{display:block;width:min(100%,700px);box-sizing:border-box;padding:.5rem .7rem;font:inherit;border:1px solid var(--line);border-radius:5px}
+#blindbar label{margin:.5rem 0 .25rem;display:block}
+#choices button[aria-pressed=true],#reveal{background:var(--blue);color:white}
+#more,#reveal,#save{font-size:14px}
+#cues{display:flex;gap:.5rem;flex-wrap:wrap;justify-content:center}#cues button{font-size:14px}
+
+#blindbar .actions{margin-top:10px}
+.gallery img,video{width:100%;display:block}
+.gallery a{display:block}
+summary{font-size:17px;font-weight:600;cursor:pointer}
+li{margin:9px 0}
+footer{border-top:1px solid var(--line);padding-top:18px}
+footer span{font:12px var(--mono);overflow-wrap:anywhere}
+#record{max-width:1160px;margin:20px auto 0}
+#sceneNotes button{display:flex;text-align:left;width:100%;gap:10px;align-items:baseline;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:12px 0;font-size:14px}
+#sceneNotes b{min-width:68px;font-family:var(--mono);color:var(--blue)}
+#movie{max-width:1160px;margin:16px auto 8px;background:#192329;aspect-ratio:16/9}
+#filmnav,#frameTools{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:7px;margin:10px auto;font-size:14px}
+#atTime{font:14px var(--mono);min-width:128px;text-align:center}
+#jump{font-size:14px}
+#motion{scroll-margin-top:10px}
+@media(max-width:780px){main{padding:13px 14px 40px}nav{gap:6px}button,.switch button{font-size:13px;padding:.4em .64em}
+header{gap:12px}.switch{max-width:100%}#pair,#pair.blind,.prose,.gallery{grid-template-columns:100%;gap:10px}#pair.portrait,#pair.blind.portrait{width:min(100%,46vh)}#pair.solo.portrait{width:min(100%,60vh)}
+#tools{gap:7px}#tools .actions{gap:6px}#tools button{font-size:13px}figcaption{font-size:13px;min-height:26px}.note,footer{font-size:13px}}
+#evidence .crop{display:block;position:relative;overflow:hidden;background:#e3e9e6}
+#evidence .crop img{position:absolute;max-width:none;height:auto;display:block}
+#evidence .gallery{margin:6px 0 10px}
+#evidence h3{font-size:16px;margin:20px 0 4px}
+#evidence p{max-width:80em}
+</style>
+<main>
+<header><div><small>XMN　/　T1 DEPARTURES　　·　　BLENDER CYCLES</small><h1>翔安机场 · F 岛建筑复核</h1></div>
+<div class="switch" id="modes"><button data-mode="compare">实拍对照</button><button data-mode="solo">看大图</button><button data-mode="blind">隐去版本 A/B</button></div></header>
+<nav id="views" aria-label="视角"></nav>
+<p class="note" id="intro">实拍仅作参考，机位按画面估计。两版模型使用相同的镜头和曝光。点击画面可同步放大，拖动平移。</p>
+<div id="pair"></div>
+<div class="row" id="tools">
+<div class="actions" id="version"><button id="latest">本轮模型</button><button id="baseline">原始模型</button></div>
+<a hidden href="#motion" id="jump">看巡检视频 ↓</a><div class="actions" id="zoom"><button data-z="1">全幅</button><button data-z="2">2×</button><button data-z="4">4×</button></div>
+</div>
+<div id="blindbar" hidden><b>只看建筑，哪一张更接近实拍？</b>
+<p class="note">A 和 B 都是渲染，每个机位都重新随机排位。先记录最容易看出是模型的地方，再选接近实拍的版本。五个机位都选完再揭晓。</p>
+<label for="reason">第一处穿帮或判断依据</label>
+<input id="reason" placeholder="可不填，例如 A 的柱子在地面没有接触阴影" maxlength="300" autocomplete="off">
+<div class="actions" id="choices"><button>A 更接近</button><button>B 更接近</button><button>都不可信</button><button>无法区分</button></div>
+<p id="feedback" aria-live="polite"></p>
+<div class="actions"><button id="more">下一个机位 →</button><button id="reveal" hidden>揭晓五组版本</button><button id="save" hidden>保存本机记录</button></div><p class="note">这是版本偏好测试，无法证明渲染像实拍。选择和浏览记录只留在当前页面，刷新即清空。之前看过答案的机位请仅作练习。</p></div>
+<div id="extra">
+<section id="review"><div class="prose"><div><h2 id="label"></h2><p id="observations"></p></div><div><h2 class="accent">仍需核对</h2><p id="risks"></p></div></div></section>
+<section id="motion" hidden><h2>沿岛头走向柜台</h2><div id="filmnav" hidden><button id="mainfilm">入口至长边</button><button id="eastfilm">东侧连续低机位</button></div><p id="cliptext" class="note"></p><video id="movie" playsinline controls muted preload="metadata"></video><div id="frameTools"><button id="prevFrame">上一帧</button><output id="atTime"></output><button id="nextFrame">下一帧</button></div><div id="cues"></div>
+<details id="record"><summary>展开逐段复核记录</summary>
+<p class="note" id="method"></p><p class="note">点击某一段，可从该段开头暂停查看。帧号从 1 开始。</p><div id="sceneNotes"></div></details></section>
+<section id="evidence"><h2>回到实拍，核对第一眼的疑点</h2>
+<p class="note">五处都取自参与过建模的照片。这里只放大局部，点击查看完整原图。视点和曝光有差异，不能直接量尺寸或推断照度。</p><h3>F01　低台的转折和阴影</h3><div class="gallery"><figure><a class="crop" style="aspect-ratio:474/218" href="ref/F01.webp" target="_blank"><img style="width:219.409%;left:-105.907%;top:-166.514%" src="ref/F01.webp" alt="F01　实拍" loading="lazy"></a><figcaption>F01　实拍</figcaption></figure><figure><a class="crop" style="aspect-ratio:474/218" href="F01.png" target="_blank"><img style="width:219.409%;left:-101.055%;top:-166.514%" src="F01.png" alt="F01　本轮 Cycles" loading="lazy"></a><figcaption>F01　本轮 Cycles</figcaption></figure></div><p>看红色标识的右边。实拍里，台面向外伸出，端板下方有一小块深色阴影，金色踢脚在此转折。模型里这些层次挤在一起。实拍的大块白面同样光洁，没有依据给它加重拼缝或做旧。先核对低台的进深、悬挑和收口。</p>
+<h3>F05　吊顶上的日光分布</h3><div class="gallery"><figure><a class="crop" style="aspect-ratio:900/300" href="ref/F05.webp" target="_blank"><img style="width:115.556%;left:-10.000%;top:0.000%" src="ref/F05.webp" alt="F05　实拍" loading="lazy"></a><figcaption>F05　实拍</figcaption></figure><figure><a class="crop" style="aspect-ratio:900/300" href="F05.png" target="_blank"><img style="width:115.556%;left:-1.333%;top:0.000%" src="F05.png" alt="F05　本轮 Cycles" loading="lazy"></a><figcaption>F05　本轮 Cycles</figcaption></figure></div><p>沿两根白柱向上看。实拍里，顶面有淡粉和暖灰的过渡，柱后还透出一排亮窗。模型里，两个亮格栅更抢眼，柜岛上方的顶面近乎单色。先校对相机仰角、夹层遮挡和采光口位置，再调整反弹光，不能从一张照片认定现场灯具的数量。</p>
+<h3>F02　从柱顶判断开口方位</h3><div class="gallery"><figure><a class="crop" style="aspect-ratio:825/410" href="ref/F02.webp" target="_blank"><img style="width:126.061%;left:-24.364%;top:-31.707%" src="ref/F02.webp" alt="F02　实拍" loading="lazy"></a><figcaption>F02　实拍</figcaption></figure><figure><a class="crop" style="aspect-ratio:825/410" href="F02.png" target="_blank"><img style="width:126.061%;left:-24.364%;top:-31.707%" src="F02.png" alt="F02　本轮 Cycles" loading="lazy"></a><figcaption>F02　本轮 Cycles</figcaption></figure></div><p>用圆柱作参照。实拍的亮开口从柱身后侧延向右上方，模型的近处亮格栅主要落在柱子左侧。两图的柱顶位置已经接近，开口的方向仍差很多。应先用入口和仰视两张照片共同约束开口位置，单独调暗格栅不会改变投影方向。</p>
+<h3>F04　夹层边缘与前柱相交的位置</h3><div class="gallery"><figure><a class="crop" style="aspect-ratio:555/350" href="ref/F04.webp" target="_blank"><img style="width:187.387%;left:0.000%;top:-22.857%" src="ref/F04.webp" alt="F04　实拍" loading="lazy"></a><figcaption>F04　实拍</figcaption></figure><figure><a class="crop" style="aspect-ratio:555/350" href="F04.png" target="_blank"><img style="width:187.387%;left:0.000%;top:-22.857%" src="F04.png" alt="F04　本轮 Cycles" loading="lazy"></a><figcaption>F04　本轮 Cycles</figcaption></figure></div><p>沿最左边的粗柱向上看。实拍里柱顶接入夹层檐底，模型里白柱越过夹层边缘一直通向画面外。即使悬牌大致对齐，檐口和柱子的前后关系仍有偏差。应先排除镜头畸变和机位的影响，再核对夹层伸出多少。</p>
+<h3>F03　石材倒影和地毯边界</h3><div class="gallery"><figure><a class="crop" style="aspect-ratio:818/257" href="ref/F03.webp" target="_blank"><img style="width:127.139%;left:-10.024%;top:-165.759%" src="ref/F03.webp" alt="F03　实拍" loading="lazy"></a><figcaption>F03　实拍</figcaption></figure><figure><a class="crop" style="aspect-ratio:818/257" href="F03.png" target="_blank"><img style="width:127.139%;left:-10.024%;top:-165.759%" src="F03.png" alt="F03　本轮 Cycles" loading="lazy"></a><figcaption>F03　本轮 Cycles</figcaption></figure></div><p>从环屏的倒影移向两旁。实拍里石材分缝可辨，部分窗格的倒影相当锐利，地毯边缘能看到花纹。模型里反射的明暗和颗粒更均匀，地毯接近纯灰。只把整片地面调哑会丢掉真实的镜面区域，应分别核对石材分块、局部粗糙度和地毯图案尺度。</p>
+</section>
+<section id="carpet" hidden><h2>一处局部修改　·　地毯接缝</h2><p class="note">看画面下方靠左的深色圆弧。原来矩形和圆形地毯在同一高度重叠，改为一张连续网格后再从相同位置渲染。点图查看原尺寸。</p><div id="rugs" class="gallery"></div></section>
+<section id="held" hidden><h2>换个角度复核</h2><p class="note">前四个角度在修补地毯前已看过。修补后锁定模型和机位清单，复拍这四张，另加两个未参与调参的新角度。六张全部保留。这是制作者自查，缺少同机位实拍和独立评审。</p><div class="gallery" id="fresh"></div></section>
+<section><h2>换到近处看构造</h2><p class="note">以下视角参与过建模检查，没有同机位实拍。点击图片可看原尺寸。</p><div class="gallery" id="checks"></div></section>
+<section><details open><summary>验收依据和局限</summary>
+<ul>
+<li><b>先对空间。</b> 看柱顶、岛头、柜号、通道和前后遮挡。能从多张照片确认的位置关系与根据单张图估出的尺寸分开记录。跨机位冲突就回到建模环节。</li>
+<li><b>再对光和材料。</b> 看窗、柱、檐底的明暗关系和遮挡。石材上的倒影应随视角移动，到地毯边缘消失。还要检查灯具亮斑、材质粗糙度和接触阴影。</li>
+<li><b>最后看细节。</b> 核对柜台的进深、踢脚、通风百叶、屏幕包边、分缝和支撑。任何悬空、穿插、错误空间关系都单独列出，不用其他项抵消。</li>
+<li><b>如何判定。</b> 已用于调参的照片只能说明拟合情况。要认定已经接近现场，还需要新实拍、没有参与制作的同事和不透露版本的复核。空场不能证明有人流时的真实感。</li>
+</ul></details></section>
+<footer><p><a href="评审.md" target="_blank">完整评审稿 ↗</a>　·　本地设计研究　·　原始布局来自同一个 USD 快照。新构件和灯光在 Blender 内生成。几何改动尚未写回 WebGL 或 MuJoCo。屏幕信息为模拟，照片的拍摄时刻和曝光未知。</p><p id="meta"></p><span id="hash"></span></footer></div>
+</main>
+<script>
+const info=__SURVEY__;
+const $=s=>document.querySelector(s);
+const root=$('#pair');
+const plates=Array.from({length:3},()=>{
+ const fig=document.createElement('figure');
+ fig.innerHTML='<figcaption><b></b><a target="_blank" rel="noreferrer"></a></figcaption><div class="frame"><img draggable="false"></div>';
+ root.appendChild(fig);return fig;
+});
+const order=Array.from(crypto.getRandomValues(new Uint8Array(info.views.length)),v=>v%2);
+const seen=new Set(),votes=new Map(),notes=new Map(),unmasked=new Set();
+let disclosed=false;
+let mode=location.hash==='#blind'?'blind':'compare', at=Math.max(0,info.views.findIndex(v=>v.key===location.hash.slice(1))), old=false;
+let z=1,x=.5,y=.5,drag=null;
+function button(label,job,key){
+ const b=document.createElement('button');b.textContent=label;b.onclick=job;b.dataset.key=key;$('#views').appendChild(b);
+}
+info.views.forEach((v,i)=>button(v.key+'　'+v.title,()=>{at=i;z=1;old=false;draw()},v.key));
+function highlight(s,b){$(s).setAttribute('aria-pressed',b)}
+function display(fig,src,label,url){
+ const el=fig.querySelector('img'),a=fig.querySelector('a');
+ if(el.getAttribute('src')!==src)el.src=src;
+ el.alt=label;fig.querySelector('b').textContent=label;
+ a.hidden=!url;if(url){a.href=url;a.textContent=url.startsWith('https:')?'实拍出处 ↗':'原尺寸 ↗'}else{a.removeAttribute('href');a.textContent=''}
+}
+function magnify(){
+ x=Math.max(.5/z,Math.min(1-.5/z,x));y=Math.max(.5/z,Math.min(1-.5/z,y));
+ for(const fig of plates)fig.querySelector('img').style.transform='translate('+(50-100*x*z)+'%,'+(50-100*y*z)+'%) scale('+z+')';
+ root.classList.toggle('enlarged',z>1);
+ document.querySelectorAll('[data-z]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.z===z));
+}
+function draw(){
+ const v=info.views[at],blind=mode==='blind',revealed=disclosed;
+ if(!blind)seen.add(at);
+ $('#jump').hidden=blind||!info.movie;$('#extra').hidden=blind;$('#blindbar').hidden=!blind;$('#version').hidden=blind;
+ $('#intro').textContent=blind?'照片为实拍，另两张为同机位的新旧模型。点击放大，拖动同步平移。':'实拍仅作参考，机位按画面估计。两版模型使用相同的镜头和曝光。点击画面可同步放大，拖动平移。';
+ document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===mode));
+ document.querySelectorAll('#views button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.key===v.key));
+ highlight('#latest',!old);highlight('#baseline',old);
+ root.className=mode+(v.aspect>1?' portrait':'');
+ root.style.setProperty('--ratio',1/v.aspect);
+ display(plates[0],'ref/'+v.key+'.webp','实拍　/　'+v.key,v.source);
+ const rev=blind?order[at]:Number(old);
+ for(let i=0;i<2;i++){
+   const prior=(rev+i)%2,src=(prior?'baseline/':'')+v.key+'.png';
+   const label=(blind?'AB'[i]:'')+(blind&&!revealed?'':(blind?'　/　':'')+(prior?'原始模型':'本轮模型')+'　·　Cycles');
+   if(!i||blind)display(plates[i+1],src,label,blind&&!revealed?'':src);
+ }
+ $('#label').textContent=v.title+' · 对照要点';
+ $('#observations').textContent=v.note;$('#risks').textContent=v.risk;
+ $('#choices').hidden=revealed;
+ $('#reveal').hidden=disclosed||votes.size!==info.views.length;
+ $('#save').hidden=!disclosed;
+ $('#more').hidden=votes.size===info.views.length&&!disclosed;
+ $('#reason').value=notes.get(at)||'';$('#reason').readOnly=disclosed;
+ document.querySelectorAll('#choices button').forEach(b=>b.setAttribute('aria-pressed',b.textContent===votes.get(at)));
+ const exposed=unmasked.has(at)||(!votes.has(at)&&seen.has(at));
+ const tally='已选 '+votes.size+' / '+info.views.length+'　';
+ const mine=votes.has(at)?'当前选择「'+votes.get(at)+'」。':'';
+ $('#feedback').textContent=(disclosed?mine+(order[at]?'B':'A')+' 是本轮模型。':tally+mine)+(exposed?'此机位在判断前已显示过版本名，只供练习。':'');
+ magnify();
+}
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;z=1;old=false;draw()});
+$('#reason').oninput=e=>{notes.set(at,e.target.value);if(seen.has(at))unmasked.add(at)};
+document.querySelectorAll('#choices button').forEach(b=>b.onclick=()=>{
+ if(disclosed)return;
+ if(seen.has(at))unmasked.add(at);
+ votes.set(at,b.textContent);draw()
+});
+$('#more').onclick=()=>{
+ do{at=(at+1)%info.views.length}while(!disclosed&&votes.size<info.views.length&&votes.has(at));
+ z=1;draw();$('#views').scrollIntoView({block:'nearest'});
+};
+$('#reveal').onclick=()=>{disclosed=true;draw()};
+$('#save').onclick=()=>{
+ const results=info.views.map((v,i)=>({view:v.key,latest:order[i]?'B':'A',judgement:votes.get(i),evidence:notes.get(i)||'',exposedBeforeChoice:unmasked.has(i)}));
+ const data=JSON.stringify({layout:info.hash,study:info.study,results},null,2);
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));
+ a.download='F-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+};
+$('#latest').onclick=()=>{old=false;draw()};
+$('#baseline').onclick=()=>{old=true;draw()};
+document.querySelectorAll('[data-z]').forEach(b=>b.onclick=()=>{z=+b.dataset.z;magnify()});
+for(const el of document.querySelectorAll('.frame')){
+ el.addEventListener('pointerdown',e=>{
+  if(e.button!==0)return;
+  const r=el.getBoundingClientRect();
+  drag={el,r,cx:e.clientX,cy:e.clientY,x,y};el.setPointerCapture(e.pointerId);
+ });
+ el.addEventListener('pointermove',e=>{
+  if(!drag||drag.el!==el||z===1)return;
+  x=drag.x-(e.clientX-drag.cx)/(z*drag.r.width);y=drag.y-(e.clientY-drag.cy)/(z*drag.r.height);magnify()
+ });
+ el.addEventListener('pointerup',e=>{
+  if(!drag)return;
+  if(Math.hypot(e.clientX-drag.cx,e.clientY-drag.cy)<5){
+   const r=drag.r;
+   if(z===1){x=(e.clientX-r.left)/r.width;y=(e.clientY-r.top)/r.height;z=2}else z=1;
+   magnify()
+  }
+  drag=null;
+ });
+ el.onpointercancel=()=>{drag=null};
+}
+$('#held').hidden=!info.heldout?.length;
+$('#carpet').hidden=!info.rugs;
+const rugs=info.rugs?[['carpet-before','局部修改前　·　拼接网格'],['walk','本轮模型　·　连续网格']]:[];
+for(const [list,dest] of [[info.details,'#checks'],[info.heldout||[],'#fresh'],[rugs,'#rugs']])for(const [key,title,comment] of list){
+ const fig=document.createElement('figure');
+ fig.innerHTML='<figcaption></figcaption><a target="_blank"><img loading="lazy"></a>';
+ fig.querySelector('a').href=key+'.png';fig.querySelector('img').src=key+'.png';fig.querySelector('img').alt=title;
+ fig.querySelector('figcaption').textContent=title;if(comment){const note=document.createElement('p');note.className='note';note.textContent=comment;fig.appendChild(note)}
+ $(dest).appendChild(fig);
+}
+const vid=$('#movie');
+let fps=24;
+const indexNow=()=>Math.max(0,Math.min(fps*30-1,Math.floor(vid.currentTime*fps+.0001)));
+function seekFrame(frame){
+ vid.pause();
+ vid.currentTime=(Math.max(0,Math.min(fps*30-1,frame))+.04)/fps;
+}
+function playRoute(east){
+ vid.pause();fps=east?12:24;
+ vid.src=east?'inspection.mp4':'walkthrough.mp4';
+ $('#cliptext').textContent=east?info.inspection:info.movie;
+ $('#motion h2').textContent=east?'东侧连续巡检':'从入口经岛头走向柜台';
+ highlight('#mainfilm',!east);highlight('#eastfilm',east);
+ $('#cues').replaceChildren();
+ const rows=east?info.eastNotes:info.mainNotes;
+ $('#record').hidden=!rows?.length;
+ $('#sceneNotes').replaceChildren();
+ $('#method').textContent=east?info.eastMethod:info.mainMethod;
+ for(const [i,[interval,detail]] of (rows||[]).entries()){
+   const b=document.createElement('button'),label=document.createElement('b'),text=document.createElement('span');
+   label.textContent=interval+' 秒';text.textContent=detail;
+   b.append(label,text);b.onclick=()=>{seekFrame(2*i*fps);vid.scrollIntoView({block:'center'})};
+   $('#sceneNotes').appendChild(b);
+ }
+ for(const [time,caption] of (east?info.eastCues:info.cues)||[]){
+  const b=document.createElement('button');b.textContent=caption;
+  b.onclick=()=>seekFrame(Math.round(time*fps));$('#cues').appendChild(b);
+ }
+}
+if(info.movie){
+ $('#motion').hidden=false;$('#filmnav').hidden=!info.inspection;
+ $('#mainfilm').onclick=()=>playRoute(false);$('#eastfilm').onclick=()=>playRoute(true);
+ $('#prevFrame').onclick=()=>seekFrame(indexNow()-1);
+ $('#nextFrame').onclick=()=>seekFrame(indexNow()+1);
+ const showTime=()=>{$('#atTime').textContent=(indexNow()/fps).toFixed(2)+' s  /  '+String(indexNow()+1)+' 帧'};
+ vid.ontimeupdate=vid.onseeked=vid.onloadedmetadata=showTime;
+ playRoute(false);
+}
+$('#meta').textContent=info.meta;
+$('#hash').textContent='USD SHA-256  '+info.hash;
+draw();
+// Seeing a labelled detail before voting can also give away the current version.
+const exposure=new IntersectionObserver(items=>{
+ for(const item of items){
+  if(!item.isIntersecting)continue;
+  const i=info.views.findIndex(v=>item.target.getAttribute('src')===v.key+'.png');
+  if(i>=0)seen.add(i);
+ }
+});
+document.querySelectorAll('#evidence img').forEach(img=>exposure.observe(img));
+</script>
+</html>

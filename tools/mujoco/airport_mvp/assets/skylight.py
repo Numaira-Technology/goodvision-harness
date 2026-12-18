@@ -34,6 +34,7 @@ class OarSkylight:
     step: float = 0.5  # the outline's resolution
     grille_pitch: float = 0.5  # slats across the opening
     grille_depth: float = 0.4
+    grille_pairs: int = 0  # extra lengthwise fins on either side of the spine
     flange: float = 0.35  # a flange under the steps where the outline curves
     well: float = 1.2  # the well's height, ceiling to glazing
     led_width: float = 0.08  # the warm LED line beside it
@@ -156,7 +157,22 @@ def oar_skylights(hall: Hall, oars: list[Oar], ceiling_z: float) -> None:
                     ("linear_led", None),
                     cls="luminaire",
                 )
-        # The grille: slats across, one member along.
+        # Photo 51: a two-way grille within the rounded blade. Trim the
+        # longitudinal fins to the circular returns. Never span a bare shaft.
+        blade = abs(oar.tip - oar.blade)
+        if blade > 2 * r:
+            centre_y = (oar.tip + oar.blade) / 2
+            for i in range(1, spec.grille_pairs + 1):
+                offset = r * i / (spec.grille_pairs + 1)
+                half_y = blade / 2 - r + math.sqrt(r * r - offset * offset)
+                for side in (-1, 1):
+                    part(
+                        (x + side * offset, centre_y, H + 0.095),
+                        (0.021, half_y, spec.grille_depth / 2),
+                        ("panel", "0.52 0.55 0.58 1"),
+                        cls="ceiling_slat",
+                    )
+        # Crossbars and central spine.
         span = abs(oar.tip - oar.root)
         for u in frange(spec.grille_pitch / 2, span, spec.grille_pitch):
             y = oar.root + oar.way * u
