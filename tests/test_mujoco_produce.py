@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from mujoco_pipeline_stub import Pipeline
 
 TOOL = Path(__file__).resolve().parents[1] / "tools/mujoco/airport_mvp"
 sys.path.insert(0, str(TOOL))
@@ -16,36 +17,10 @@ produce = importlib.import_module("produce")
 
 @pytest.fixture
 def pipeline(monkeypatch, tmp_path):
-    calls = []
-    folder = tmp_path / "generated-0"
-
-    def fake_run(step, *args):
-        calls.append((step, args))
-        if step == "scenario.py":
-            build = args[args.index("--out") + 1]
-            profile = "train" if "--vary" in args else "demo"
-            (build / "scene.json").write_text(
-                json.dumps({"events": [], "variation": {"profile": profile}}),
-                encoding="utf-8",
-            )
-            for name in ("layout.json", "people.json", "events.json", "route.json"):
-                (build / name).write_text("{}", encoding="utf-8")
-        if step == "record_world.py":
-            assert args[1:] == ("--go1",)
-            (args[0] / "go1").mkdir()
-            (args[0] / "go1/robot-trace.csv").write_text("stub trace", encoding="utf-8")
-            (args[0] / "world.usdc").write_text("stub world", encoding="utf-8")
-        if step == "render_route.py":
-            run = args[args.index("--out") + 1]
-            run.mkdir()
-            (run / "result.json").write_text('{"frames": 2}', encoding="utf-8")
-            (run / "labels.json").write_text("{}", encoding="utf-8")
-            if "--labels-only" not in args:
-                (run / "walk.mp4").write_bytes(b"mock video, not a rendered clip")
-
-    monkeypatch.setattr(produce, "_run", fake_run)
+    stub = Pipeline()
+    monkeypatch.setattr(produce, "_run", stub)
     monkeypatch.setattr(produce, "_source_digest", lambda: "source-a")
-    return calls, folder
+    return stub.calls, tmp_path / "generated-0"
 
 
 def test_same_completed_request_is_reused(tmp_path, pipeline):

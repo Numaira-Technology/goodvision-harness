@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from mujoco_pipeline_stub import Pipeline
 
 TOOL = Path(__file__).resolve().parents[1] / "tools/mujoco/airport_mvp"
 sys.path.insert(0, str(TOOL))
@@ -75,60 +76,23 @@ def test_mounts_and_aim_reach_both_renderers(tmp_path):
 def test_viewer_rebuilds_when_a_render_is_missing(tmp_path, monkeypatch):
     produce = importlib.import_module("produce")
     folder = tmp_path / "xiangan-t1-0"
-    calls = []
-
-    def mock_pipeline(step, *args):
-        calls.append(step)
-        if step == "scenario.py":
-            build = args[args.index("--out") + 1]
-            (build / "scene.json").write_text(
-                '{"events": [], "variation": {}}', encoding="utf-8"
-            )
-            for name in ("layout.json", "people.json", "events.json", "route.json"):
-                (build / name).write_text("{}", encoding="utf-8")
-        elif step == "record_world.py":
-            (args[0] / "world.usdc").touch()
-            (args[0] / "go1").mkdir()
-            for name in ("robot-trace.csv", "walk.json"):
-                (args[0] / "go1" / name).touch()
-        elif step == "render_route.py":
-            run = args[args.index("--out") + 1]
-            run.mkdir()
-            for name in ("labels.json", "result.json"):
-                (run / name).write_text("{}", encoding="utf-8")
-        elif step == "render_stills.py":
-            world, *views = args
-            assert views == ["--views", *review.PRESETS]
-            (world.parent / "stills").mkdir()
-            for name in review.PRESETS:
-                for ext in ("png", "sha256"):
-                    (world.parent / "stills" / f"{name}.{ext}").touch()
-        else:
-            assert step == "preview_fall.py"
-            web = args[args.index("--out") + 1]
-            if "--stills" in args:
-                assert args[-1] == web.parent / "stills"
-                assert calls[-2] == "render_stills.py"
-            web.mkdir(exist_ok=True)
-            for name in ("track.json", "layout.json", "replay.html"):
-                (web / name).touch()
-
-    monkeypatch.setattr(produce, "_run", mock_pipeline)
+    stub = Pipeline(views=review.PRESETS)
+    monkeypatch.setattr(produce, "_run", stub)
 
     def build(stills=True):
-        calls.clear()
+        stub.calls.clear()
         produce.clip(tmp_path, "xiangan-t1", 0, "demo", True, web=True, stills=stills)
 
     build()
-    assert calls[-2:] == ["render_stills.py", "preview_fall.py"]
+    assert stub.steps[-2:] == ["render_stills.py", "preview_fall.py"]
     build()
-    assert not calls
+    assert not stub.calls
     (folder / "stills/atrium.png").unlink()
     build()
-    assert "render_stills.py" in calls
+    assert "render_stills.py" in stub.steps
     build(False)
     assert not list((folder / "stills").iterdir())
-    assert "render_stills.py" not in calls
+    assert "render_stills.py" not in stub.steps
 
 
 def test_architecture_views_follow_f_and_face_the_correct_counter_rows():
