@@ -13,6 +13,286 @@ model, the people and the event motion; scenes are modular assets placed by
 rules and varied within plausible ranges. The world recording's format is in
 [sim-world-format-20261205.md](../../../docs/architecture/sim-world-format-20261205.md).
 
+## One Xiang'an model
+
+Edit the site in [layouts/xiangan_t1.py](layouts/xiangan_t1.py), the reusable
+parts in [assets/](assets/) and sign artwork in [screen_content.py](screen_content.py).
+Keep historical designs in Git. Rebuild the same output directory after each edit
+with Python 3.12 and the project's sim dependencies installed.
+
+```sh
+python tools/mujoco/airport_mvp/produce.py --out outputs/mujoco/current \
+  --layouts xiangan-t1 --seeds 0 --mode demo --web --stills --labels-only
+```
+
+For `--stills`, put Blender on PATH or install it at
+`outputs/mujoco/assets/blender/Blender.app/Contents/MacOS/Blender` (tested with
+Blender 5.1.1). Omit `--stills` for a faster WebGL-only preview without Blender.
+Open `outputs/mujoco/current/xiangan-t1-0/web/replay.html` for the hall and a
+12-second single-person Go1 replay. See the [viewer guide](xiangan_web/README.md).
+Omit `--labels-only` to render the full camera video. The interactive preview
+requires a single-person fall in the scenario.
+
+The generator expands the specs into `layout.json`. The recorder builds
+`/World/Layout` once, runs the Go1 with contacts from that stage, then adds
+the camera and actors to the same stage and saves `world.usdc`. Filament,
+labels and the browser export all consume this recording. For a geometry check
+in Blender import `/World/Layout` from that USD. Treat the recording, both
+layout JSON files, the HTML and any Blender imports as disposable outputs.
+Keep changes to site dimensions and object placement in the authoring files.
+
+### Rendering a still
+
+The viewer's **光追静帧** button (P) opens seven offline Cycles views.
+Use the left and right arrows or the numbered controls, and H for a clean view.
+The default export keeps 2304 × 1296 PNGs under `stills/` and embeds JPEG
+previews in the portable HTML. Rebuild the whole viewer after changing a
+preset. Rendering one custom-size still for inspection is also possible.
+
+```sh
+python tools/mujoco/airport_mvp/render_stills.py \
+  outputs/mujoco/current/xiangan-t1-0/world.usdc \
+  --views island --width 3840 --samples 160 --out outputs/mujoco/inspection
+```
+
+The [review cameras](review_views.py) follow named USD parts. The browser and
+[Cycles adapter](cycles_scene.py) share [layout_bridge.py](layout_bridge.py)
+for world transforms, material bindings, screen UVs, intensity and cone aim.
+The adapter uses Blender's mesh and shader APIs to tessellate the recorded
+primitives, convert the photometric units to relative exposure, and trace
+architectural views. It chooses an available Cycles GPU, with CPU fallback
+or explicit `--cpu`. No hand-maintained Blender file is needed. Each PNG has
+a matching USD digest. A stale set is rejected during HTML packaging.
+
+The stills show architecture only. Exposure is chosen per camera. The
+browser uses recorded indirect light, two irradiance planes, a local
+reflection probe and a mirrored floor. Neither is a calibrated measurement.
+The patrol uses the recorded Go1 pose and a simplified actor. Labels come
+from the simulation camera, never from the seven architecture views.
+
+### T1 inner ceiling
+
+For a full T1 recording, `roof_liner.apron` derives a visual layer from the
+recorded oar and column locations. The exterior roof stays in USD. Cycles
+studio and WebGL use the same openings, fin spans and fold planes. WebGL
+simplifies the curved trim and junction with the timber court. The interior
+height, slope and centre glazing fraction are photo-based estimates. This
+layer adds no collision geometry. Apply the operating state to the studio
+build to include the two-zone glass treatment. Old packed scenes need a
+fresh manifest from `t1_media.py` to pick up that treatment.
+
+### T1 operating states
+
+Use the regular Xiang'an island generator for fixed geometry. Optional
+operating states vary daylight, electric light, queue placement and the
+contents of each island's ring and desk monitors. The default build is
+unchanged. These are synthetic scenarios, not an airline schedule.
+
+```sh
+M=tools/mujoco/airport_mvp
+D=outputs/mujoco/reports/f-daylight
+Q=$D/states/trial
+python "$M/scenario.py" --layout xiangan-t1 --seed 73 --events none \
+  --t1-profile sample --out "$Q"
+python "$M/t1_media.py" "$Q" outputs/mujoco/assets/screens
+python "$M/record_world.py" "$Q" --no-people --no-bake
+blender -b "$D/F.blend" --disable-autoexec --python-exit-code 1 \
+  -P "$M/t1_studio.py" -- "$Q/media.json" 1280 24 F03 F01 F05 save
+```
+
+Replace `sample` with the path to a JSON file for an exact state.
+
+```json
+{
+  "daylight": 0.0,
+  "electric": 1.2,
+  "polish": 0.82,
+  "stone_seed": 47,
+  "islands": {
+    "F": {"program": "shandong", "queue_m": 0.32},
+    "E": {"program": "off"}
+  }
+}
+```
+
+`polish` (0.65–1.4, default 1) controls reflection sharpness on the stone.
+`stone_seed` (unsigned 32-bit integer, default 47) varies its local finish.
+Use the same seed to compare lighting conditions. These values are visual
+estimates from F03/F04/L02. The carpet and collision properties stay fixed.
+With floor textures installed, USD, WebGL and the Blender adapter share a
+linear roughness PNG on world XY, repeated every 4.8 model metres. Preserve
+the PNG alongside the USD. The 4 × 4 slab pattern may repeat in long shots.
+The renderers implement different lighting and reflection methods.
+
+`daylight` scales sun and sky and `electric` scales luminaires. The studio estimates indoor
+illumination as daylight decreases. Queue offsets move each bank as a unit
+along the island by up to 0.35 model metres, a training assumption.
+Programs are `xiamen`, `shandong`, `service`, and `off`. Optionally add
+`artwork` with a local RGB PNG path relative to the JSON for a full ring
+atlas matching the generated dimensions. Preserve the existing UV seam.
+A custom atlas replaces ring imagery only. Individual monitors continue to
+use the chosen program. The studio adapter expects the unvaried architectural
+F.blend built below. Do not reapply the offset to a varied Blender build.
+The WebGL and obstacle exports use the varied USD. The studio adapter restores
+queue positions and belt spans from the shared layout via media.json.
+The studio retains visual refinements such as the lowered ceiling.
+
+The optional `direct` factor (0–3) scales direct solar light after
+`daylight`. Set it to zero to isolate the roof's shadow contribution.
+The direction **toward** the sun uses `sun_elevation_deg` (0–90) and
+`sun_azimuth_deg` (0–360 measured from +X toward +Y). The default is
+79.76° elevation at 48.37° azimuth. The layout records incoming rays,
+which the studio and USD both consume. The model axes have no verified
+compass calibration. Try the `court` camera for a clear view of the shade.
+
+### Kiosks beside an aisle support
+
+For a profiled T1 build, `kiosk_rows.py` locates all station parts, including
+their tilted screens, before writing the layout. The defaults reproduce
+the earlier F study. A row entry replaces the arrangement in the specified
+bay. AB reflects the same local coordinate system across the hall.
+
+```json
+{
+  "kiosk_rows": {
+    "EF": {"pitch_m": 1.28, "yaw_deg": -84.869, "dx_m": -1.003, "dy_m": -3.129},
+    "AB": {"pitch_m": 1.28, "yaw_deg": -84.869, "dx_m": -1.003, "dy_m": -3.129}
+  }
+}
+```
+
+The offsets specify the row midpoint relative to the bay support. Yaw
+rotates the row from +X and the operating face from −Y. EF uses the
+relative pattern of five machines estimated from two clips. Its metric
+scale uses the assumed island pitch. The remaining stations and their
+assignment to islands are provisional. AB is a transfer test. Test
+accessibility and collisions again after any change. Column collision
+proxies cover the larger diameter of the shoe.
+
+### Cross-airport check-in experiments
+
+Generate the local event plans for all recorded desks with
+`python "$M/checkin_flow.py" "$Q/layout.json" > "$Q/stations.json"`.
+The T1 adapter pairs each display with the corresponding baggage scale.
+The general planner takes supplied anchors and produces either integrated
+tagging and acceptance or printing followed by drop-off. The two-stage
+example chooses a same-island kiosk by planar distance. A station denotes
+equipment, so generate and check a free standing pose separately before
+using it for robot navigation. Screen power is independent of service state.
+These examples make no assumptions about throughput or actual equipment
+capabilities at Xiang'an.
+
+### F-island camera studies
+
+Use an unoccupied Xiang'an layout for the architectural review. The study
+builds editable meshes and materials from the same recording in Blender.
+`studio_f.py` contains provisional visual corrections to check against the
+survey. Review their dimensions before changing the simulation layout.
+There is no separate hand-edited Blender layout to maintain.
+
+```sh
+M=tools/mujoco/airport_mvp
+D=outputs/mujoco/reports
+python "$M/render_stills.py" "$D/island-review/world.usdc" --studio \
+  --width 1120 --samples 16 --out "$D/studio-run"
+blender -b --factory-startup --disable-autoexec "$D/studio-run/F.blend" \
+  --python-exit-code 1 -P "$M/studio_track.py" -- "$D/studio-run/pan" \
+  --inspection "$D/studio-run/pan-camera.json" --dark-ribbons \
+  --width 1024 --samples 14 --device AUTO
+```
+
+The pan has 49 views at 12 fps, including both endpoints of the
+[8.50 to 12.50 second F-island shot](https://www.youtube.com/watch?v=DU3n3RYGOm4&t=8s).
+For the later press camera study add `--press-camera --lens-focus 1.12 25`
+to the pan command. This applies a fixed exposure and tone curve through
+the whole sequence, separate from the architectural stills.
+For the [F06 kiosk-side photo](https://news.pchome.com.tw/living/newstaiwandigi/20260518/index-77911167596330279009.html),
+pass `--inspection kiosk_pass-camera.json --covered-kiosks --frames 18` to
+`studio_track.py`. This 4:3 pose uses a vertical lens shift estimated from
+the directional sign and the F marker. It switches off the ribbon and
+task lights, parks the trolley and queue, and wraps the nearest four
+kiosks. The exact film and lighting are estimates. Omit `--frames 18`
+for a synthetic 1.8 m lateral pass with the photo at the midpoint.
+Only the midpoint has a corresponding photo. The canopy opening above
+the baggage run is a trial based on oblique views C04 and C06. Its
+dimensions and the kiosk positions need field verification.
+
+Use `--press-setup` to park the trolley, hide stored queue posts and
+turn off the F schedule in the early take. F03 and S07 show the trolley in another setup.
+The ordinary studio build retains it.
+`ledge-camera.json` follows the [elevated take at 124–128 seconds](https://www.youtube.com/watch?v=DU3n3RYGOm4&t=124s).
+Use `--dark-ribbons --court-strip` for the temporary fit-out visible in this shot.
+The strip's function and surveyed location are unknown.
+`island_turn-camera.json` follows the [turn at 12.5 to 16 seconds](https://www.youtube.com/watch?v=RDeuYR7sJZc&t=12s)
+from the tree column towards the sloped counter. Use `--dark-ribbons
+--spring-equipment --oblique-sun`. The 43 poses include a roll angle in radians
+for each frame. The trial camera is near C. The footage does not establish
+which island was filmed. The sunlight direction is a visual estimate.
+`ridge-camera.json` has seven individual inspection poses.
+`shell-camera.json` crosses the back of the F counters at 12 fps for six seconds, including both endpoints.
+Use `eave-camera.json` with `--landscape-ribbon` for the [upward view from
+12.75 to 15.75 seconds](https://www.youtube.com/watch?v=DU3n3RYGOm4&t=13s).
+This uses the recorded mountain frieze and hides the F schedule display.
+The [downward tilt at 16–19.25 seconds](https://www.youtube.com/watch?v=RDeuYR7sJZc&t=16s)
+uses `well_tilt-camera.json` with `--dark-ribbons --spring-equipment --shaded-wells`.
+This estimates shading above the entrance baffles. The D/E aisle provides
+an unobstructed view of three roof lights. The sign, counter and lift positions
+differ from the footage, so compare only the roof in this study.
+The [TVBS tilt at 33–38 seconds](https://www.youtube.com/watch?v=RDeuYR7sJZc&t=33s)
+uses `tilt_up-camera.json`. Compare the default lighting with `--clear-day`
+and `--sun-from-entrance` in separate folders. The latter changes the sun
+direction and tint under the same clear sky. The angles are visual estimates.
+The [equipment view at 23.75–25.75 seconds](https://www.youtube.com/watch?v=YZp4P-v0DO4&t=24s)
+uses `loading-camera.json`. The camera moves toward the head of the island.
+Use `--wake-monitors --dark-ribbons --press-camera` to turn on the passenger
+screens and leave the overhead ribbon off. The clip has no legible island
+ID. The west bank is an estimate, with carpet retained for the fitted hall.
+For a [low sun study at 35.5–40.33 seconds](https://www.youtube.com/watch?v=T1UNRnoUtJw&t=35s)
+use `entrance-camera.json` with `--low-sun --dark-ribbons --spring-equipment`.
+The last flag parks queue lines and kiosks, and shows low fit-out cabinets and unlit signs
+from the fit-out period. Its dimensions and purpose are unverified.
+Use the adjacent
+aisle as a proxy. The central axis through the enquiry counter has
+different occlusions. The video does not confirm the actual island IDs.
+The service sign uses the standard Noto face and
+approximate icons. The sky model supplies the solar disc. The native file
+retains the overcast setting. Use only one of the three weather flags per shot.
+Use `bridge-camera.json` with these settings for the [next separate shot
+at 40.50–45 seconds](https://www.youtube.com/watch?v=T1UNRnoUtJw&t=40s).
+For a separate construction-stage paving test add `--bare-stone` to
+hide the six carpet meshes and their edge trims. The date and extent
+of carpet installation are uncertain. This setting leaves the default
+furnished scene unchanged.
+The estimated trajectory still leaves discrepancies in the bridge edge,
+island tail and reflection of the sun. It is not a measured flight path.
+Use `enquiry-camera.json` with the same low sun options for the independent
+[26–30 second take](https://www.youtube.com/watch?v=T1UNRnoUtJw&t=26s).
+In both shots the compositor applies thresholded Fog Glow to HDR highlights.
+The strength, atmospheric density and colour are visual estimates. The film
+is not a photometric measurement.
+Use `self_service-camera.json` for a five-second inspection of the curved
+kiosk cases on the E–F aisle. This move has no paired live shot. Compare
+the shell and card readers with [the D island photo](https://news.xmnn.cn/xmxw/202606/t20260615_434402.html).
+The powered units use the shared screen asset with an object-level material
+override. The kiosk proportions, stand locations and finishes are hypotheses.
+The west walk uses `west-camera.json` with a cut at 19 seconds. The counter pass
+uses `counter-camera.json` at 8 fps and cuts from west to east at 3 seconds.
+The court study uses `court-camera.json` at 8 fps, with four 4-second
+shots. Use frames 0 through 95 to reproduce the two elevated views and
+the bridge crossing. The central floor openings, stairs, lift and lower
+level are architectural estimates and have no associated collision assets.
+All paths are generated relative to F. Their poses are estimates. To embed
+the 720-frame main walk, pass `--studio-track` and its pose JSON when
+building the scene. Omit `--inspection` when rendering the embedded walk.
+Use `--device OPTIX` on the NVIDIA render hosts. Only the packed scene,
+controller and selected camera file are needed there.
+
+Use a fresh output directory when changing a scene, lens or render
+settings. The frame manifest supports resuming the same job. Check
+occlusion, reflections and shadows through the move, then check the
+corners of the same objects from the fixed viewpoints. A matching
+calibration shot alone cannot establish realism.
+
 ## Produce a dataset
 
 ```sh
@@ -25,10 +305,10 @@ Each clip lands in `<out>/<layout>-<seed>/run/` (`walk.mp4`, `labels.json`,
 `event-visibility.csv`, `camera-trace.csv`, `result.json`), and
 `<out>/manifest.jsonl` gets a line per clip with its events and the variation
 it was drawn with. `--mode demo` keeps the site as it looks and the camera
-ideal. A clip is reused only when its saved request (including mode and
-labels-only versus video), pipeline source fingerprint, and required artifacts
-match. Older or incomplete caches are regenerated. Labels-only manifest entries
-have `clip: null` rather than advertising a video that was not rendered.
+ideal. A clip is reused only when its saved request (including mode,
+labels-only versus video and `--web`), pipeline source fingerprint, and required
+artifacts match. Older or incomplete caches are regenerated. Labels-only manifest
+entries have `clip: null` rather than advertising a video that was not rendered.
 The first run downloads the Go1 model and policy, the floor texture and the
 screen font, each at a pinned SHA-256, into `outputs/mujoco/assets/`.
 
@@ -38,7 +318,7 @@ screen font, each at a pinned SHA-256, into `outputs/mujoco/assets/`.
 | --- | --- | --- |
 | Layout | `layouts/xiangan_t1.py` (fixed) or `layouts/generated.py` (seeded), built from `assets/` | `layout.json`: every part with its semantic class and material; lights |
 | Scenario | `scenario.py`, `people.py`, `variation.py`, `lighting.py` | `route.json`, `people.json`, `events.json`, `scene.json` (with the variation) |
-| Robot | `walk_robot.py` | `go1/robot-trace.csv`: camera pose every 20 ms |
+| Robot | `record_world.py --go1` calls `walk_robot.py` with the current stage via `layout_bridge.py` | `go1/robot-trace.csv`: camera pose every 20 ms |
 | World | `record_world.py`, `world.py`, `bake.py`, `usd_schema/` | `world.usdc`: OpenUSD recording of geometry, people, camera and events over time, with each part's baked indirect light |
 | Render | `render_route.py` (`mjcf/`, `sensor.py`) | `walk.mp4` through the camera model, `result.json` |
 | Labels | `labels.py` | `labels.json`, `event-visibility.csv` |
@@ -48,15 +328,14 @@ Run the steps one by one for a single clip:
 ```sh
 T=outputs/mujoco/xiangan-7
 python tools/mujoco/airport_mvp/scenario.py --layout xiangan-t1 --seed 7 --out $T   # --vary for training
-python tools/mujoco/airport_mvp/walk_robot.py $T/route.json --out $T/go1
-python tools/mujoco/airport_mvp/record_world.py $T --trace $T/go1/robot-trace.csv
+python tools/mujoco/airport_mvp/record_world.py $T --go1
 python tools/mujoco/airport_mvp/render_route.py $T/world.usdc --out $T/run --sensor $T/scene.json
 python tools/mujoco/airport_mvp/render_route.py $T/world.usdc --plan --cut-z 6 --out $T/plan
 ```
 
 `--labels-only` skips the video; `record_world.py --no-textures` skips the
 downloads, `--no-bake` the indirect light and `--no-people` the people (the
-bare scene, for judging it against photos); leaving out `--trace` glides
+bare scene, for judging it against photos); `--trace` reuses a saved walk. Omitting both `--go1` and `--trace` glides
 the camera along the route without a gait. Axes: +X along the hall, +Y from the landside facade toward airside, +Z
 up, metres.
 
@@ -190,6 +469,7 @@ sees the fall for 6.8 s, the fight for 5.4 s and the knife for 23.2 s.
 | `test_mujoco_terminal.py` | For generated, Xiang'an and varied seeds: the route keeps 0.5 m from obstacles; people clear obstacles, the robot and each other; events are under way and off the line when the robot passes; counters, queues and aisles are in the measured ranges; the lighting meets GB 50034 as designed; the same seed gives the same output |
 | `test_mujoco_assets.py` | Every asset is the same wherever it stands, an island however it turns; every island variant keeps its parts on it; an oar's blade is as wide all along; the boat dips to its gunwale over each tree column; unknown classes are refused |
 | `test_mujoco_sensor.py` | The camera model's effects, and that variations and noise reproduce from their seeds |
+| `test_mujoco_package.py` | `package_world.py` packs a recording and its textures into one `.usdz` that still opens after the originals are gone; a recording with a missing texture is refused |
 | `test_mujoco_world.py` | `world.usdc` round trip: classes, places, sizes, events, camera and every joint angle match; validation refuses missing labels |
 | `test_mujoco_bake.py` | The bake against known answers: open ground gathers the sky through glass, a roof keeps it off, a surface over a lit floor gathers its reflection |
 | `test_mujoco_photo_views.py` | Every reference photo's view stands in the hall at eye height and cites a note in the survey's sources |

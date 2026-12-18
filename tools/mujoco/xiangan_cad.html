@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>翔安机场 · CAD 图册</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f4f1;color:#182e38;font:15px/1.65 -apple-system,"PingFang SC",sans-serif}
+main{max-width:1400px;margin:auto;padding:32px 4.5vw}header,nav,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+small,.id{font:600 11px/1.6 ui-monospace,monospace;letter-spacing:1.4px;color:#49726e}
+h1,h2,p{margin:0}h1{font-size:clamp(21px,3.2vw,34px);font-weight:650;letter-spacing:1px}
+h2{font-size:21px}a{color:#02685e;text-underline-offset:4px}button,.cta{background:white;border:1px solid #d4dedb;padding:9px 16px;color:#284852;border-radius:7px;font:inherit;font-weight:550;text-decoration:none;cursor:pointer}
+.cta,button[aria-pressed=true]{background:#09675e;color:#fff;border-color:transparent}
+button:hover,.cta:hover{filter:brightness(.94)}nav{margin:22px 0 14px}.tabs,.zoom{display:flex;gap:6px}.tabs button{font-size:14px}
+.sheet{display:grid;grid-template-columns:minmax(0,1fr) 308px;background:white;border-radius:14px;overflow:hidden;box-shadow:0 5px 26px #132f3710}
+figure{margin:0;position:relative;background-color:#102938;background-image:linear-gradient(#accacf0b 1px,transparent 1px),linear-gradient(90deg,#accacf0b 1px,transparent 1px);background-size:29px 29px;color:#c6e3e8;min-width:0}
+svg{display:block;width:100%;height:clamp(460px,59vh,680px);cursor:grab;touch-action:none;user-select:none}
+svg:active{cursor:grabbing}svg text{text-anchor:middle;dominant-baseline:central;font-family:ui-monospace,monospace;fill:#eaf7f9;stroke:none;font-weight:bold}
+polygon,circle,polyline{vector-effect:non-scaling-stroke;stroke:#bad3e2;stroke-width:1.25;fill:none;stroke-linejoin:round}
+.WORKS polygon,.HALL polygon{fill:#478ba514}.RUNWAY_AXIS polyline{stroke-width:2.5;stroke:#87a7bc}
+.BUILDING polygon{fill:#7592a7;stroke:#93b3c6;stroke-width:.55}.T1 polygon{fill:#1a756f;stroke:#73f1d4;stroke-width:1.85}
+.DOMESTIC_GUIDE text,.GUIDE text{fill:#8bfde5}.LED_ABOVE polygon{stroke:#f9be76;stroke-width:1.8;fill:#f8b86014}
+.QUEUE circle,.QUEUE polygon{stroke:#80a6bf;stroke-width:.65}.COLUMN circle{fill:white}.DESK polygon,.KIOSK circle,.POD polygon{stroke:#65eed2;fill:#4bd9bd;stroke-width:.7}.DOOR_PROXY polygon{stroke:#fcba74;stroke-width:2}
+.zoom{position:absolute;right:14px;top:14px}.zoom button{font:16px/1.3 monospace;padding:6px 10px;color:#edf7f9;background:#1a384a;border-color:#4c6270}
+#scale{position:absolute;left:18px;bottom:15px;border:solid #bddce5;border-width:0 1px 2px;font:12px/1.6 monospace;text-align:center;white-space:nowrap;pointer-events:none}
+aside{padding:24px;display:flex;flex-direction:column;gap:13px}aside p, footer{font-size:13px;color:#536872}.flag{background:#f8f2e6;color:#875726;padding:12px;border-radius:7px}
+#layers{display:flex;flex-wrap:wrap;gap:7px}#layers label{background:#f0f5f4;padding:5px 8px;font-size:13px;border-radius:4px;cursor:pointer}input{accent-color:#027567;vertical-align:middle;margin:0 6px 2px 0}
+#download{margin-top:auto;text-align:center}.foot{font-size:12px;padding:10px 0;color:#5c7477}
+section{margin:24px 0 16px}article{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+article div{padding:17px 20px;background:white;border-radius:9px}article p{font-size:14px;margin-top:5px;color:#4a636b}
+time{font-family:ui-monospace,monospace;font-size:13px;color:#0d6864}
+footer{padding-top:15px;border-top:1px solid #cedad8;display:block}
+@media(max-width:900px){.sheet,article{grid-template-columns:1fr}svg{height:50vw;min-height:330px}aside{padding:20px}.tabs button{padding:8px 10px}main{padding:18px 3vw}.zoom{top:6px;right:6px}}
+#drawing-section .TRANSFER polyline{stroke:#77f1ce;stroke-width:3}
+#drawing-section .LEVELS polyline{stroke:#a9ccdb;stroke-width:2}
+#drawing-section .LINK polyline{stroke:#ffc477;stroke-width:2}
+#drawing-section .LINK text{fill:#ffc477}
+#drawing-section .KEY text{fill:#a1c1cf;font-weight:400}
+#trip{margin:22px 0 8px;padding:20px 22px;background:white;border-radius:12px}
+#trip ol{margin:16px 0;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:18px;list-style:none}
+#trip li{border-top:3px solid #239887;padding-top:9px}
+#trip b{display:block;font-size:16px;margin:3px 0}
+#trip p,#trip li{font-size:14px;color:#395666}
+#trip p{border-top:1px solid #dae3e4;padding-top:10px}
+@media(max-width:780px){.tabs{flex-wrap:wrap}.tabs button{padding:7px 9px}#trip ol{grid-template-columns:1fr 1fr}}
+</style>
+<main>
+<header><div><small>XMN　 /　 ARCHITECTURE　 +　 CAD</small><h1>厦门翔安国际机场 · 空间底图</h1></div><a class="cta" id="bundle" href="xiangan-cad.zip" download>下载全套 DXF ↓</a></header>
+<nav><div class="tabs"><button data-key="site">01　全场</button><button data-key="t1">02　T1 指廊</button><button data-key="hall">03　三层大厅</button><button data-key="section">04　换乘剖面</button></div><span class="id">参考图　 /　单位 m　 /　未实测</span></nav>
+<div class="sheet"><figure>
+<svg id="plot" xmlns="http://www.w3.org/2000/svg" aria-label="可缩放平面图">
+<g id="drawing-site" style="display:none">@@site@@</g>
+<g id="drawing-t1">@@t1@@</g>
+<g id="drawing-hall" style="display:none">@@hall@@</g>
+<g id="drawing-section" style="display:none">@@section@@</g>
+</svg>
+<div class="zoom"><button aria-label="放大" id="plus">+</button><button aria-label="缩小" id="minus">−</button><button aria-label="复位" id="reset">复位</button></div><div id="scale"></div>
+</figure>
+<aside><small id="code"></small><h2 id="title"></h2><p id="desc"></p><p class="flag" id="limit"></p>
+<b>显示图层</b><div id="layers"></div><a class="cta" id="download" download></a></aside></div>
+<div class="row foot"><span>拖动平移　·　滚轮缩放　·　剖面图仅纵向有比例</span><span>地图数据 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>　ODbL 1.0</span></div>
+<section id="trip">
+<div class="row"><h2>从地铁到环屏值机岛</h2><a href="#section">查看设计剖面 ↑</a></div>
+<ol>
+<li><a href="https://www.bilibili.com/video/BV1bBsw6HE96/?t=37">00:37–00:47 ↗</a><b>地铁出站</b>画面先后提到 3 号线和 4 号线。可见上行扶梯和通往航站楼的导向。</li>
+<li><a href="https://www.bilibili.com/video/BV1bBsw6HE96/?t=67">01:07–01:16 ↗</a><b>问讯处与自助机</b>记者在航站楼与问讯导向牌前开始计时，随后经过服务台和自助机。</li>
+<li><a href="https://www.bilibili.com/video/BV1bBsw6HE96/?t=77">01:17–01:18 ↗</a><b>出发分流与上行扶梯</b>可辨国内、国际出发导向。视频经过加速剪辑，缺少连续的连廊长度和扶梯落点。</li>
+<li><a href="https://www.bilibili.com/video/BV1bBsw6HE96/?t=80">01:20–01:22 ↗</a><b>三层环屏大厅</b>秒表显示 04:32.86。此数只代表记者这次步行，起点在问讯导向牌附近。</li>
+</ol>
+<p><a href="@@wp20@@">民航会议设计材料，第 11 页</a>将连廊两端都标为 F2。<a href="https://xm.fjsen.com/2026-11/16/content_32283926.htm">《厦门日报》演练报道</a>称交通中心一端为三层，<a href="https://feng.ifeng.com/c/8y7umoYCQCq">另一篇实测</a>提到航站楼二层。暂时保留两套记录，待现场楼层牌核对。国内已值机旅客可走连廊前往国内出发区，不必都经过三层值机大厅。</p>
+</section>
+<section><div class="row"><h2>现场影像能确认什么</h2><small>04 SOURCES　 /　 点击标题回看</small></div>
+<article>
+<div><a href="https://www.bilibili.com/video/BV1bBsw6HE96/?t=136">B 站 · 实测乘机全流程 ↗</a><p><time>00:45–01:25</time>　通往航站楼的连廊、自助机和龙舟天窗分镜出现。<time>02:16</time>　国内导览图显示 A/B 与 E/F 两处分叉。<a href="https://www.bilibili.com/video/BV1bBsw6HE96/?t=141">02:21–02:27</a> 可辨 2F 和 A、B 局部导向。</p></div>
+<div><a href="https://www.bilibili.com/video/BV17Qau63Eim/?t=87">B 站 · 厦门日报首次综合演练 ↗</a><p><time>01:27、02:47</time>　可对照值机队列、柜台、立柱与上方环屏。<time>02:27</time>　可见行李提取区。画面存在剪切，无法据此量出两地距离。</p></div>
+<div><a href="https://www.xiaohongshu.com/explore/6af93c3e00000000180395bc">小红书 · 模拟旅客的 Volg ↗</a><p><time>约 00:22、00:34、00:40</time>　依次看到 5 号门、H59 和庭院。门号与 H 区可作后续核对点。剪辑跨区，无法确认三者相邻。原帖可能需要登录。</p></div>
+<div><a href="https://www.douyin.com/video/7710486102724939034">抖音 · 第一人称出发到达（中） ↗</a><p><time>01:10、01:48、02:16</time>　店面、自动步道与候机座席可用来核对材质和空间类型。未确定它们在总图中的落点。</p></div>
+</article></section>
+<section><h2>接下来优先补哪里</h2><p>下一步需要连廊两端能看见楼层牌、柱网和扶梯口的连续画面。用同层带比例的导览图或实测柱距定尺度，选取至少三个分散的同名点配准，再用独立点检查误差。随后分层补二层国内候机、一层到达和地下换乘。国际 H 区需要单独的导览图。</p></section>
+<footer>全场与 T1 采用同一局部米制坐标，北向见图。<a href="https://www.openstreetmap.org/way/522140030">建设范围</a>与<a href="https://www.openstreetmap.org/way/522139996">航站楼</a>来自公开施工期地图。三层为独立的 USD 坐标，尚未与地图配准。图册只供场景研究，不用于施工、导航或机器人现场定位。压缩包内有来源数据 subset.osm、版本清单与离线预览。</footer>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const pages={
+ section:['04　 /　 ICAO · WP20 · P.11','综合交通中心与 T1','横向只表示先后位置，纵轴按设计标高绘制。两端标高相差 @@delta@@ 米，黄色箭头之间留空，表示坡度和长度尚未查明。','右上方的 F3 数字属于出发高架。三层大厅地坪高度仍待核实。此图不参与机器人碰撞或寻路。',{TRANSFER:'连廊两端',LEVELS:'交通层',LINK:'连接关系',DATUM:'设计标高',KEY:'图例'}],
+ site:['01　 /　 OSM · WORKS','全场建设范围','绿色标出 T1，灰蓝线为两条跑道的中心线。其余浅色块只保留地图中位于工地范围内的建筑轮廓。','建设范围含施工期用地，不能当成机场产权红线。建筑和交通设施仍有缺漏。',{WORKS:'工地范围',RUNWAY_AXIS:'跑道轴线',BUILDING:'建筑', 'T1 GUIDE':'航站楼'}],
+ t1:['02　 /　 OSM + VIDEO','T1 航站楼与国内指廊','绿色外轮廓取自公开地图。按国内导览屏的方向看，左下共用一段后分向 E、F，右下分向 A、B，上方是 D 和 C。','A–F 表示国内候机区，与三层值机岛的编号分开。国际 H 区、楼层边界和房间仍待核对。',{T1:'建筑轮廓',DOMESTIC_GUIDE:'国内导览标记'}],
+ hall:['03　 /　 USD · @@hash@@','三层出发大厅','从当前 USD 提取选定构件的平面投影。橙色长环为悬空屏幕的中心线。I01–I06 仅表示模型顺序。放大可看柜台与排队栏杆。','300 × 138 米、138 个柜台均为场景设定。底边短线是模型门片，不能直接对应现场门号。尚未定位到 T1 图。',{HALL:'外框',COLUMN:'柱',DOOR_PROXY:'门片','DESK BAG_BELT':'柜台与传送带','KIOSK POD':'自助机与服务台',QUEUE:'队列','LED_ABOVE INDEX':'环屏及编号'}]
+};
+const svg=$('#plot');let active,box,initial,drag;
+function render(){
+ svg.setAttribute('viewBox',box.join(' '));
+ const pixels=Math.min(svg.clientWidth/box[2],svg.clientHeight/box[3]);
+ const log=Math.floor(Math.log10(115/pixels));
+ const size=[5,2,1].map(n=>n*10**log).find(n=>n*pixels<=115);
+ $('#scale').style.width=size*pixels+'px';$('#scale').textContent=Number(size.toPrecision(3))+' m'
+}
+function select(key){
+ active=key;$('#scale').hidden=key==='section';const p=pages[key];for(const k of Object.keys(pages))$('#drawing-'+k).style.display=key===k?'':'none';
+ document.querySelectorAll('[data-key]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.key===key));
+ ['code','title','desc','limit'].forEach((id,i)=>$('#'+id).textContent=p[i]);
+ $('#download').href=key+'.dxf';$('#download').textContent='下载 '+key+'.dxf ↓';$('#layers').replaceChildren();
+ const g=$('#drawing-'+key);
+ for(const [keys,title] of Object.entries(p[4])){
+   let label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.checked=true;
+   check.onchange=()=>keys.split(' ').forEach(k=>g.querySelector('.'+k).style.display=check.checked?'':'none');check.onchange();
+   label.append(check,title);$('#layers').append(label)
+ }
+ const b=g.getBBox(),pad=Math.max(b.width,b.height)*.095;
+ box=initial=[b.x-pad,b.y-pad,b.width+2*pad,b.height+2*pad];render()
+}
+function point(e){return new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse())}
+function zoom(f,p){
+ const [x,y,w,h]=box;if(w*f<initial[2]/60||w*f>initial[2]*2)return;
+ const {x:a,y:b}=p||{x:x+w/2,y:y+h/2};box=[a+(x-a)*f,b+(y-b)*f,w*f,h*f];render()
+}
+svg.onwheel=e=>{e.preventDefault();zoom(e.deltaY>0?1.16:1/1.16,point(e))};
+svg.onpointerdown=e=>{svg.setPointerCapture(e.pointerId);drag=point(e)};
+svg.onpointermove=e=>{if(!drag)return;const p=point(e);box=[box[0]+drag.x-p.x,box[1]+drag.y-p.y,box[2],box[3]];render()};
+svg.onlostpointercapture=()=>drag=null;
+$('#plus').onclick=()=>zoom(.65);$('#minus').onclick=()=>zoom(1/.65);$('#reset').onclick=()=>select(active);
+const change=()=>select(Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'t1');
+document.querySelectorAll('[data-key]').forEach(b=>b.onclick=()=>location.hash=b.dataset.key);
+window.onhashchange=change;window.onresize=render;change();
+if(location.protocol==='file:')$('#bundle').hidden=true;
+</script></html>

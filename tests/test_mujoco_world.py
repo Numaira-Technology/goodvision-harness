@@ -59,6 +59,31 @@ def test_world_is_valid_and_carries_its_provenance(terminal: Path) -> None:
     assert meta["goodvision:camera"] == "route-glide"
 
 
+def test_every_recorded_part_collides_by_standard_usd_physics(terminal: Path) -> None:
+    """What another physics engine sees: UsdPhysics alone says what is solid."""
+    from pxr import UsdGeom, UsdPhysics
+
+    stage = world.open_world(terminal / "world.usdc")
+    colliders = stage.GetPrimAtPath("/World/Colliders").GetChildren()
+    proxied = {world.collider_entity(prim) for prim in colliders}
+    for prim in colliders:
+        assert prim.HasAPI(UsdPhysics.CollisionAPI), prim.GetPath()
+        # Guide purpose: a renderer or importer leaves it out by default.
+        purpose = UsdGeom.Imageable(prim).GetPurposeAttr().Get()
+        assert purpose == UsdGeom.Tokens.guide, prim.GetPath()
+    parts = stage.GetPrimAtPath("/World/Layout").GetChildren()
+    assert parts
+    passable = [
+        str(prim.GetPath())
+        for prim in parts
+        if not prim.HasAPI(UsdPhysics.CollisionAPI) and prim.GetPath() not in proxied
+    ]
+    assert passable == [], (
+        "record_world._layout must call WorldWriter.solid on every part; "
+        f"a robot would walk through {passable[:5]}"
+    )
+
+
 def test_openusd_validators_find_no_errors(tmp_path: Path) -> None:
     """OpenUSD's own validators (UsdValidation): types, skinning, materials.
 

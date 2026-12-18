@@ -1,6 +1,6 @@
 #usda 1.0
 (
-    doc = """Codeless schemas of the goodvision world recording, version 1.
+    doc = """Codeless schemas of the goodvision world recording, version 2.
     Written by hand in the form usdGenSchema produces; see
     docs/architecture/sim-world-format-20261205.md. Bump WORLD_SCHEMA_VERSION
     in world.py with any change here."""
@@ -48,6 +48,13 @@ class "GoodvisionBakedLightAPI" (
 )
 {
     float goodvision:light:indirect = 0 (doc = "Illuminance in lux from the sky through glazing and from other surfaces.")
+}
+
+class "GoodvisionColliderAPI" (
+    doc = "A collision-only gprim under /World/Colliders: a shape UsdPhysics cannot put on the rendered gprim, or a contact with no rendered part."
+)
+{
+    rel goodvision:collider:entity (doc = "The /World/Layout entity it belongs to; a contact with it reports that entity's instance id.")
 }
 
 class "GoodvisionMujocoMaterialAPI" (

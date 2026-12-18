@@ -200,6 +200,8 @@ jobs:
           cache-dependency-path: pyproject.toml
       - name: Install the simulation extra
         run: python -m pip install '.[dev,sim]'
+      - name: Lint the simulation tools and their tests
+        run: python tools/check_sim_style.py
       - name: Fetch the pinned Go1 model and walking policy
         run: python tools/mujoco/airport_mvp/fetch_go1.py
       - name: Check generated scenes, people, events, labels and the Go1 gait

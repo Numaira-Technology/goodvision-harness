@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from mujoco_pipeline_stub import Pipeline
 
 TOOL = Path(__file__).resolve().parents[1] / "tools/mujoco/airport_mvp"
 sys.path.insert(0, str(TOOL))
@@ -16,51 +17,24 @@ produce = importlib.import_module("produce")
 
 @pytest.fixture
 def pipeline(monkeypatch, tmp_path):
-    calls = []
-    folder = tmp_path / "generated-0"
-
-    def fake_run(step, *args):
-        calls.append((step, args))
-        if step == "scenario.py":
-            build = args[args.index("--out") + 1]
-            profile = "train" if "--vary" in args else "demo"
-            (build / "scene.json").write_text(
-                json.dumps({"events": [], "variation": {"profile": profile}}),
-                encoding="utf-8",
-            )
-            for name in ("layout.json", "people.json", "events.json", "route.json"):
-                (build / name).write_text("{}", encoding="utf-8")
-        if step == "walk_robot.py":
-            go1 = args[args.index("--out") + 1]
-            go1.mkdir()
-            (go1 / "robot-trace.csv").write_text("stub trace", encoding="utf-8")
-        if step == "record_world.py":
-            (args[0] / "world.usdc").write_text("stub world", encoding="utf-8")
-        if step == "render_route.py":
-            run = args[args.index("--out") + 1]
-            run.mkdir()
-            (run / "result.json").write_text('{"frames": 2}', encoding="utf-8")
-            (run / "labels.json").write_text("{}", encoding="utf-8")
-            if "--labels-only" not in args:
-                (run / "walk.mp4").write_bytes(b"mock video, not a rendered clip")
-
-    monkeypatch.setattr(produce, "_run", fake_run)
+    stub = Pipeline()
+    monkeypatch.setattr(produce, "_run", stub)
     monkeypatch.setattr(produce, "_source_digest", lambda: "source-a")
-    return calls, folder
+    return stub.calls, tmp_path / "generated-0"
 
 
 def test_same_completed_request_is_reused(tmp_path, pipeline):
     calls, _ = pipeline
     a = produce.clip(tmp_path, "generated", 0, "train", False)
     b = produce.clip(tmp_path, "generated", 0, "train", False)
-    assert len(calls) == 4 and a == b
+    assert len(calls) == 3 and a == b
 
 
 def test_mode_change_rebuilds_instead_of_relabelling_old_variation(tmp_path, pipeline):
     calls, _ = pipeline
     produce.clip(tmp_path, "generated", 0, "demo", False)
     entry = produce.clip(tmp_path, "generated", 0, "train", False)
-    assert len(calls) == 8
+    assert len(calls) == 6
     assert entry["mode"] == entry["variation"]["profile"] == "train"
 
 
@@ -69,7 +43,7 @@ def test_labels_only_then_video_rebuilds_and_has_real_artifact(tmp_path, pipelin
     labels = produce.clip(tmp_path, "generated", 0, "train", True)
     assert labels["clip"] is None
     entry = produce.clip(tmp_path, "generated", 0, "train", False)
-    assert len(calls) == 8
+    assert len(calls) == 6
     assert (tmp_path / entry["clip"]).is_file()
 
 
@@ -81,7 +55,7 @@ def test_missing_artifact_or_legacy_cache_rebuilds(tmp_path, pipeline, missing):
     produce.clip(tmp_path, "generated", 0, "train", False)
     (folder / missing).unlink()
     produce.clip(tmp_path, "generated", 0, "train", False)
-    assert len(calls) == 8
+    assert len(calls) == 6
 
 
 def test_changed_source_rebuilds(tmp_path, pipeline, monkeypatch):
@@ -89,7 +63,7 @@ def test_changed_source_rebuilds(tmp_path, pipeline, monkeypatch):
     produce.clip(tmp_path, "generated", 0, "train", False)
     monkeypatch.setattr(produce, "_source_digest", lambda: "source-b")
     produce.clip(tmp_path, "generated", 0, "train", False)
-    assert len(calls) == 8
+    assert len(calls) == 6
 
 
 def test_corrupt_marker_rebuilds(tmp_path, pipeline):
@@ -97,7 +71,7 @@ def test_corrupt_marker_rebuilds(tmp_path, pipeline):
     produce.clip(tmp_path, "generated", 0, "train", False)
     (folder / "pipeline-request.json").write_text("partial JSON", encoding="utf-8")
     produce.clip(tmp_path, "generated", 0, "train", False)
-    assert len(calls) == 8
+    assert len(calls) == 6
 
 
 def test_failed_rebuild_preserves_the_previous_cache(tmp_path, pipeline, monkeypatch):
@@ -177,7 +151,7 @@ def test_source_fingerprint_tracks_code_and_schema_not_output(monkeypatch, tmp_p
 def test_duplicate_cli_inputs_are_built_once(tmp_path, monkeypatch):
     calls = []
 
-    def fake_clip(out, layout, seed, mode, labels_only):
+    def fake_clip(out, layout, seed, mode, labels_only, web, stills):
         calls.append((layout, seed))
         return {"layout": layout, "seed": seed}
 

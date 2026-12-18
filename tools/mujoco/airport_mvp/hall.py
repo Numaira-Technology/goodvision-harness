@@ -28,7 +28,7 @@ SEMANTIC_CLASSES = frozenset(
         "baggage_belt", "baggage_scale", "beam", "bin", "bulkhead",
         "ceiling", "ceiling_slat", "checkin_counter", "column", "display",
         "door", "elevator", "floor", "glass_facade", "ground",
-        "information_desk", "kiosk", "led_screen", "luminaire", "monitor",
+        "information_desk", "kiosk", "led_screen", "luminaire", "luggage", "monitor",
         "partition", "pillar", "plant", "planter", "queue_belt", "railing",
         "rock", "roof", "seat", "security_gate", "shopfront", "sign",
         "skylight", "stanchion", "wall", "xray_machine",
@@ -71,7 +71,8 @@ class Hall:
     @property
     def island_pitch(self) -> float:
         """Centre to centre: two counter rows, two queues and the aisle."""
-        return 2 * COUNTER_FACE_M + 2 * self.queue_depth + self.aisle_width
+        face = getattr(self.island, "counter_face_m", COUNTER_FACE_M)
+        return 2 * face + 2 * self.queue_depth + self.aisle_width
 
     def max_islands(self) -> int:
         """Islands that fit west of security, which needs a pitch plus 11 m."""
@@ -139,9 +140,13 @@ class Hall:
         yaw_deg: float = 0.0,
         *,
         cls: str,
+        pitch_deg: float = 0.0,
     ) -> None:
-        """An ellipsoid with semi-axes radii along x, y and z, turned yaw_deg."""
-        self._add(name, cls, "ellipsoid", centre, radii, material, color, yaw_deg)
+        """Pitch the local long axis about Y before turning it about Z."""
+        euler = (0.0, pitch_deg, yaw_deg) if pitch_deg else None
+        self._add(
+            name, cls, "ellipsoid", centre, radii, material, color, yaw_deg, euler
+        )
 
     def strut(
         self,
@@ -226,13 +231,6 @@ def maze_offsets(queue_depth: float) -> list[float]:
     return [queue_depth - n * lane for n in range(lanes + 1)]
 
 
-def counter_ys(hall: Hall, island_y0: float) -> list[float]:
-    """Desk centres along the hall's islands, in hall y."""
-    return [
-        island_y0 + y for y in counter_offsets(hall.island_length, hall.counter_pitch)
-    ]
-
-
 def maze_rows(hall: Hall) -> list[float]:
     """The hall's islands' stanchion rows' distances from the counter face."""
     return maze_offsets(hall.queue_depth)
@@ -256,6 +254,10 @@ class Scene(Protocol):
     optionally route_start_x (where it starts; default the hall's west end).
     ceiling_z() says where a ceiling luminaire at (x, y) mounts, or None
     where the roof is open to the sky.
+
+    A scene with operating states also has operate(hall, layout, profile,
+    seed), which fits them and returns the controls, and aim_sun(daylight,
+    controls). scenario.generate refuses a profile for a scene without them.
     """
 
     name: str

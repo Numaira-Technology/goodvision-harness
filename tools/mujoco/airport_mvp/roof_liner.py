@@ -1,0 +1,393 @@
+"""Inferred T1 suspended roof. All coordinates and full dimensions in metres.
+
+Exterior oars are the recorded roof, the visible interior liner is a visual
+hypothesis constrained by the same axes and columns. Keep it out of collision
+geometry. H01/H02, L04 and T10 constrain the view from below.
+"""
+
+from math import cos, pi, sin
+
+HEIGHT = 13.54
+FRONT = 43.22
+PITCH = 0.138
+BAY_LINE = 50.42
+CLEAR = 0.647
+CORNER = 0.685
+DEPTH = 80.0
+CENTRE_FRACTION = 0.36
+# Working dimensions inferred from H01, H02 and L04. Keep the lower
+# edge near the longitudinal supports when varying the blade depth.
+BAFFLE_DEPTH = 0.155
+ALUMINIUM = (0.405, 0.412, 0.425)
+
+
+# H02 and H04. Estimated drop of the suspended centre relative to the
+# outside check-in rows. Leave the outer envelope and F/E bays untouched.
+CENTRAL_DROP = 2.18
+
+
+def datum(parts):
+    """Return flat half-width, shoulder limit and drop for the recorded roof."""
+    tail = parts.get("column_2_3")
+    outer = parts.get("column_1_3")
+    if not tail or not outer:
+        return None
+    x, y, _ = tail["pos"]
+    side, row, _ = outer["pos"]
+    if abs(x) <= 18 or y <= row:
+        return None
+    # Keep both socket and flared throat on the horizontal portion.
+    flat = abs(x) + 3
+    limit = abs(side) - 3
+    return (flat, limit, CENTRAL_DROP) if flat < limit else None
+
+
+def offset(x, section):
+    if section is None:
+        return 0.0
+    flat, limit, drop = section
+    return -drop * max(0.0, min(1.0, (limit - abs(x)) / (limit - flat)))
+
+
+def datum_cuts(section):
+    if not section:
+        return []
+    return [(1, 0, side * x) for x in section[:2] for side in (-1, 1)]
+
+
+def enquiry_support(parts):
+    """Use the recorded collar axis. The upper column carries no robot contacts."""
+    from enquiry_design import suspension
+
+    collar = parts.get("enquiry_collar")
+    if not collar:
+        return None
+    x, y, _ = collar["pos"]
+    return suspension(x, y, HEIGHT + rise(x, y) + offset(x, datum(parts)) + 1.356)
+
+
+def posts_inside(parts, x, start, end):
+    posts = [
+        p["pos"][1]
+        for name, p in parts.items()
+        if name.startswith("column_")
+        and name.count("_") == 2
+        and p["shape"] == "cylinder"
+        and abs(p["pos"][0] - x) < 0.01
+        and start < p["pos"][1] < end
+    ]
+    if abs(x) == 72 and start < BAY_LINE < end:
+        posts.append(BAY_LINE)
+    support = enquiry_support(parts)
+    if support:
+        (cx, cy, _), _, _ = support["mast"]
+        if abs(cx - x) < 0.01 and start < cy < end:
+            posts.append(cy)
+    return sorted(set(posts))
+
+
+def socket_rings(x, y, support):
+    """Six closed rings per socket in the flat roof frame, before folding."""
+    radius = 0.566 if abs(x) == 72 else 0.518
+    if support:
+        (cx, cy, _), _, mast_radius = support["mast"]
+        if abs(x - cx) < 0.01 and abs(y - cy) < 0.01:
+            radius = mast_radius + 0.019
+    rings = [[] for _ in range(6)]
+    for i in range(64):
+        a = i * pi / 32
+        dx, dy = cos(a), sin(a)
+        outside = CLEAR / max(abs(dx), abs(dy))
+        profile = (
+            (radius, -0.035),
+            (radius + 0.056, -0.035),
+            (radius + 0.069, -0.008),
+            (outside, 0.047),
+            (outside, 1.427),
+            (radius, 1.427),
+        )
+        for ring, (span, z) in zip(rings, profile, strict=True):
+            ring.append((x + span * dx, y + span * dy, HEIGHT + z))
+    return rings
+
+
+def between_posts(start, end, posts):
+    for post in posts:
+        assert post - CLEAR > start
+        yield start, post - CLEAR
+        start = post + CLEAR
+    assert end > start
+    yield start, end
+
+
+def apron(parts):
+    """Build only for the complete T1 check-in block. Older USDs keep their roof."""
+    required = ["island_5_pod_wall", "column_0_3", "column_2_1", "island_5_carpet_tail"]
+    if not all(key in parts for key in required):
+        return None
+    fx = parts["island_5_pod_wall"]["pos"][0]
+    second_y = parts["column_0_3"]["pos"][1]
+    rear_y = parts["island_5_carpet_tail"]["pos"][1] - 0.345
+    wells = []
+    ribs = [
+        p
+        for p in parts.values()
+        if p["name"].startswith("ceiling_oar_") and p["size"][1] > 4.0
+    ]
+    # The outside glass strips are the survey anchors. H01 and H04 show
+    # an intermediate opening between the desk and each inner island.
+    # Fit the visible reveals to the recorded columns. Older recordings
+    # have C/D on the first strip and retain their original arrangement.
+    inner = abs(parts["column_2_1"]["pos"][0])
+    if inner > 18 and "column_2_3" not in parts:
+        return None
+    for i in range(-6, 7):
+        axis = i * 18
+        x = axis
+        if inner > 18 and abs(i) in (1, 2):
+            x = i * inner / 2
+        rows = [p for p in ribs if 0.53 < p["pos"][0] - axis < 0.56]
+        if not rows:
+            return None
+        rib = rows[0]
+        y = max(17, rib["pos"][1] - rib["size"][1] + 0.5)
+        end = min(79.37, rib["pos"][1] + rib["size"][1] + 4.1)
+        # Preserve all thirteen axes visible in the overhead photograph.
+        if abs(x) == 90:
+            y = second_y + 4.462
+            end = 77.19
+        if x == fx:
+            # F01/F02. Shorten the short well to leave a solid bearing
+            # over the tail instead of passing a column through the fins.
+            y = second_y + 3.15
+            end = rear_y - 0.94
+        if abs(x) == 72:
+            y = 47.49
+            end = 79.24
+        # The upper tracking shot still shows the ends beyond the
+        # first bay. Extend the reveal on the same thirteen axes.
+        if abs(x) <= 72:
+            end = 72.47 + 4.11 * (x / 72.0) ** 2
+        if abs(x) < 55:
+            y += 6.17 * (1 - (x / 55) ** 2)
+            # V12. The flared ends project well above the curtain wall.
+            y += (4.15, 5.14, 6.42, 3.06)[abs(i)]
+        width = 2.134 + 0.64 * max(0, 1 - (x / 58) ** 2)
+        if end - y < 3.0:
+            continue
+
+        # Leave the throat beyond the first column at the entrance.
+        if inner > 18 and abs(i) <= 2:
+            # The rear bearing is just beyond the flared lip. Anchor the
+            # three central mouths to that row, leaving the collar solid.
+            end = parts["column_2_3"]["pos"][1] - 2.5 + 0.3 * abs(i)
+            width *= 0.86
+        if abs(x) == inner:
+            y = max(y, parts["column_2_1"]["pos"][1] + 0.937)
+        posts = posts_inside(parts, x, y, end)
+        wells.append(dict(x=x, y=y, end=end, half=width, posts=posts))
+    if len(wells) != 13:
+        return None
+    boxes = []
+
+    def block(label, pos, dims, finish, tilt=0.0):
+        if min(dims) <= 0:
+            raise ValueError(f"Invalid {label} at {pos}")
+        boxes.append((label, pos, dims, finish, tilt))
+
+    cursor = -149.95
+    low = HEIGHT
+    corner = CORNER
+
+    def panel(left, right, bottom, top):
+        block(
+            "Apron liner",
+            ((left + right) / 2, (bottom + top) / 2, low + 0.1),
+            (right - left, top - bottom, 0.2),
+            "ceiling",
+        )
+
+    for well in wells:
+        x, y, end, width, posts = (well[k] for k in ("x", "y", "end", "half", "posts"))
+        length = end - y
+        mid = (y + end) / 2
+        panel(cursor, x - width, 0, DEPTH)
+        panel(x - width, x + width, 0, y)
+        panel(x - width, x + width, end, DEPTH)
+        cursor = x + width
+        # C05 / H02. Round each end of the reveal into the linear recess.
+        for side in (-1, 1):
+            block(
+                "Rim",
+                (x + side * width, mid, low - 0.019),
+                (0.058, length - 2 * corner, 0.054),
+                "Pearl",
+            )
+            block(
+                "Stop",
+                (x, mid + side * length * 0.5, low - 0.019),
+                ((width - corner) * 2, 0.064, 0.054),
+                "Pearl",
+            )
+            block(
+                "Reveal",
+                (x + side * width, mid, low + 0.716),
+                (0.051, length - 2 * corner, 1.432),
+                "Well cheek",
+            )
+        # Recess the light source. A bank of fins shades the sky at
+        # oblique angles. At the tips the baffles turn into the rounded rim.
+        for side in (-1, 1):
+            block(
+                "Well end",
+                (x, mid + side * (length / 2 - 0.024), low + 0.71),
+                (width * 2, 0.048, 1.42),
+                "Well cheek",
+            )
+            block(
+                "Gasket above rim",
+                (x + side * (width - 0.058), mid, low + 0.042),
+                (0.036, length - 2 * corner, 0.051),
+                "Shadow line",
+            )
+            block(
+                "Folded edge",
+                (x + side * (width - 0.115), mid, low + 0.093),
+                (0.103, length - 2 * corner, 0.058),
+                "Silver edge",
+            )
+            block(
+                "Well upper beam",
+                (x + side * (width - 0.006), mid, low + 1.11),
+                (0.259, length, 0.159),
+                "Shadow reveal",
+            )
+        # T10 and the turn at F (227-228 s). Deeper transverse blades
+        # alternate with unobstructed sky. Keep the longitudinal rails
+        # beneath the tilted blade and clear of the collar on each post.
+        intervals = round(length / 0.461)
+        for n in range(1, intervals):
+            d = n * length / intervals
+            r = max(0.0, corner - min(d, length - d))
+            span = width - corner + (corner**2 - r**2) ** 0.5
+            across = any(abs(y + d - post) < CLEAR + 0.061 for post in posts)
+            segments = ((-span, -CLEAR), (CLEAR, span)) if across else ((-span, span),)
+            for left, right in segments:
+                center = x + (left + right) * 0.5
+                block(
+                    "Daylight baffle",
+                    (center, y + d, low + 0.1255 + BAFFLE_DEPTH / 2),
+                    (right - left, 0.112, BAFFLE_DEPTH),
+                    "Aluminium aerofoil",
+                    0.037,
+                )
+                if n % 3 == 0:
+                    block(
+                        "Well rafter",
+                        (center, y + d, low + 0.865),
+                        (right - left, 0.079, 0.198),
+                        "Well cheek",
+                    )
+        # H08. Use the same clearances for the longitudinal rails and glass.
+        runs = list(between_posts(y, end, posts))
+        for j in range(-5, 6):
+            dx = j * width * 0.17
+            for start, stop in runs if abs(dx) < CLEAR + 0.017 else [(y, end)]:
+                block(
+                    "Mullion",
+                    (x + dx, (start + stop) * 0.5, low + 0.089),
+                    (0.022 if j % 3 == 0 else 0.012, stop - start, 0.04),
+                    "Silver edge",
+                )
+        for side in (-1, 1):
+            key = "Sky return" if side < 0 else "Sun return"
+            for start, stop in runs:
+                block(
+                    "Clerestory glass",
+                    (x + side * width * 0.5, (start + stop) * 0.5, low + 1.394),
+                    (width, stop - start, 0.025),
+                    key,
+                )
+            for post in posts:
+                block(
+                    "Clerestory glass",
+                    (x + side * (width + CLEAR) * 0.5, post, low + 1.394),
+                    (width - CLEAR, 2 * CLEAR, 0.025),
+                    key,
+                )
+        for start, stop in runs:
+            block(
+                "Crown bar",
+                (x, (start + stop) * 0.5, low + 1.247),
+                (0.084, stop - start, 0.225),
+                "Silver edge",
+            )
+
+    panel(cursor, 149.95, 0, DEPTH)
+    support = enquiry_support(parts)
+    section = datum(parts)
+    return dict(
+        sockets=[
+            socket_rings(w["x"], post, support) for w in wells for post in w["posts"]
+        ],
+        height=HEIGHT,
+        depth=DEPTH,
+        wells=wells,
+        boxes=boxes,
+        aluminium=ALUMINIUM,
+        suspension=support,
+        centre=CENTRE_FRACTION,
+        ridges=RIDGES,
+        limits=LIMITS,
+        cuts=CUTS + datum_cuts(section),
+        datum=section,
+    )
+
+
+def split_pane(x, width, wells, fraction):
+    """Split a half-pane into clear and shaded ranges, even beside a socket."""
+    well = min(wells, key=lambda w: abs(x - w["x"]))
+    axis = well["x"]
+    sign = 1 if x > axis else -1
+    inner = abs(x - axis) - width / 2
+    outer = inner + width
+    if inner < -0.001 or abs(outer - well["half"]) > 0.001:
+        raise ValueError(f"Pane at {x} does not fit well {axis}")
+    cut = max(inner, fraction * well["half"])
+    for a, b, shade in ((inner, cut, False), (cut, outer, True)):
+        if b - a > 1e-5:
+            yield axis + sign * (a + b) / 2, b - a, shade
+
+
+def fold_planes():
+    front = FRONT
+    pitch = PITCH
+    # T13. Preserve a shallow central field. Outboard of the first
+    # pair of wells a second plane rises to meet the end hips. Limit
+    # the crossfall at the entrance so the horizontal apron stays level.
+    middle = (0, pitch, -pitch * front)
+    limit = (0, 0.206, -0.206 * front)
+    shoulders = [(sign * 0.039, pitch, -pitch * front - 0.039 * 18) for sign in (-1, 1)]
+    hips = [(sign * 0.211, 0.194, 0.211 * 90 - 0.194 * 50) for sign in (-1, 1)]
+    candidates = [middle, *shoulders]
+    bounds_planes = [limit, *hips]
+    cuts = candidates + bounds_planes
+    for plane in candidates:
+        for other in bounds_planes:
+            cuts.append(tuple(a - b for a, b in zip(plane, other, strict=True)))
+    cuts.extend([(1, 0, -18), (1, 0, 18)])
+    for hip in hips:
+        cuts.append(tuple(a - b for a, b in zip(hip, limit, strict=True)))
+
+    return candidates, bounds_planes, cuts
+
+
+RIDGES, LIMITS, CUTS = fold_planes()
+
+
+def rise(x, y):
+    def height(plane):
+        a, b, c = plane
+        return a * x + b * y + c
+
+    return max(0, min(max(map(height, RIDGES)), *map(height, LIMITS)))

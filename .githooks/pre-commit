@@ -1,0 +1,5 @@
+#!/bin/sh
+# Cheap checks only, on staged files; CI runs the rest. Enable once per clone:
+#   git config core.hooksPath .githooks
+python=$(command -v python3 || command -v python) || exit 0
+exec "$python" tools/check_sim_style.py --staged

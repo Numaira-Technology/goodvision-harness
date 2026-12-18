@@ -12,10 +12,13 @@ import itertools
 import math
 import random
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from hall import DOWN, Hall, Scene, frange
 from materials import GLAZING_TRANSMITTANCE
-from variation import DEMO, Variation
+
+if TYPE_CHECKING:
+    from variation import Variation
 
 # Lighting by GB 50034-2013, table 5.3.10: a departure hall needs 200 lx on
 # the floor with uniformity U0 >= 0.40 (check-in 300 lx at 0.75 m, security
@@ -99,11 +102,11 @@ def grid_flux_lm(count: int, fittings_lm: float) -> float:
     return max(0.0, each - fittings_lm / count)
 
 
-def beam_half_angle_deg(mount_z: float) -> float:
+def beam_half_angle_deg(mount_z: float, reach_m: float = LUMINAIRE_SPACING_M) -> float:
     """The luminaire's beam for its mounting height: LUMINAIRE_BEAM_HALF_ANGLE_DEG
     high up, widened low down until the pool reaches the next luminaire, so
     the grid stays even (spacing-to-height ratio above 1 needs a wide beam)."""
-    reach = math.degrees(math.atan2(LUMINAIRE_SPACING_M, mount_z))
+    reach = math.degrees(math.atan2(reach_m, mount_z))
     return round(max(LUMINAIRE_BEAM_HALF_ANGLE_DEG, reach), 2)
 
 
@@ -154,7 +157,7 @@ def floor_illuminance(lights: dict, x: float, y: float) -> float:
 
 
 def light_hall(
-    hall: Hall, rng: random.Random, scene: Scene, variation: Variation = DEMO
+    hall: Hall, rng: random.Random, scene: Scene, variation: Variation | None = None
 ) -> dict:
     """Daylight and a grid of ceiling luminaires, as physical quantities.
 
@@ -163,6 +166,10 @@ def light_hall(
     follow, with the grid's colour temperature. The grid's flux is what the
     lumen method asks of the hall less the fittings' (grid_flux_lm).
     """
+    if variation is None:
+        from variation import DEMO
+
+        variation = DEMO
     cct = variation.led_cct_k or round(rng.uniform(*LED_CCT_K), -1)
     scale = variation.luminaire_scale
     half = LUMINAIRE_SPACING_M / 2
@@ -174,12 +181,16 @@ def light_hall(
     mounts = [m for m in mounts if m[2] is not None]
     fittings_lm = sum(lumens for _, lumens, _, _ in hall.fittings)
     flux = round(grid_flux_lm(len(mounts), fittings_lm) * scale)
+    coverage = getattr(scene, "downlight_reach", None)
     luminaires = [
         {
             "name": f"downlight_{n}",
             "pos": [round(x, 3), round(y, 3), round(z - LUMINAIRE_DROP_M, 3)],
             "flux_lm": flux,
-            "beam_half_angle_deg": beam_half_angle_deg(z - LUMINAIRE_DROP_M),
+            "beam_half_angle_deg": beam_half_angle_deg(
+                z - LUMINAIRE_DROP_M,
+                coverage(x, y) if coverage else LUMINAIRE_SPACING_M,
+            ),
             "aim": list(DOWN),
             "cct_k": cct,
         }
