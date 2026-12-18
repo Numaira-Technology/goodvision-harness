@@ -1,7 +1,8 @@
-"""Geometry that follows from T1's recorded parts, for layout_bridge.
+"""Geometry that follows from T1's parts: contacts for the recorder, the
+viewer's extra entries for layout_bridge.
 
 Every function finds its anchors by part name and returns nothing when they
-are absent, so an older recording or another hall passes through unchanged.
+are absent, so another hall passes through unchanged.
 """
 
 from __future__ import annotations
@@ -14,10 +15,10 @@ import timber_court
 
 
 def contacts(by_name):
-    """Collision boxes with no prim of their own.
+    """Collision boxes with no rendered part, for record_world to record.
 
-    Yields (name, recorded parent, centre, full dimensions). A contact with
-    one reports the parent's instance ID.
+    Yields (name, parent part, centre, full dimensions). A contact with one
+    reports the parent's instance ID.
     """
     portal = court_portal.portal(by_name)
     if portal:

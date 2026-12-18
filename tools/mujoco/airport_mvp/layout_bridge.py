@@ -1,64 +1,114 @@
-"""One USD primitive description for WebGL instances and Go1 contacts."""
+"""One USD primitive description for WebGL instances and Go1 contacts.
+
+What collides is recorded, not decided here: a Layout gprim with UsdPhysics
+CollisionAPI, or a prim under /World/Colliders. This adapter only drops the
+shapes a Go1 cannot reach.
+"""
 
 from __future__ import annotations
 
 import math
 
+import numpy as np
 import screen_spill
 import t1_derived
 import world
 from mjcf.geometry import primitive
-from pxr import Gf, UsdGeom, UsdLux
+from pxr import Gf, UsdGeom, UsdLux, UsdPhysics
 
 # The Go1 XML reserves bit 1 for foot/ground contacts and group 3 for body
 # collision geometry. Only the robot's group 3 may touch an obstacle.
 OBSTACLE_BIT = 2
 GO1_HEIGHT_M = 1.0
-# One module per terminal: geometry it derives from recorded part names
-# (contacts for MuJoCo, web for the viewer). Each gates itself on the names
-# it needs, so this adapter never asks which hall it was handed.
+# One module per terminal: geometry it derives from part names (contacts for
+# record_world, web for the viewer). Each gates itself on the names it needs,
+# so neither caller asks which hall it was handed.
 DERIVED = (t1_derived,)
 
 
+def _shape(prim, matrix):
+    """A gprim as a part: shape, half sizes, pose, and whether a Go1 reaches it."""
+    kind, size, position, orientation = primitive(prim, matrix)
+    if kind == "box":
+        # The basis rows of the USD matrix include local scale.
+        extent = sum(
+            abs(matrix[i][2]) * size[i] / matrix.GetRow3(i).GetLength()
+            for i in range(3)
+        )
+    elif kind == "cylinder":
+        vertical = abs(matrix[2][2]) / matrix.GetRow3(2).GetLength()
+        extent = size[1] * vertical + size[0] * math.sqrt(max(0.0, 1 - vertical**2))
+    elif kind in ("sphere", "ellipsoid"):
+        extent = max(size)  # conservative broad phase
+    else:
+        raise ValueError(f"Unsupported static layout shape at {prim.GetPath()}")
+    return {
+        "shape": kind,
+        "size": size,
+        "pos": list(position),
+        "quat": [orientation.GetReal(), *orientation.GetImaginary()],
+    }, position[2] - extent <= GO1_HEIGHT_M and position[2] + extent > 0
+
+
 def parts(stage):
+    """Every Layout gprim. "obstacle": it collides and a Go1 can reach it."""
     cache = UsdGeom.XformCache()
     seen = set()
+    proxied = {
+        world.collider_entity(prim)
+        for prim in stage.GetPrimAtPath("/World/Colliders").GetChildren()
+    }
     for prim in stage.GetPrimAtPath("/World/Layout").GetChildren():
         instance = world.instance_id(prim)
         if instance <= 0 or instance in seen:
             raise ValueError(f"Missing or duplicate instance ID at {prim.GetPath()}")
         seen.add(instance)
-        matrix = cache.GetLocalToWorldTransform(prim)
-        kind, size, position, orientation = primitive(prim, matrix)
+        shape, reachable = _shape(prim, cache.GetLocalToWorldTransform(prim))
         semantic = world.semantic_class(prim)
-        if kind == "box":
-            # The basis rows of the USD matrix include local scale.
-            extent = sum(
-                abs(matrix[i][2]) * size[i] / matrix.GetRow3(i).GetLength()
-                for i in range(3)
-            )
-        elif kind == "cylinder":
-            vertical = abs(matrix[2][2]) / matrix.GetRow3(2).GetLength()
-            extent = size[1] * vertical + size[0] * math.sqrt(max(0.0, 1 - vertical**2))
-        elif kind in ("sphere", "ellipsoid"):
-            extent = max(size)  # conservative broad phase
-        else:
-            raise ValueError(f"Unsupported static layout shape at {prim.GetPath()}")
+        solid = prim.HasAPI(UsdPhysics.CollisionAPI) or prim.GetPath() in proxied
         yield (
             prim,
             {
                 "id": instance,
                 "name": prim.GetName(),
                 "class": semantic,
-                "shape": kind,
-                "size": size,
-                "pos": list(position),
-                "quat": [orientation.GetReal(), *orientation.GetImaginary()],
-                "obstacle": semantic not in {"ground", "floor"}
-                and position[2] - extent <= GO1_HEIGHT_M
-                and position[2] + extent > 0,
+                **shape,
+                "obstacle": solid and semantic not in {"ground", "floor"} and reachable,
             },
         )
+
+
+def colliders(stage, entities):
+    """Every /World/Colliders prim as a part of the entity it belongs to.
+
+    entities: {Layout path: part}. A hull has "shape" mesh and its world
+    "vertices" in place of a size.
+    """
+    cache = UsdGeom.XformCache()
+    for prim in stage.GetPrimAtPath("/World/Colliders").GetChildren():
+        entity = entities[world.collider_entity(prim)]
+        matrix = cache.GetLocalToWorldTransform(prim)
+        if prim.HasAPI(UsdPhysics.MeshCollisionAPI):
+            points = np.asarray(UsdGeom.Mesh(prim).GetPointsAttr().Get(), dtype=float)
+            centre = matrix.ExtractTranslation()
+            # USD matrices act on row vectors: world = local @ basis + centre.
+            basis = np.array([list(matrix.GetRow3(i)) for i in range(3)])
+            # The same conservative sphere parts() gives the ellipsoid itself.
+            extent = max(matrix.GetRow3(i).GetLength() for i in range(3))
+            shape = {
+                "shape": "mesh",
+                "vertices": points @ basis + centre,
+            }
+            reachable = centre[2] - extent <= GO1_HEIGHT_M and centre[2] + extent > 0
+        else:
+            shape, reachable = _shape(prim, matrix)
+        yield {
+            "id": entity["id"],
+            "name": prim.GetName(),
+            "class": entity["class"],
+            **shape,
+            "obstacle": entity["class"] not in {"ground", "floor"} and reachable,
+        }
 
 
 def _support_surfaces(spec, instances):
@@ -123,33 +173,36 @@ def add_obstacles(spec, stage):
     names = {}
     instances = list(parts(stage))
     _support_surfaces(spec, instances)
-    by_name = {part["name"]: part for _, part in instances}
-    for terminal in DERIVED:
-        for name, parent, pos, dims in terminal.contacts(by_name):
-            # Contact reports still resolve to an existing recorded USD instance.
-            box = {
-                **by_name[parent],
-                "name": name,
-                "pos": pos,
-                "size": [d / 2 for d in dims],
-                "quat": [1, 0, 0, 0],
-            }
-            instances.append((None, box))
-    for _, part in instances:
+    own = [
+        part
+        for prim, part in instances
+        if part["obstacle"] and prim.HasAPI(UsdPhysics.CollisionAPI)
+    ]
+    entities = {prim.GetPath(): part for prim, part in instances}
+    for part in (*own, *colliders(stage, entities)):
         if not part["obstacle"]:
             continue
         name = "layout_" + part["name"]
+        if part["shape"] == "mesh":
+            # World coordinates, so the geom needs no pose. MuJoCo collides
+            # with the convex hull of a mesh.
+            spec.add_mesh(name=name, uservert=part["vertices"].ravel().tolist())
+            shape = dict(type=mujoco.mjtGeom.mjGEOM_MESH, meshname=name)
+        else:
+            shape = dict(
+                type=getattr(mujoco.mjtGeom, "mjGEOM_" + part["shape"].upper()),
+                pos=part["pos"],
+                quat=part["quat"],
+                size=part["size"],
+            )
         spec.worldbody.add_geom(
             name=name,
-            type=getattr(mujoco.mjtGeom, "mjGEOM_" + part["shape"].upper()),
-            pos=part["pos"],
-            quat=part["quat"],
-            size=part["size"],
             contype=OBSTACLE_BIT,
             conaffinity=0,
             condim=3,
             group=4,
             userdata=[float(part["id"])],
+            **shape,
         )
         names[name] = part["id"]
     return names

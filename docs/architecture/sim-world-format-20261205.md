@@ -35,6 +35,10 @@ W 是运行记录，不是运行时。需要闭环（机器人看到事件后改
 - 时间：时间采样（time samples），长序列用值片段（value clips）。
 - 语义：`UsdSemantics` 的 `LabelsAPI`（OpenUSD 24.11 起进入核心），写在每个实体上，不从名字推断。
 - 代理与渲染外形：`purpose = proxy | render`。
+- 碰撞（2026-12-18，world schema v2）：什么会碰撞由 W 记录，读取方不再自己推断。`/World/Layout` 的 gprim 自身就是碰撞形状时带 `UsdPhysics` 的 `CollisionAPI`；只参与碰撞、不渲染的形状放在 `/World/Colliders`，`purpose = guide`。`record_world.py` 对每个部件调用 `WorldWriter.solid`。读取方只按自己的机器人裁剪够不着的形状（Go1 是 1 m 以下）。
+  - 椭球体：`UsdPhysics` 没有椭球，OpenUSD 的 `ColliderChecker` 和 PhysX 都不接受非均匀缩放的 Sphere。渲染用的 Sphere 不变，碰撞用 `/World/Colliders` 里同名的凸包（`MeshCollisionAPI`，`convexHull`），所有凸包引用同一个 162 顶点的单位球，最差处达到半径的 0.982。MuJoCo 也用这个凸包，不用解析椭球，各物理引擎碰到的形状才相同。
+  - 没有对应渲染部件的碰撞盒（翔安 T1 门廊的 `court_return_*`）：由场馆在录制时给出，`WorldWriter.contact` 写入。
+  - 否决：在适配层按语义类别和高度现算（此前的做法）。只有 MuJoCo 知道结果，别的引擎拿到的 W 没有碰撞信息。
 
 ### OpenUSD 没有标准的部分：我们的扩展 schema
 
@@ -52,6 +56,7 @@ W 是运行记录，不是运行时。需要闭环（机器人看到事件后改
 | `GoodvisionLensAPI` | 镜头模型：针孔、OpenCV 畸变 k1 k2 p1 p2 k3 k4 k5 k6（与 MuJoCo 相机 `distortion` 同序）、Kannala-Brandt 鱼眼；参数来自相机参数表或标定 |
 | `GoodvisionProvenanceAPI` | 素材编号、来源、许可证、SHA-256 |
 | `GoodvisionPhotometricAPI` | 灯光的光度量：照度（lux）或发光强度（cd）。UsdLux 的 `intensity` 没有物理单位，基于物理的渲染器需要 |
+| `GoodvisionColliderAPI` | `/World/Colliders` 下的碰撞体指向它所属的 `/World/Layout` 实体（`goodvision:collider:entity`）；碰到它时上报该实体的实例编号。USD 没有表达"这个碰撞体属于那个 prim"的标准关系，层级关系用不了（gprim 不能嵌套） |
 | `GoodvisionMujocoMaterialAPI` | MuJoCo 的平面镜面反射（`reflectance`），UsdPreviewSurface 没有对应项 |
 | `GoodvisionBakedLightAPI` | 布局部件的烘焙间接照度（`goodvision:light:indirect`，lux）：`bake.py` 录制时按光线投射算出天光与多次反射；不画面间光照的渲染器（Filament）据此补上，路径追踪渲染器忽略它 |
 
@@ -72,7 +77,7 @@ W 是运行记录，不是运行时。需要闭环（机器人看到事件后改
 | --- | --- | --- |
 | MuJoCo（Filament / 经典渲染器）、Go1 步态 | W → MJCF 适配器 | 我们自己写；不依赖 `mujoco-usd`，它锁定 usd-core 25.11，并丢弃发光、相机、时间采样和骨骼动画 |
 | Blender、Unreal 等离线渲染器 | W + 按素材编号取原始文件 | 需要时再接；Blender 自带的 USD 导入器能读 W（2026-12-05 验证过），只需补基本体的材质绑定和代理挂骨骼 |
-| Isaac Sim / Omniverse | W 直接读 | 需要时再接 |
+| Isaac Sim / Omniverse | W 直接读 | 需要时再接；静态碰撞体已按 `UsdPhysics` 写入（未在 Isaac Sim 里实测），灯光强度和贴图打包还没处理 |
 | Cosmos-Transfer 等生成式渲染 | 任一渲染器输出的深度、分割、边缘视频 | 不读场景格式 |
 | 相机模型（`sensor.py`） | 渲染画面 + `GoodvisionLensAPI` | 曝光、白平衡、模糊、噪声、压缩不移动像素；畸变要同时作用于画面和标注投影 |
 | 标注 | 见下 | |

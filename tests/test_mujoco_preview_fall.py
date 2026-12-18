@@ -112,6 +112,7 @@ def test_web_layout_and_go1_collisions_use_the_same_usd_prims(tmp_path):
     )
     look = writer.material("plaster", (0.8, 0.8, 0.8), 0.5)
     layout = "/World/Layout"
+    prims = {}
     for obj, label in [
         (writer.box(layout, "floor", (0, 0, -0.1), (10, 10, 0.1)), "floor"),
         (writer.cylinder(layout, "column", (2, 3, 4), 0.4, 4), "column"),
@@ -120,20 +121,40 @@ def test_web_layout_and_go1_collisions_use_the_same_usd_prims(tmp_path):
             "checkin_counter",
         ),
         (writer.box(layout, "sign", (0, 0, 5), (2, 0.1, 0.5)), "sign"),
+        (
+            writer.ellipsoid(layout, "shrub", (6, 0, 0.5), (0.4, 0.1, 0.2), (0, 0, 30)),
+            "plant",
+        ),
+        (writer.box(layout, "mural", (-6, 0, 0.5), (0.5, 0.5, 0.5)), "wall"),
     ]:
+        prims[obj.GetPrim().GetName()] = obj.GetPrim()
         writer.label(obj.GetPrim(), label)
         writer.bind(obj.GetPrim(), look)
+    # Everything collides but the mural, which is recorded for rendering only.
+    for name in ("floor", "column", "counter", "sign", "shrub"):
+        writer.solid(prims[name])
+    writer.contact("counter_kick", prims["counter"], (-1, 2, 0.1), (0.2, 0.2, 0.1))
     stage = world.open_world(writer.save())
     data, images = bridge.web_layout(stage)
     assert not images
     by_name = {p["name"]: p for p in data["parts"]}
-    assert {p["name"] for p in data["parts"] if p["obstacle"]} == {"column", "counter"}
+    assert {p["name"] for p in data["parts"] if p["obstacle"]} == {
+        "column",
+        "counter",
+        "shrub",
+    }
     spec = mujoco.MjSpec.from_string("""<mujoco><worldbody>
-        <body><freejoint/><geom type="sphere" size="0.1" group="3"
+        <body><freejoint/><geom type="sphere" size="0.01" group="3"
         contype="0" conaffinity="0"/></body></worldbody></mujoco>""")
     names = bridge.add_obstacles(spec, stage)
     model = spec.compile()
-    assert len(names) == 2
+    assert names == {
+        "layout_column": by_name["column"]["id"],
+        "layout_counter": by_name["counter"]["id"],
+        "layout_shrub": by_name["shrub"]["id"],
+        # A contact reports the entity it belongs to.
+        "layout_counter_kick": by_name["counter"]["id"],
+    }
     for key in ["column", "counter"]:
         part = by_name[key]
         geom = model.geom("layout_" + key)
@@ -141,8 +162,69 @@ def test_web_layout_and_go1_collisions_use_the_same_usd_prims(tmp_path):
         np.testing.assert_allclose(geom.pos, part["pos"])
         np.testing.assert_allclose(geom.quat, part["quat"])
         np.testing.assert_allclose(geom.size[: len(part["size"])], part["size"])
+    kick = model.geom("layout_counter_kick")
+    np.testing.assert_array_equal(kick.pos, (-1, 2, 0.1))
+    np.testing.assert_array_equal(kick.size, (0.2, 0.2, 0.1))
+    assert model.geom("layout_shrub").type == mujoco.mjtGeom.mjGEOM_MESH
     state = mujoco.MjData(model)
-    for x, touches in [(2.45, True), (2.7, False)]:
-        state.qpos[:3] = (x, 3, 0.4)
+    turn = np.radians(30)
+    along, across = (np.cos(turn), np.sin(turn)), (-np.sin(turn), np.cos(turn))
+
+    def shrub(distance, axis):
+        return (6 + distance * axis[0], distance * axis[1], 0.5)
+
+    for where, touches in [
+        ((2.4, 3, 0.4), True),  # column, radius 0.4
+        ((2.7, 3, 0.4), False),
+        (shrub(0.38, along), True),  # the ellipsoid's 0.4 m semi-axis, turned
+        (shrub(0.43, along), False),
+        (shrub(0.08, across), True),  # its 0.1 m semi-axis
+        (shrub(0.13, across), False),
+        ((-6, 0, 0.5), False),  # inside the mural
+    ]:
+        state.qpos[:3] = where
         mujoco.mj_forward(model, state)
-        assert bool(state.ncon) is touches
+        assert bool(state.ncon) is touches, where
+
+
+def test_an_ellipsoid_collides_through_a_hull_that_openusd_accepts(tmp_path):
+    """UsdPhysics rejects an unevenly scaled Sphere as a collider."""
+    from pxr import UsdGeom, UsdPhysics, UsdValidation
+
+    writer = world.WorldWriter(
+        tmp_path / "hull.usdc", 1, {"goodvision:seed": 0, "goodvision:gitCommit": "t"}
+    )
+    look = writer.material("leaf", (0.2, 0.5, 0.2), 0.5)
+    shapes = {
+        "leaf": writer.ellipsoid("/World/Layout", "leaf", (1, 2, 3), (0.4, 0.1, 0.2)),
+        "ball": writer.ellipsoid("/World/Layout", "ball", (4, 2, 3), (0.3, 0.3, 0.3)),
+    }
+    for name, shape in shapes.items():
+        writer.label(shape.GetPrim(), "plant")
+        writer.bind(shape.GetPrim(), look)
+        collider = writer.solid(shape.GetPrim())
+        # An even scale is a sphere, which UsdPhysics does have.
+        assert (collider == shape.GetPrim()) is (name == "ball")
+    stage = world.open_world(writer.save())
+    leaf = stage.GetPrimAtPath("/World/Layout/leaf")
+    hull = stage.GetPrimAtPath("/World/Colliders/leaf")
+    assert not leaf.HasAPI(UsdPhysics.CollisionAPI)
+    assert hull.HasAPI(UsdPhysics.CollisionAPI)
+    assert world.collider_entity(hull) == leaf.GetPath()
+    assert UsdGeom.Imageable(hull).GetPurposeAttr().Get() == UsdGeom.Tokens.guide
+    reach = np.linalg.norm(UsdGeom.Mesh(hull).GetPointsAttr().Get(), axis=1)
+    np.testing.assert_allclose(reach, 1, atol=1e-6)
+
+    def collider_problems():
+        return [p for p in world.validate(stage) if "/World/Colliders/" in p]
+
+    assert collider_problems() == []
+    registry = UsdValidation.ValidationRegistry()
+    context = UsdValidation.ValidationContext(registry.GetOrLoadAllValidators())
+    assert [e.GetMessage() for e in context.Validate(stage)] == []
+    # The same Sphere with the collider on itself is what the validator refuses.
+    UsdPhysics.CollisionAPI.Apply(leaf)
+    assert any("Non-uniform scale" in e.GetMessage() for e in context.Validate(stage))
+    # A collider that names no entity could not report what was touched.
+    hull.GetRelationship(world.COLLIDER_ENTITY).ClearTargets(True)
+    assert "names no recorded entity" in collider_problems()[0]

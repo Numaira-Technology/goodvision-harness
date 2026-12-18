@@ -25,6 +25,7 @@ import subprocess
 from pathlib import Path
 
 import camera_track
+import layout_bridge
 import lighting
 import materials
 import people
@@ -169,6 +170,16 @@ def _layout(writer: world.WorldWriter, layout: dict, looks: Looks) -> None:
         )
         writer.bind(gprim.GetPrim(), look)
         writer.label(gprim.GetPrim(), obj["class"])
+        writer.solid(gprim.GetPrim())
+    # Contacts a hall derives from the parts just written. Recorded here, so
+    # MuJoCo and any other physics engine collide with the same shapes.
+    recorded = {
+        part["name"]: (prim, part) for prim, part in layout_bridge.parts(writer.stage)
+    }
+    by_name = {name: part for name, (_, part) in recorded.items()}
+    for terminal in layout_bridge.DERIVED:
+        for name, parent, centre, dims in terminal.contacts(by_name):
+            writer.contact(name, recorded[parent][0], centre, [d / 2 for d in dims])
 
 
 def _lights(writer: world.WorldWriter, lights: dict) -> None:
