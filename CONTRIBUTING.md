@@ -122,6 +122,10 @@ logs, caches, exported images and evaluation output outside Git.
 - Update `.dockerignore` alongside `.gitignore` when introducing a new local
   artifact directory, including the Paddle worker's separate build context.
 
+`git config core.hooksPath .githooks` turns on the pre-commit hook: it runs
+`tools/check_sim_style.py --staged`, ruff on the staged simulation files.
+The MuJoCo CI job runs the same check on all of them.
+
 Before committing, inspect `git status --short` and the staged diff. Use
 `git check-ignore -v <path>` to explain an ignore rule. The hygiene command
 checks the Git index against the repository's `.gitignore` files and fails if
