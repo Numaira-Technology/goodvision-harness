@@ -2888,3 +2888,35 @@ def test_outer_battens_keep_a_broad_crest_over_the_check_in_island():
         )
         high = [x for x, z in heights if z >= heights[peak][1] - 0.6]
         assert max(high) - min(high) >= 10
+
+
+def test_bronze_handrail_follows_the_bridge_below_the_glass():
+    court = importlib.import_module("gallery_court")
+    hall = t1.SCENE.hall(random.Random(0))
+    court.fit(hall, t1.COURT, t1.BOAT_AXIS_Y)
+    parts = {p["name"]: p for p in hall.objects}
+    # H03 and H04 see a clear width of roughly 6.8 and 6.4 upper
+    # rail heights respectively. The glass rises above the bronze in V13.
+    for end in ("front_landing", "landing"):
+        a, b = [parts[f"court_{i}_{end}_turn_1"] for i in (1, 2)]
+        gap = b["pos"][0] - b["size"][0] - a["pos"][0] - a["size"][0]
+        assert 6.2 < gap / a["pos"][2] < 7.0
+    for i, side in ((1, "l"), (2, "r")):
+        front = f"court_{i}_front_guard"
+        rear = f"court_{i}_guard_{2 - i}"
+        for stem, end in ((front, "front_landing"), (rear, "landing")):
+            for j in (0, 1):
+                z = parts[f"{stem}_bar_{j}"]["pos"][2]
+                for piece in ("turn", "back"):
+                    assert parts[f"court_{i}_{end}_{piece}_{j}"]["pos"][2] == z
+        for j in range(court.BRIDGE_BAYS):
+            stem = f"bridge_rail_{side}_{j:02d}"
+            bar, glass = parts[stem + "_bar_1"], parts[stem + "_pane"]
+            angle = math.radians(bar["euler_deg"][0])
+            dz = bar["size"][1] * math.sin(angle)
+            assert glass["pos"][2] + glass["size"][2] > bar["pos"][2] + 0.55
+            for index, height in ((j, -dz), (j + 1, dz)):
+                post = parts[f"bridge_rail_{side}_post_{index:02d}"]
+                top = post["pos"][2] + post["size"][1]
+                assert top == pytest.approx(bar["pos"][2] + height, abs=0.002)
+                assert 2 * post["size"][1] == parts[front + "_bar_1"]["pos"][2]

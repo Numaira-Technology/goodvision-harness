@@ -29,6 +29,10 @@ BRIDGE_BAYS = 15
 BRIDGE_OVERLAP = 0.004
 BRIDGE_NODE_Z = -2.1  # lower node of the supports, well above the lower floor
 BRONZE_OFFSET = 0.172  # bronze rail line inboard of the glass line, unsigned
+# H03/H04 put the clear span at about 6.4 to 6.8 upper rail heights.
+# V13 shows the bronze tubes below a separate glass guard.
+BRONZE_TOP = 0.690
+BRONZE_LOW = 0.210
 # H03/H04: each transverse bronze return spans ~46% of the clear half-width
 # between the bronze lines. Round to an even mm so the half-extent stays whole mm.
 TURN_WIDTH = round(0.46 * (BRIDGE_HALF - BRONZE_OFFSET) * 500) / 500
@@ -232,7 +236,7 @@ def _rail(hall, name, x, y, xx, yy, *, centre, first=True, last=True):
     box("_foot", 0.06, 0.092, 0.12, INOX)
     offset = (BRONZE_OFFSET if x < 0 else -BRONZE_OFFSET) if bronze else 0
     metal = BRONZE if bronze else INOX
-    for j, h in enumerate((0.301, 0.937) if bronze else (0.356, 1.132)):
+    for j, h in enumerate((BRONZE_LOW, BRONZE_TOP) if bronze else (0.356, 1.132)):
         box(f"_bar_{j}", h, 0.052, 0.054, metal, offset)
     count = max(1, round(length / 1.45))
     for j in range(0 if first else 1, count + 1 if last else count):
@@ -241,7 +245,7 @@ def _rail(hall, name, x, y, xx, yy, *, centre, first=True, last=True):
             x + (xx - x) * j / count + offset,
             y + (yy - y) * j / count,
             0.024,
-            0.94 if bronze else 1.14,
+            BRONZE_TOP if bronze else 1.14,
             *metal,
             cls="railing",
         )
@@ -343,7 +347,7 @@ def _landing(hall, stem, x, rim, end, *, front=False):
     outside = inside + side * TURN_WIDTH
     name = stem + ("front_landing_" if front else "landing_")
     reach = abs(end - rim) / 2
-    for k, z in enumerate((0.301, 0.937)):
+    for k, z in enumerate((BRONZE_LOW, BRONZE_TOP)):
         hall.box(
             name + f"turn_{k}",
             ((inside + outside) / 2, end, z),
@@ -378,7 +382,7 @@ def _landing(hall, stem, x, rim, end, *, front=False):
             outside,
             rim + (end - rim) * k / 3,
             0.024,
-            0.94,
+            BRONZE_TOP,
             *BRONZE,
             cls="railing",
         )
@@ -447,8 +451,8 @@ def _bridge_fittings(hall, left, right, near, far):
             for key, dx, h, w, height, look in [
                 ("_pane", 0, 0.683, 0.015, 0.654, PANES),
                 ("_foot", 0, 0.06, 0.046, 0.06, INOX),
-                ("_bar_0", inward, 0.301, 0.026, 0.027, BRONZE),
-                ("_bar_1", inward, 0.937, 0.026, 0.027, BRONZE),
+                ("_bar_0", inward, BRONZE_LOW, 0.026, 0.027, BRONZE),
+                ("_bar_1", inward, BRONZE_TOP, 0.026, 0.027, BRONZE),
             ]:
                 hall.box(
                     stem + key,
@@ -465,7 +469,7 @@ def _bridge_fittings(hall, left, right, near, far):
                 x + (BRONZE_OFFSET if x < mid else -BRONZE_OFFSET),
                 y,
                 0.024,
-                0.94,
+                BRONZE_TOP,
                 *BRONZE,
                 z0=z,
                 cls="railing",
