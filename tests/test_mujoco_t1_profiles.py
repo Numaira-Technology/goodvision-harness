@@ -1208,8 +1208,16 @@ def test_clerestory_tracks_recorded_rim_and_clears_bearings():
         if name.startswith(("boat_crosshead_", "boat_band_a_"))
     ]
     deck = parts["skylight_glazing"]["pos"][2]
+    axis = parts["boat_spine"]["pos"][1]
+    rear_y = court.recorded_rim(parts, True)(0)[1]
+    inset = court.glazing_span(0) - (rear_y - axis)
+    assert inset == pytest.approx(2.75, abs=0.002)
     panels = court.returns(parts)
-    for panel in panels:
+    front_z, rear_z = (
+        next(r[3] for r in panel["rows"] if r[0] == 0) for panel in panels
+    )
+    rises = (front_z - rear_z, 0.0)
+    for panel, rise in zip(panels, rises, strict=True):
         frames = panel["clerestory"]["frames"]
         panes = panel["clerestory"]["panes"]
         assert frames and panes
@@ -1223,10 +1231,31 @@ def test_clerestory_tracks_recorded_rim_and_clears_bearings():
         for x, _, _, level, top in panel["rows"]:
             assert level < top
             if abs(x) <= 25:
+                # The rear sill follows the recorded inset. Its top
+                # drops below the chord underside at 0.12 per metre.
                 spine = parts["boat_spine"]
-                assert top == pytest.approx(spine["pos"][2] - spine["size"][2])
+                underside = spine["pos"][2] - spine["size"][2]
+                assert top == pytest.approx(underside - 0.12 * inset + rise, abs=0.002)
             if 36 <= abs(x) < 36.01:
                 assert top == pytest.approx(level + 0.62)
+    # A record made before the narrowing, with the central batten ends 3.70 m
+    # further out, seats the rear curb at the underside of the girder.
+    wide = dict(parts)
+    for bank, direction in (("l", -1), ("a", 1)):
+        for i in range(t1.BOAT.battens_per_side):
+            key = f"boat_batten_{bank}_{i}_0"
+            x, y, z = parts[key]["pos"]
+            if abs(x) <= 25:
+                wide[key] = dict(parts[key], pos=[x, y + direction * 3.70, z])
+    spine = parts["boat_spine"]
+    underside = spine["pos"][2] - spine["size"][2]
+    checked = 0
+    for panel, rise in zip(court.returns(wide), rises, strict=True):
+        for x, _, _, _, top in panel["rows"]:
+            if abs(x) <= 25:
+                assert top == pytest.approx(underside + rise)
+                checked += 1
+    assert checked > 0
     # An older, shallow roof cannot take the extra frame.
     parts["skylight_glazing"] = dict(parts["skylight_glazing"], pos=[0, 104, 21])
     assert all("clerestory" not in p for p in court.returns(parts))
@@ -2920,3 +2949,28 @@ def test_bronze_handrail_follows_the_bridge_below_the_glass():
                 top = post["pos"][2] + post["size"][1]
                 assert top == pytest.approx(bar["pos"][2] + height, abs=0.002)
                 assert 2 * post["size"][1] == parts[front + "_bar_1"]["pos"][2]
+
+
+def test_clerestory_reveal_follows_each_batten_bank():
+    """H04 and H03 show similar white curbs despite the staggered rim levels."""
+    court = importlib.import_module("timber_court")
+    rng = random.Random(0)
+    hall = t1.SCENE.hall(rng)
+    t1.SCENE.build(hall, rng, demo)
+    front, rear = court.returns({p["name"]: p for p in hall.objects})
+    heights = []
+    # Approximate lower edge in the 1080 px photos, next to the centre beam.
+    for panel, horizon, focal, eye_y, eye_z in (
+        (front, 619, 500, 125.45, 1.24),  # H04
+        (rear, 618, 686, 77.39, 1.18),  # H03
+    ):
+        _, _, _, rim, lip = next(r for r in panel["rows"] if r[0] == 0)
+        heights.append(lip - rim)
+        _, y, z = min(
+            (p for pane in panel["clerestory"]["panes"] for p in pane if p[0] > 0),
+            key=lambda p: (p[0], p[2]),
+        )
+        assert horizon - focal * (z - eye_z) / abs(y - eye_y) == pytest.approx(
+            333, abs=10
+        )
+    assert heights[0] == pytest.approx(heights[1])

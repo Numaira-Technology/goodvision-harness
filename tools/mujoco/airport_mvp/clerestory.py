@@ -53,7 +53,13 @@ def fit(panel, axis, deck, heads, *, datum=None, band=None):
     def point(x, t):
         _, edge, base = sill_at(x)
         y = axis + (edge - axis) * (0.990 - 0.52 * t)
-        z = base + (crown - base) * (1.46 * t - 0.46 * t * t)
+        # Preserve the bow of the glass when a taller curb shortens
+        # the rise. Otherwise the lower courses crowd together in H04.
+        rise = crown - base
+        bow = 0.46 * rise
+        if datum is not None:
+            bow = max(bow, min(4 * 0.68, 0.85 * rise))
+        z = base + rise * t + bow * t * (1 - t)
         return (x, y, z)
 
     def drop(p, dz):

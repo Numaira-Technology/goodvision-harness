@@ -730,8 +730,18 @@ def returns(parts, *, legacy=False):
         ]
         chord = parts["boat_spine"]
         datum = None
+        front_rise = 0.0
         if seats and "boat_web" in parts:
             datum = chord["pos"][2] - chord["size"][2]
+            if any(name.startswith("boat_batten_a_") for name in parts):
+                # As the recorded sill moves inwards, lower the upstand so
+                # the H03 daylight slot stays visible.
+                _, rear_y, rear_z = recorded_rim(parts, True)(0)
+                datum -= 0.12 * max(0.0, GLAZING_HALF_WIDTH - (rear_y - axis))
+                if entries:
+                    # H03 and H04 show similar reveals above different rim
+                    # levels. A shared elevation nearly erases the H04 curb.
+                    front_rise = recorded_rim(parts, False)(0)[2] - rear_z
 
         def finish(panel, bank):
             band = parts.get(f"boat_band_{bank}_68") if datum is not None else None
@@ -740,7 +750,9 @@ def returns(parts, *, legacy=False):
                 axis,
                 deck,
                 heads + seats,
-                datum=datum,
+                datum=datum + front_rise
+                if bank == "l" and datum is not None
+                else datum,
                 band=(band, _axis_yz(band)) if band else None,
             )
 
