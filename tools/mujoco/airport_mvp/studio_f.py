@@ -1966,7 +1966,16 @@ block("Liner return", (0, 80.0, 13.64), (299.9, 0.188, 0.225), "Porcelain")
 for y in rib_lines:
     # At the wider shoulders the outer chords used to emerge below
     # the soffit, leaving a black line across the TVBS camera pass.
-    level = 24.586 if abs(y - objs["boat_spine"].location.y) > 10 else 23.18
+    inner = abs(y - objs["boat_spine"].location.y) <= 10
+    # T13: the recorded roof already carries longitudinal chords across
+    # the court. The old ties would cut the glazing into three strips.
+    if (
+        inner
+        and recorded_ridge
+        and {"boat_band_a_68", "boat_band_l_68"} <= parts.keys()
+    ):
+        continue
+    level = 23.18 if inner else 24.586
     block("Roof tie", (0, y, level), (299.9, 0.776, 0.646), "plaster")
 for j in range(5):
     x = fx + 36 * (1 + j)
