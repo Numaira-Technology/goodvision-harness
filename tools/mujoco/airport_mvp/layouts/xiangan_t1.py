@@ -727,6 +727,53 @@ def _under_island(x: float, y: float) -> bool:
     return any(ISLAND.under_soffit(x - cx, y - ISLAND_Y0) for cx in island_positions())
 
 
+def _apron_column(
+    hall: Hall, i: int, j: int, x: float, y: float, radius: float
+) -> None:
+    """A column with its ceiling collar and, on the exposed rows, its foot."""
+    hall.cylinder(
+        f"column_{i}_{j}",
+        x,
+        y,
+        radius,
+        hall.height,
+        "plaster",
+        WHITE,
+        cls="column",
+    )
+    # Close the cut in the ceiling track or the underside of
+    # the crossbars with the narrow annular shadow seen in L04.
+    drop = OAR.grille_depth / 2 - 0.095 if _in_oar(hall, x, y) else 0.014
+    hall.cylinder(
+        f"apron_collar_{i}_{j}",
+        x,
+        y,
+        radius + 0.048,
+        0.032,
+        "shutter",
+        ".128 .115 .11 1",
+        z0=hall.height - drop - 0.025,
+        cls="ceiling_slat",
+    )
+    if y < POD_Y:
+        # The 02:26 pan across F and E shows a reflective kick plate
+        # on both rows of exposed columns. Height inferred from F04.
+        hall.cylinder(
+            f"apron_skirt_{i}_{j}", x, y, radius + 0.007, 0.28, "steel", cls="column"
+        )
+        hall.cylinder(
+            f"apron_trim_{i}_{j}",
+            x,
+            y,
+            radius + 0.009,
+            0.016,
+            "steel",
+            ".23 .22 .20 1",
+            cls="column",
+            z0=0.28,
+        )
+
+
 def columns(hall: Hall, island_xs: list[float]) -> None:
     """Island columns and a single line of tree columns under the ridge."""
     for i, x in enumerate(island_xs):
@@ -734,48 +781,8 @@ def columns(hall: Hall, island_xs: list[float]) -> None:
             # F02-F04 suggest a wider shaft through the check-in canopy.
             # The exposed forecourt rows are separate bearings.
             radius = 0.60 if y >= POD_Y else 0.50
-            hall.cylinder(
-                f"column_{i}_{j}",
-                x,
-                y,
-                radius,
-                hall.height,
-                "plaster",
-                WHITE,
-                cls="column",
-            )
-            # Close the cut in the ceiling track or the underside of
-            # the crossbars with the narrow annular shadow seen in L04.
-            drop = OAR.grille_depth / 2 - 0.095 if _in_oar(hall, x, y) else 0.014
-            hall.cylinder(
-                f"apron_collar_{i}_{j}",
-                x,
-                y,
-                radius + 0.048,
-                0.032,
-                "shutter",
-                ".128 .115 .11 1",
-                z0=hall.height - drop - 0.025,
-                cls="ceiling_slat",
-            )
-            if y < POD_Y:
-                # The 02:26 pan across F and E shows a reflective kick plate
-                # on both rows of exposed columns. Height inferred from F04.
-                hall.cylinder(
-                    f"apron_skirt_{i}_{j}", x, y, 0.507, 0.28, "steel", cls="column"
-                )
-                hall.cylinder(
-                    f"apron_trim_{i}_{j}",
-                    x,
-                    y,
-                    0.509,
-                    0.016,
-                    "steel",
-                    ".23 .22 .20 1",
-                    cls="column",
-                    z0=0.28,
-                )
-    lines = sorted(island_xs + [(a + b) / 2 for a, b in itertools.pairwise(island_xs)])
+            _apron_column(hall, i, j, x, y, radius)
+    lines =sorted(island_xs + [(a + b) / 2 for a, b in itertools.pairwise(island_xs)])
     lines = [lines[0] - ISLAND_PITCH_M / 2, *lines, lines[-1] + ISLAND_PITCH_M / 2]
     first = len(island_xs) + len(lines)  # numbered after the gunwale's
     for i, (x, y) in enumerate(MEASURED_COLUMNS):
@@ -783,6 +790,16 @@ def columns(hall: Hall, island_xs: list[float]) -> None:
         hall.cylinder(name, x, y, 0.5, hall.height, "plaster", WHITE, cls="column")
         # F04: a polished foot on the exposed approach column.
         hall.cylinder(f"skirt_{i}", x, y, 0.507, 0.28, "steel", cls="column")
+    # Door 4 at 02:26 and 02:31 shows a second front-row column between F and
+    # E. Its bearing and diameter are estimates for this bay alone.
+    _apron_column(
+        hall,
+        first + len(MEASURED_COLUMNS),
+        0,
+        (island_xs[0] + island_xs[1]) / 2,
+        COLUMN_YS[1],
+        0.60,
+    )
     for i, x in enumerate(lines):
         key = f"column_{len(island_xs) + i}"
         if x in island_xs:

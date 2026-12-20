@@ -651,8 +651,24 @@ def test_profile_patrol_bypasses_fitted_bay_supports(tmp_path, banks):
     layout = json.loads((out / "layout.json").read_text(encoding="utf-8"))
     route = json.loads((out / "route.json").read_text(encoding="utf-8"))["waypoints"]
     assert route[-1]["t_s"] == pytest.approx(361.25)
-    for bay in ("AB", "EF"):
-        p = next(o for o in layout["objects"] if o["name"] == "aisle_support_" + bay)
+    parts = {p["name"]: p for p in layout["objects"]}
+    f = parts["column_0_1"]["pos"]
+    e = parts["column_1_1"]["pos"]
+    mid = (f[0] + e[0]) / 2
+    assert mid == parts["aisle_support_EF"]["pos"][0]
+    assert f[1] == e[1]
+    for prefix, radius in (
+        ("column", 0.60),
+        ("apron_collar", 0.648),
+        ("apron_skirt", 0.607),
+        ("apron_trim", 0.609),
+    ):
+        obj = parts[f"{prefix}_20_0"]
+        assert obj["pos"][:2] == [mid, f[1]]
+        assert obj["size"][0] == pytest.approx(radius)
+    assert parts["column_20_0"]["class"] == "column"
+    for key in ("aisle_support_AB", "aisle_support_EF", "apron_trim_20_0"):
+        p = parts[key]
         x, y, _ = p["pos"]
         # Minimum horizontal clearance to the column over every segment.
         for a, b in itertools.pairwise(route):

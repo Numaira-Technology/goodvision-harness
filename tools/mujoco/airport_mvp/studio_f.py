@@ -471,12 +471,6 @@ liner()
 shaft_radii = roof_liner.column_radii(parts)
 
 
-def column_stations(x):
-    return sorted(
-        (y, r) for (cx, y), r in shaft_radii.items() if abs(cx - x) < 0.01 and y < 88
-    )
-
-
 def track_end(x):
     opening, _ = well_stations[x]
     # F has a separate joint running from the desk to the second column.
@@ -485,28 +479,44 @@ def track_end(x):
     return end
 
 
+# The post between F and E has no island track of its own.
+for (x, y), radius in shaft_radii.items():
+    if x not in well_stations or y >= 88 or y in well_stations[x][1]:
+        continue
+    sweep(
+        "Column collar",
+        (x, y, 0),
+        [
+            (radius - 0.010, low - 0.042),
+            (radius + 0.041, low - 0.042),
+            (radius + 0.041, low),
+            (radius - 0.010, low),
+        ],
+        0,
+        2 * pi,
+        "Shadow line",
+        64,
+    )
+    sweep(
+        "Column head",
+        (x, y, 0),
+        [
+            (radius - 0.007, low - 0.071),
+            (radius + 0.022, low - 0.071),
+            (radius + 0.030, low - 0.042),
+            (radius - 0.010, low - 0.042),
+        ],
+        0,
+        2 * pi,
+        "Pearl",
+        48,
+    )
+
+
 island_axes = [parts[f"column_{i}_0"]["pos"][0] for i in range(6)]
 for x in island_axes:
-    _, socket_rows = well_stations[x]
     run = track_end(x)
     block("Recess", (x, run / 2, low - 0.011), (0.104, run, 0.026), "Pearl")
-    for y, radius in column_stations(x):
-        if y in socket_rows:
-            continue
-        sweep(
-            "Column collar",
-            (x, y, 0),
-            [
-                (radius - 0.010, low - 0.042),
-                (radius + 0.041, low - 0.042),
-                (radius + 0.041, low),
-                (radius - 0.010, low),
-            ],
-            0,
-            2 * pi,
-            "Shadow line",
-            64,
-        )
     for y in (4, 22, 40, 47.5):
         if y + 0.45 >= run:
             continue
@@ -3462,7 +3472,6 @@ for x in island_axes:
             "Silver edge",
         )
 
-    _, socket_rows = well_stations[x]
     run = track_end(x)
     # A single reveal with two shadow gaps. Fixed length strips used to
     # cross the baffles on the central axes in the TVBS downward tilt.
@@ -3473,23 +3482,6 @@ for x in island_axes:
             (x + side * 0.064, (gap_start + run) / 2, low - 0.011),
             (0.011, run - gap_start, 0.024),
             "Shadow reveal",
-        )
-    for y, radius in column_stations(x):
-        if y in socket_rows:
-            continue
-        sweep(
-            "Column head",
-            (x, y, 0),
-            [
-                (radius - 0.007, low - 0.071),
-                (radius + 0.022, low - 0.071),
-                (radius + 0.030, low - 0.042),
-                (radius - 0.010, low - 0.042),
-            ],
-            0,
-            2 * pi,
-            "Pearl",
-            48,
         )
 section = "Studio · Mezzanine"
 # The warm soffit below the upper concourse has continuous edge reveals.
