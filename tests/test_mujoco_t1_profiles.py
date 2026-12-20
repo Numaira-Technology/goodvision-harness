@@ -2522,3 +2522,42 @@ def test_inner_skylight_mouths_in_h11_and_return_depth_in_h01():
     # About 0.35 in the photo. Guard against returning to 0.87 while
     # retaining the reverse-view H04 column and glazing constraints.
     assert 0.28 <= ratio <= 0.73, ratio
+
+
+def test_f_tail_pier_geometry():
+    roof = importlib.import_module("roof_liner")
+    rng = random.Random(7)
+    h = t1.SCENE.hall(rng)
+    t1.SCENE.build(h, rng, demo)
+    parts = {o["name"]: o for o in h.objects}
+    p = parts["f_tail_pier"]
+    assert (p["class"], p["shape"], p["material"]) == ("column", "cylinder", "plaster")
+    assert p["size"][0] == parts["column_0_3"]["size"][0] == 0.60
+    x, y, z = p["pos"]
+    assert x == pytest.approx(t1.F_X - 1.20, abs=1e-3)
+
+    # The joint between the rear panel and side leaves shifts with the
+    # slot width. The circular end cap must cover the entire sleeve.
+    cap = parts["island_5_canopy_end_1"]
+    cx, tail, _ = cap["pos"]
+    r, half = p["size"]
+    assert y == pytest.approx(tail - 0.345, abs=1e-3)
+    assert math.hypot(x - cx, y - tail) + r + 0.016 < cap["size"][0]
+    jamb = parts["island_5_canopy_jamb_rear"]
+    assert y - r - 0.016 > jamb["pos"][1] + jamb["size"][1]
+    top = roof.HEIGHT + roof.rise(x, y) + 0.216
+    assert z - half == pytest.approx(0, abs=2e-3)
+    assert z + half == pytest.approx(top, abs=2e-3)
+
+    def wells(layout):
+        return {w["x"]: w for w in roof.apron(layout)["wells"]}
+
+    base = wells(parts)
+    assert y - r - base[t1.F_X]["end"] == pytest.approx(0.34)
+    moved = dict(p, pos=[x, y + 0.5, z], size=[0.70, half])
+    other = wells(dict(parts, f_tail_pier=moved))
+    assert other[t1.F_X]["end"] == pytest.approx(y + 0.5 - 0.70 - 0.34)
+    assert all(other[k] == w for k, w in base.items() if k != t1.F_X)
+    del parts["f_tail_pier"]
+    assert roof.tail_pier(parts) == pytest.approx((t1.F_X - 1.52, tail - 0.345, 0.538))
+    assert wells(parts) == base

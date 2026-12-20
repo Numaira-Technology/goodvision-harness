@@ -10,7 +10,7 @@ import runpy
 import sys
 from functools import cache as memoize
 from itertools import pairwise
-from math import asin, atan2, cos, pi, radians, sin, tan
+from math import asin, atan2, cos, hypot, pi, radians, sin, tan
 from pathlib import Path
 
 import bmesh
@@ -327,7 +327,8 @@ bay_line = roof_liner.BAY_LINE
 well_stations = {}
 # Approximate the extra shaft behind the F02 sign from the rear office,
 # retaining the clear aisle visible from the upper level at CNS 124 s.
-rear_axis = Vector((fx - 1.52, parts["island_5_carpet_tail"]["pos"][1] - 0.345, 0))
+rear_x, rear_y, tail_radius = roof_liner.tail_pier(parts)
+rear_axis = Vector((rear_x, rear_y, 0))
 
 
 def well_socket(rings):
@@ -4775,14 +4776,16 @@ def roof_folds():
     # Keep the court clear. The short pier returns to the island,
     # with a collar following the two local pitches of the liner.
     top = low + rise(rear_axis)
-    branch(
-        "Tail pier",
-        rear_axis,
-        rear_axis + Vector((0, 0, top + 0.216)),
-        0.538,
-        0.538,
-        "plaster",
-    )
+    # A recorded f_tail_pier is already drawn via parts; don't draw it twice.
+    if "f_tail_pier" not in parts:
+        branch(
+            "Tail pier",
+            rear_axis,
+            rear_axis + Vector((0, 0, top + 0.216)),
+            tail_radius,
+            tail_radius,
+            "plaster",
+        )
     a, b, _ = surface(rear_axis)
     normal = Vector((-a, -b, 1)).normalized()
     seat = rear_axis + Vector((0, 0, top))
@@ -4790,16 +4793,16 @@ def roof_folds():
         "Tail capital",
         seat - normal * 0.057,
         seat + normal * 0.023,
-        0.568,
-        0.568,
+        tail_radius + 0.030,
+        tail_radius + 0.030,
         "Shadow reveal",
     )
     branch(
         "Tail bearing",
         seat - normal * 0.019,
         seat + normal * 0.044,
-        0.601,
-        0.601,
+        tail_radius + 0.063,
+        tail_radius + 0.063,
         "Silver edge",
     )
     liner_transition()
@@ -7195,8 +7198,9 @@ def fascia_crown(i):
             segments = [(mid - length / 2, mid + length / 2)]
             # Trim the joint to the outer edge of the cap plate.
             gap = abs(seam_y - rear_axis.y)
-            if gap < 0.596:
-                delta = (0.596**2 - gap**2) ** 0.5
+            clearance = tail_radius + 0.058
+            if gap < clearance:
+                delta = (clearance**2 - gap**2) ** 0.5
                 lo, hi = segments[0]
                 segments = [
                     (lo, min(hi, rear_axis.x - delta)),
@@ -7251,7 +7255,10 @@ def tail_sleeve():
     # Trim only the top and bottom leaves of the island where they
     # meet the new plaster shaft. Keep the belt and worktops intact.
     x, y, _ = rear_axis
-    cutter = branch("Tail core", (x, y, 2.78), (x, y, 4.68), 0.554, 0.554, "plaster")
+    core_radius = tail_radius + 0.016
+    cutter = branch(
+        "Tail core", (x, y, 2.78), (x, y, 4.68), core_radius, core_radius, "plaster"
+    )
     bpy.context.view_layer.update()
     dg = bpy.context.evaluated_depsgraph_get()
     slotted = "island_5_canopy_w" in parts
@@ -7266,20 +7273,42 @@ def tail_sleeve():
         if slotted
         else ("Island head", "Island cover")
     )
+    # The cutter reaches whatever its footprint touches. The rear and end
+    # leaves, below and above, must always be hit; side leaves only when the
+    # radius really reaches them (the wider T1 slot normally keeps clear).
+    radius = core_radius
+
+    def base(ob):
+        stem, _, tail = ob.name.rpartition(".")
+        return stem if stem and tail.isdigit() else ob.name
+
+    def reaches(ob, name):
+        c = [ob.matrix_world @ Vector(v) for v in ob.bound_box]
+        lo_x, hi_x = min(v.x for v in c), max(v.x for v in c)
+        lo_y, hi_y = min(v.y for v in c), max(v.y for v in c)
+        if name == "Island head":  # a solid disc
+            return hypot(x - (lo_x + hi_x) / 2, y - (lo_y + hi_y) / 2) < (
+                (hi_x - lo_x) / 2 + radius
+            )
+        return hypot(max(lo_x - x, 0, x - hi_x), max(lo_y - y, 0, y - hi_y)) < radius
+
+    required = {
+        "island_5_canopy_rear" if slotted else "island_5_canopy",
+        "island_5_canopy_end_1",
+        "Check-in bridge" if slotted else "Island cover",
+        "Island head",
+    }
     targets = []
     for ob in scene.objects:
-        if ob.name not in lower and not ob.name.startswith(top_parts):
+        name = base(ob)
+        if name not in lower and name not in top_parts:
             continue
-        corners = [ob.matrix_world @ Vector(v) for v in ob.bound_box]
-        if (
-            min(v.x for v in corners) - 0.56 < x < max(v.x for v in corners) + 0.56
-            and min(v.y for v in corners) - 0.56 < y < max(v.y for v in corners) + 0.56
-        ):
-            targets.append(ob)
-    # Closed: each recorded lower part, plus the head and solid cover.
-    expected = 6 if slotted else len(lower) + len(top_parts)
-    assert len(targets) == expected, (expected, [ob.name for ob in targets])
-    for ob in targets:
+        if reaches(ob, name):
+            targets.append((ob, name))
+    missing = required - {name for _, name in targets}
+    assert not missing, (sorted(missing), [ob.name for ob, _ in targets])
+    for ob, name in targets:
+        before = (len(ob.data.vertices), len(ob.data.polygons))
         cut = ob.modifiers.new("Column sleeve", "BOOLEAN")
         cut.operation = "DIFFERENCE"
         cut.solver = "EXACT"
@@ -7288,6 +7317,9 @@ def tail_sleeve():
         mesh = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
         ob.modifiers.remove(cut)
         assert len(mesh.vertices) > 40, ob.name
+        # A required leaf must really be cut, not just touched by its box.
+        if name in required:
+            assert (len(mesh.vertices), len(mesh.polygons)) != before, ob.name
         ob.data = mesh
     bpy.data.objects.remove(cutter, do_unlink=True)
     for z in (2.949, f_deck + 0.015):
@@ -7295,8 +7327,8 @@ def tail_sleeve():
             "Collar at tail",
             (x, y, z - 0.016),
             (x, y, z + 0.016),
-            0.585,
-            0.585,
+            tail_radius + 0.047,
+            tail_radius + 0.047,
             "Silver edge",
         )
 

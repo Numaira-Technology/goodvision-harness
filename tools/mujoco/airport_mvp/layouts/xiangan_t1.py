@@ -326,6 +326,7 @@ class XiangAnScene:
         centre = (island_xs[2] + island_xs[3]) / 2
         enquiry_design.build(hall, assets.Pose(centre, POD_Y + 0.42))
         columns(hall, island_xs)
+        f_tail_pier(hall, island_xs[0])
         security(hall)
         dock_wall(hall)
         signs_and_bins(hall, island_xs)
@@ -818,6 +819,30 @@ def columns(hall: Hall, island_xs: list[float]) -> None:
                 hall.cylinder(
                     f"{key}_{j}", x, y, 0.5, hall.height, "plaster", WHITE, cls="column"
                 )
+
+
+F_TAIL_PIER_DX = -1.20
+F_TAIL_PIER_DY = -0.345
+F_TAIL_PIER_RADIUS = 0.60
+F_TAIL_PIER_ABOVE_LINER = 0.216
+
+
+def f_tail_pier(hall: Hall, fx: float) -> None:
+    """F's rear structural pier, once Blender-only. F02/F04/F08; the offsets
+    from the island's far canopy arc centre are estimates, not surveyed."""
+    x = fx + F_TAIL_PIER_DX
+    y = ISLAND_Y0 + ISLAND.ring_ends()[2] + F_TAIL_PIER_DY
+    top = roof_liner.HEIGHT + roof_liner.rise(x, y) + F_TAIL_PIER_ABOVE_LINER
+    hall.cylinder(
+        "f_tail_pier",
+        x,
+        y,
+        F_TAIL_PIER_RADIUS,
+        top,
+        "plaster",
+        WHITE,
+        cls="column",
+    )
 
 
 def security(hall: Hall) -> None:

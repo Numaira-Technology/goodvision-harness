@@ -314,6 +314,16 @@ def front_track(block, x, y, entrance, fx, second_y):
             )
 
 
+def tail_pier(parts):
+    """F's rear pier (x, y, radius): recorded, else the legacy estimate."""
+    pier = parts.get("f_tail_pier")
+    if pier:
+        x, y, _ = pier["pos"]
+        return x, y, pier["size"][0]
+    x = parts["island_5_pod_wall"]["pos"][0] - 1.52
+    return x, parts["island_5_carpet_tail"]["pos"][1] - 0.345, 0.538
+
+
 def apron(parts):
     """Build only for the complete T1 check-in block. Older USDs keep their roof."""
     required = ["island_5_pod_wall", "column_0_3", "column_2_1", "island_5_carpet_tail"]
@@ -327,7 +337,7 @@ def apron(parts):
     hole = (-ENTRANCE_HALF_SPAN, ENTRANCE_HALF_SPAN, ENTRANCE_START, ENTRANCE_END)
     fx = parts["island_5_pod_wall"]["pos"][0]
     second_y = parts["column_0_3"]["pos"][1]
-    rear_y = parts["island_5_carpet_tail"]["pos"][1] - 0.345
+    _, pier_y, pier_r = tail_pier(parts)
     wells = []
     radii = column_radii(parts)
     support = enquiry_support(parts)
@@ -371,7 +381,7 @@ def apron(parts):
                 # F01/F02. Shorten the short well to leave a solid bearing
                 # over the tail instead of passing a column through the fins.
                 y = second_y + 3.15
-                end = rear_y - 0.94
+                end = pier_y - max(0.94, pier_r + 0.34)
             if abs(x) == 72:
                 y = 47.49
             # The upper tracking shot still shows the ends beyond the

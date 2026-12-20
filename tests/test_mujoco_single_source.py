@@ -352,3 +352,31 @@ def test_pod_end_heights_interpolate_the_recorded_sections():
     assert parts["island_2_pod_panel_1"]["join_z"] == [-1, 0.075, -0.025]
     assert parts["island_2_pod_plinth_1"]["join_z"] == [1, 0.075, -0.025]
     assert "join_z" not in parts["island_2_pod_panel_3"]
+
+
+def test_f_tail_pier_survives_recording_as_one_visible_collider(tmp_path):
+    pytest.importorskip("pxr")
+    mujoco = pytest.importorskip("mujoco")
+    t1 = importlib.import_module("layouts.xiangan_t1")
+    bridge = importlib.import_module("layout_bridge")
+    recorder = importlib.import_module("record_world")
+    world = importlib.import_module("world")
+    h = hall.Hall()
+    t1.f_tail_pier(h, t1.F_X + 0.35)
+    h.box("floor", (0, 0, -0.1), (100, 100, 0.1), "stone_floor", cls="floor")
+    writer = world.WorldWriter(
+        tmp_path / "F.usdc", 1, {"goodvision:seed": 1, "goodvision:gitCommit": "test"}
+    )
+    recorder._layout(writer, {"objects": h.objects}, recorder.Looks(writer, None))
+    web, _ = bridge.web_layout(writer.stage)
+    (pier,) = [p for p in web["parts"] if p["class"] == "column"]
+    assert pier["name"] == "f_tail_pier" and pier["obstacle"]
+    assert pier["pos"] == pytest.approx(h.objects[0]["pos"])
+    spec = mujoco.MjSpec()
+    names = bridge.add_obstacles(spec, writer.stage)
+    assert names == {"layout_f_tail_pier": pier["id"]}
+    model = spec.compile()
+    shaft = model.geom("layout_f_tail_pier")
+    assert shaft.type == mujoco.mjtGeom.mjGEOM_CYLINDER
+    assert list(shaft.pos) == pytest.approx(pier["pos"])
+    assert list(shaft.size[:2]) == pytest.approx(pier["size"])
