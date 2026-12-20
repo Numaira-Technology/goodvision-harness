@@ -427,6 +427,9 @@ def departure_floor(hall: Hall) -> None:
         ("floor_apron_west", -half, x0, y0, y1),
         ("floor_apron_east", x1, half, y0, y1),
     ):
+        if key == "floor_apron_link_2":  # the central bridge is an arch
+            gallery_court.bridge_deck(hall, left, right, near, far)
+            continue
         hall.box(
             key,
             ((left + right) / 2, (near + far) / 2, -0.41),

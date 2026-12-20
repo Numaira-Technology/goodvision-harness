@@ -29,6 +29,7 @@ ctx = runpy.run_path(str(root / "cycles_scene.py"))
 data = ctx["data"]
 parts = ctx["parts"]
 recorded_court = "court_lower" in parts
+cambered_bridge = "floor_apron_bridge_00" in parts
 recorded_ridge = "boat_crosshead_0" in parts
 # USD material suffixes depend on creation order. Read the actual bindings.
 rail_finish = parts["island_0_rail_w_0_w"]["material"]
@@ -5308,6 +5309,8 @@ def balustrade(x, y, xx, yy, *, height=0):
         and x in (court.bays[1].right, court.bays[2].left)
     )
     if centre_bridge:
+        if cambered_bridge:
+            return  # Both landings and the sloping guard are recorded.
         assert yy > y
         # H05: the handrail continues across the solid landing. Read
         # its end from the recorded centre guard even on older layouts.
@@ -5751,6 +5754,23 @@ def gallery_voids():
             elif key.startswith("court_") and key.endswith("_notch_face"):
                 # Recorded face of the stair notch. No second fascia is added.
                 ob.active_material = material("Porcelain")
+            elif cambered_bridge and key.startswith(
+                (
+                    "court_1_front_landing_",
+                    "court_2_front_landing_",
+                    "court_1_front_guard_",
+                    "court_2_front_guard_",
+                    "court_1_guard_1_",
+                    "court_2_guard_0_",
+                    "bridge_rail_",
+                )
+            ):
+                if "pane" in key or "nose" in key:
+                    ob.active_material = material("Lift glazing")
+                elif "foot" in key:
+                    ob.active_material = material("Silver edge")
+                else:
+                    ob.active_material = material("Bronze rail")
             elif key.startswith(("court_1_landing_", "court_2_landing_")):
                 # The recorded return closes the three exposed edges.
                 if key.endswith(("pane", "nose")):
@@ -5804,7 +5824,7 @@ def gallery_voids():
     for bay_index, bay in enumerate(court.bays):
         a, b = bay.left, bay.right
         deck(left, a, front, rear)
-        if left != x - w:
+        if left != x - w and not (cambered_bridge and bay_index == 2):
             bridge_arch(left, a, front, rear)
         left = b
         centre = (a + b) / 2

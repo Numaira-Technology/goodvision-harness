@@ -94,8 +94,15 @@ const boundsXY=new T.Vector4(...(layout.floor_bounds??[
 ]));
 const halfWidth=boundsXY.z/2,halfDepth=boundsXY.w/2,
   originX=boundsXY.x+halfWidth,originY=boundsXY.y+halfDepth;
+// Oriented slabs (the arched bridge) are tested by their world-axis extent, so
+// neighbouring pitched boxes overlap and walking across them never drops off.
+const deckBounds=floorSlabs.map(s=>{
+  const [w,x,y,z]=s.quat,[a,b,c]=s.size;
+  const m=new T.Matrix4().makeRotationFromQuaternion(new T.Quaternion(x,y,z,w).normalize()).elements;
+  return [s.pos[0],s.pos[1],abs(m[0])*a+abs(m[4])*b+abs(m[8])*c,abs(m[1])*a+abs(m[5])*b+abs(m[9])*c];
+});
 function onDeck(x,y){
-  return floorSlabs.some(s=>abs(x-s.pos[0])<=s.size[0]&&abs(y-s.pos[1])<=s.size[1]);
+  return deckBounds.some(([cx,cy,ex,ey])=>abs(x-cx)<=ex&&abs(y-cy)<=ey);
 }
 const blockers=[];
 function block(x,y,w,d=w){blockers.push({x,y,w,d})}
@@ -1233,11 +1240,16 @@ for(const [rear,panel] of (layout.court_returns||[]).entries()){
 if(byName.has('court_lower')){
   const profile=layout.bridge_soffit;
   const links=floorSlabs.filter(p=>p.name.startsWith('floor_apron_link_')).sort((a,b)=>a.pos[0]-b.pos[0]);
+  // The arched bridge brings its own rails, ties and supports as bridge_*
+  // parts, so the USD haunch and piers under link_2 would duplicate them.
+  const arched=byName.has('floor_apron_bridge_00');
   for(const p of floorSlabs){
-    const [x,y,z]=p.pos,[a,b,c]=p.size;
+    const [x,y,z]=p.pos,[a,b,c]=p.size,[qw,qx,qy,qz]=p.quat;
     if(y+b<byName.get('court_lower').pos[1]-byName.get('court_lower').size[1])continue;
-    add(cube,mat,0xd2cfc7,V(x,y,z-c-.012),V(2*a,2*b,.023));
-    if(!profile||!links.slice(1,-1).includes(p))continue;
+    // Follow the box orientation, so a pitched deck keeps its underside flush.
+    const turn=new T.Quaternion(qx,qy,qz,qw).normalize();
+    add(cube,mat,0xd2cfc7,V(0,0,-c-.012).applyQuaternion(turn).add(V(x,y,z)),V(2*a,2*b,.023),turn);
+    if(!profile||!links.slice(1,-1).includes(p)||(arched&&p.name==='floor_apron_link_2'))continue;
     const n=profile.length-1;
     for(const side of [-1,1]){
       for(const edge of [false,true]){

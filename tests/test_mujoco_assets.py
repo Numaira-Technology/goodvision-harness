@@ -113,13 +113,33 @@ def test_departure_floor_wraps_the_lift_opening_without_shrinking_the_light_map(
     xiangan_t1.departure_floor(hall)
     x0, x1, y0, y1 = xiangan_t1.ENTRANCE_VOID
     area = 0
+    court = xiangan_t1.COURT
+    # Measure the union in plan. The curved span's sloped top faces
+    # overlap a few mm at their joints and meet the flat approaches.
+    spans = []
     for slab in hall.objects:
         x, y, z = slab["pos"]
         w, d, h = slab["size"]
-        assert z + h == pytest.approx(0)
         assert x + w <= x0 or x - w >= x1 or y + d <= y0 or y - d >= y1
-        area += 4 * w * d
-    court = xiangan_t1.COURT
+        if (
+            slab["name"].startswith("floor_apron_bridge_")
+            or slab["name"] == "floor_apron_link_2"
+        ):
+            tilt = math.radians(slab.get("euler_deg", [0])[0])
+            cy = y - h * math.sin(tilt)
+            half = d * math.cos(tilt)
+            assert x - w == pytest.approx(court.bays[1].right)
+            assert x + w == pytest.approx(court.bays[2].left)
+            spans.append((cy - half, cy + half))
+        else:
+            assert z + h == pytest.approx(0)
+            area += 4 * w * d
+    spans.sort()
+    assert spans[0][0] == pytest.approx(court.front, abs=0.006)
+    assert spans[-1][1] == pytest.approx(court.rear, abs=0.006)
+    for (_, end), (start, _) in itertools.pairwise(spans):
+        assert 0 <= end - start <= 0.012
+    area += (court.bays[2].left - court.bays[1].right) * (court.rear - court.front)
     assert len(court.bays) == 4
     cut = sum(b.right - b.left for b in court.bays) * (court.rear - court.front)
     depth = importlib.import_module("gallery_court").NOTCH_DEPTH

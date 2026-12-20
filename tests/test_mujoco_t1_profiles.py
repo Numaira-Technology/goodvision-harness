@@ -832,6 +832,9 @@ def test_bridge_lifts_screen_inner_trunks_only_from_the_welcome_side():
         stop = bar["pos"][1] + bar["size"][1]
         assert stop > built.rear
         reverse = half / (126 - stop) * (126 - ty) / abs(tx)
+        # H04: the bridge mouth still opens at the same tree-relative
+        # width when the void extends further under the approach.
+        assert stop == pytest.approx(built.rear + court.LANDING_RUN, abs=0.002)
         assert 0.19 < reverse < 0.26
         # Keep the full landing and the jamb clearance when trimming the cap.
         assert parts[f"court_{i}_jamb_0_0"]["size"][2] * 2 >= 2.60
@@ -846,14 +849,14 @@ def test_bridge_lifts_screen_inner_trunks_only_from_the_welcome_side():
         for j, dy in enumerate((-0.821, 0.821)):
             flight = parts[f"court_{i}_flight_{j}"]
             assert flight["pos"][0] == pytest.approx(
-                side * (21.6 + court.RUN / 2), abs=0.002
+                side * (22.07 + court.RUN / 2), abs=0.002
             )
             assert flight["pos"][1] == pytest.approx(
                 built.front - 1.655 + dy, abs=0.002
             )
         outboard = max(abs(built.bays[i].left), abs(built.bays[i].right))
         assert outboard == pytest.approx(44.45, abs=0.002)
-        assert 21.6 + court.RUN + 2 < outboard
+        assert 22.07 + court.RUN + 2 < outboard
 
 
 def test_garden_avoids_landings_and_randomizes_only_within_beds(tmp_path):
@@ -903,9 +906,11 @@ def test_inner_flights_descend_outward_through_guarded_deck_notches():
     t1.SCENE.build(hall, rng, demo)
     parts = {p["name"]: p for p in hall.objects}
     built = court.recorded(parts)
-    front, rear = 97.168, 113.2
+    front, rear = 96.632, 115.4
+    assert court.LANDING_RUN == 1.40
+    assert rear == pytest.approx(parts["boat_spine"]["pos"][1] + 11.40)
     notch = front - 3.310
-    start, edge = 21.6, 44.45
+    start, edge = 22.07, 44.45
     assert (built.front, built.rear) == pytest.approx((front, rear), abs=0.002)
     assert [b.outward for b in built.bays] == [False, True, True, False]
     assert [b.outward for b in t1.COURT.bays] == [False, True, True, False]

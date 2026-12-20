@@ -47,7 +47,12 @@ def cameras(layout):
         result[1] = view("column", "树形柱", cx + 17, cy - 19.8, cx, cy, 7.8, 17)
     if "floor_apron_link_2" in parts:
         link = parts["floor_apron_link_2"]
-        cx, cy, _ = link["pos"]
+        # On the curved span link_2 is only the central panel. The side
+        # slab still measures the full distance between the two rims.
+        cx = link["pos"][0]
+        if "floor_apron_bridge_00" in parts:
+            link = parts["floor_apron_link_0"]
+        cy = link["pos"][1]
         result[4] = view(
             "gallery",
             "中庭连桥",

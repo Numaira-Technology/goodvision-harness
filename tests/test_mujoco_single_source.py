@@ -93,6 +93,7 @@ def test_moving_one_island_moves_visuals_and_contacts(tmp_path):
 def test_court_support_and_foot_sensor_follow_the_recorded_bridges(tmp_path):
     pytest.importorskip("pxr")
     mj = pytest.importorskip("mujoco")
+    np = pytest.importorskip("numpy")
     bridge = importlib.import_module("layout_bridge")
     recorder = importlib.import_module("record_world")
     world = importlib.import_module("world")
@@ -113,6 +114,65 @@ def test_court_support_and_foot_sensor_follow_the_recorded_bridges(tmp_path):
     assert len(result.bays) == 4
     for actual, target in zip(result.bays, t1.COURT.bays, strict=True):
         assert vars(actual) == pytest.approx(vars(target), abs=0.001)
+
+    # The curved deck stops at front/rear; each end has a flat return on floor.
+    # The rear rail carries only the rear extension, the front rail only the front.
+    def returns(prefix):
+        return {
+            n.removeprefix(prefix): p for n, p in parts.items() if n.startswith(prefix)
+        }
+
+    def span(p):  # boxes carry half-sizes; cylinders (radius, half height)
+        h = p["size"][1] if p["shape"] == "box" else 0
+        return p["pos"][1] - h, p["pos"][1] + h
+
+    front, rear = result.front, result.rear
+    mirrored = {}
+    for i, side in ((1, -1), (2, 1)):
+        near, far = returns(f"court_{i}_front_landing_"), returns(f"court_{i}_landing_")
+        assert near and near.keys() == far.keys()
+        for key, p in near.items():  # same x, z, width; only the y run differs
+            q = far[key]
+            assert all(v > 0 for v in (*p["size"], *q["size"])), key
+            assert (p["pos"][0], p["pos"][2], p["size"][0]) == pytest.approx(
+                (q["pos"][0], q["pos"][2], q["size"][0]), abs=0.001
+            ), key
+            assert abs(p["pos"][0]) + p["size"][0] < 5.1, key  # clear of x = -5.6 route
+        lows, highs = zip(*map(span, near.values()), strict=True)
+        assert max(highs) <= front + 0.03
+        assert min(lows) == pytest.approx(front - court.FRONT_LANDING_RUN, abs=0.03)
+        lows, highs = zip(*map(span, far.values()), strict=True)
+        assert min(lows) >= rear - 0.03
+        assert max(highs) == pytest.approx(rear + court.LANDING_RUN, abs=0.03)
+        rear_bar = parts[f"court_{i}_guard_{1 if i == 1 else 0}_bar_1"]
+        front_bar = parts[f"court_{i}_front_guard_bar_1"]
+        assert span(rear_bar) == pytest.approx(
+            (rear, rear + court.LANDING_RUN), abs=0.002
+        )
+        assert span(front_bar) == pytest.approx(
+            (front - court.FRONT_LANDING_RUN, front), abs=0.002
+        )
+        for bar in (front_bar, rear_bar):
+            assert side * bar["pos"][0] > 0
+            assert abs(bar["pos"][0]) == pytest.approx(
+                court.BRIDGE_HALF - 0.172, abs=0.001
+            )
+        mirrored[side] = {k: (*p["pos"], *p["size"]) for k, p in near.items()}
+    assert mirrored[-1].keys() == mirrored[1].keys()
+    for key, (x, y, z, *size) in mirrored[-1].items():  # mirror across x = 0
+        assert mirrored[1][key] == pytest.approx((-x, y, z, *size), abs=0.001), key
+    # H03/H04: each bronze return spans 0.43-0.49 of the clear half-width. Measure
+    # the built boxes (x extent, as seen from a camera on axis), not the constants.
+    clear = (
+        parts["bridge_rail_r_00_bar_1"]["pos"][0]
+        - parts["bridge_rail_l_00_bar_1"]["pos"][0]
+    ) / 2
+    assert clear > 0
+    for i in (1, 2):
+        for prefix in (f"court_{i}_front_landing_", f"court_{i}_landing_"):
+            for k in (0, 1):
+                turn = parts[f"{prefix}turn_{k}"]
+                assert 0.43 <= 2 * turn["size"][0] / clear <= 0.49, (prefix, k)
     spec = mj.MjSpec.from_string("""
     <mujoco>
       <worldbody>
@@ -131,6 +191,22 @@ def test_court_support_and_foot_sensor_follow_the_recorded_bridges(tmp_path):
             name = f"court_{i}_{piece}"
             assert names["layout_" + name] == parts[name]["id"]
     d = mj.MjData(model)
+    mj.mj_forward(model, d)
+    # Nothing blocks a walker on the bridge, front return to rear return.
+    start = front - court.FRONT_LANDING_RUN - 1.0
+    for x in (-1.9, 0.0, 1.9):
+        hit = np.array([-1], np.int32)
+        length = mj.mj_ray(
+            model,
+            d,
+            np.array([x, start, 0.66]),
+            np.array([0.0, 1.0, 0.0]),
+            None,
+            True,
+            -1,
+            hit,
+        )
+        assert length < 0, (x, model.geom(hit[0]).name)
 
     def touches(x, z, y=110):
         d.qpos[:3] = [x, y, z + 0.039]
@@ -140,8 +216,47 @@ def test_court_support_and_foot_sensor_follow_the_recorded_bridges(tmp_path):
     for x in (-30.25, 30.25):
         assert not touches(x, 0)
         assert touches(x, -court.DROP)
-    for x in (-49, 0, 49):
+
+    def deck(y):
+        # Parabolic centre deck between front and rear; flat floor elsewhere.
+        t = (y - front) / (rear - front)
+        return 4 * t * (1 - t) * court.BRIDGE_RISE if 0 < t < 1 else 0.0
+
+    # The centre span is raised at y = 110; the side spans stay on the floor.
+    assert deck(110) > 0.01
+    assert not touches(0, deck(110) + 0.1)
+    for x in (-49, 49):
         assert touches(x, 0)
+
+    # Downward rays along the centre line follow the parabola, including at
+    # the slab joints and on the approaches (rails and piers sit off x = 0
+    # or above the ray start, so the first hit is the deck or the floor).
+    n = court.BRIDGE_BAYS
+    ts = [k / n for k in range(n + 1)] + [(k + 0.5) / n for k in range(n)]
+    ys = [front + t * (rear - front) for t in ts]
+    ys += [110, front - 3, front - 0.5, front + 0.01, rear - 0.01, rear + 0.5, rear + 3]
+    # Group 5 excludes the probe sphere from the next downward ray.
+    floor_only = np.array([0, 0, 0, 0, 0, 1], np.uint8)
+    top = court.BRIDGE_RISE + 1.0
+    for y in ys:
+        hit = np.array([-1], np.int32)
+        length = mj.mj_ray(
+            model,
+            d,
+            np.array([0.0, y, top]),
+            np.array([0.0, 0.0, -1.0]),
+            floor_only,
+            True,
+            -1,
+            hit,
+        )
+        assert length > 0, y
+        assert top - length == pytest.approx(deck(y), abs=0.005), (
+            y,
+            model.geom(hit[0]).name,
+        )
+        assert touches(0, top - length, y), y
+        assert not touches(0, top - length + 0.01, y), y
     lip = round(t1.COURT.front - court.NOTCH_DEPTH, 3)
     for side in (-1, 1):
         # Side deck by the outer edge of the inner opening.

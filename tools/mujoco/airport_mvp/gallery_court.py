@@ -8,7 +8,7 @@ No claim about the onward route, operation of lifts or moving stairs.
 
 from dataclasses import dataclass
 from itertools import pairwise
-from math import atan2, degrees, hypot
+from math import atan2, ceil, cos, degrees, hypot, sin
 
 # H03/H04 and G03. Estimate the section from handrail height as well
 # as the projection of the opening. Keep the through-column clear of
@@ -16,8 +16,22 @@ from math import atan2, degrees, hypot
 BRIDGE_HALF = 2.40
 # H05 shows a projecting bridge entrance on solid floor with a short
 # transverse return. H04 constrains its reach relative to the void.
-LANDING_RUN = 3.60
-TURN_WIDTH = 1.39
+LANDING_RUN = 1.40
+# V13 (oblique) shows the same bronze rail overlapping solid floor at the
+# front end too. Estimate from the two front corners in V13 at 40.5 and 41.5 s.
+FRONT_LANDING_RUN = 1.70
+# Approximate the T05 bridge profile with a parabola, z = RISE * 4t(1-t) along
+# the span, on a slab BRIDGE_THICKNESS thick. G03 shows slim supports under it.
+BRIDGE_RISE = 0.42
+BRIDGE_THICKNESS = 0.50
+BRIDGE_BAYS = 15
+# A few millimetres of overlap cover rounding at the slab joints.
+BRIDGE_OVERLAP = 0.004
+BRIDGE_NODE_Z = -2.1  # lower node of the supports, well above the lower floor
+BRONZE_OFFSET = 0.172  # bronze rail line inboard of the glass line, unsigned
+# H03/H04: each transverse bronze return spans ~46% of the clear half-width
+# between the bronze lines. Round to an even mm so the half-extent stays whole mm.
+TURN_WIDTH = round(0.46 * (BRIDGE_HALF - BRONZE_OFFSET) * 500) / 500
 SHAFT_HALF_WIDTH = 1.22
 SHAFT_HEAD = 4.48
 # G03: the white face alone is a little under half the adjacent lift
@@ -136,6 +150,9 @@ def plan(axis, fx):
     edge = fx + 32
     # The inner flights descend outward, parallel to the central tree row
     # (BV1bBsw6HE96 85 s looking along -X; G03, T05).
+    # H03/H04 constrain opposite faces of the inner lifts. T05 separates
+    # the lift from the trunk in profile. Preserve the 0.17 m landing
+    # between the side of the shaft and the top of the flight.
     west = (
         Bay(
             round(edge - 17.02, 3),
@@ -143,13 +160,13 @@ def plan(axis, fx):
             round(edge - 11.03, 3),
             round(edge - 14.97, 3),
         ),
-        Bay(inner_edge, -BRIDGE_HALF, -20.09, -21.60, 1.34, 5.78, outward=True),
+        Bay(inner_edge, -BRIDGE_HALF, -20.56, -22.07, 1.34, 5.91, outward=True),
     )
     east = tuple(
         Bay(-b.right, -b.left, -b.lift, -b.stairs, b.half_width, b.head, b.outward)
         for b in reversed(west)
     )
-    return Court(axis - 6.832, axis + 9.20, west + east)
+    return Court(axis - 7.368, axis + 11.40, west + east)
 
 
 def recorded(parts):
@@ -193,7 +210,9 @@ def recorded(parts):
     return Court(front, rear, tuple(bays))
 
 
-def _rail(hall, name, x, y, xx, yy, *, centre):
+def _rail(hall, name, x, y, xx, yy, *, centre, first=True, last=True):
+    """`first`/`last`: place the end posts. Drop one where another rail
+    already stands a post at that joint."""
     along = x == xx
     bronze = along and x in centre
     length = hypot(xx - x, yy - y)
@@ -211,12 +230,12 @@ def _rail(hall, name, x, y, xx, yy, *, centre):
 
     box("_pane", 0.683 if bronze else 0.587, 0.03, 1.308 if bronze else 1.046, PANES)
     box("_foot", 0.06, 0.092, 0.12, INOX)
-    offset = (0.172 if x < 0 else -0.172) if bronze else 0
+    offset = (BRONZE_OFFSET if x < 0 else -BRONZE_OFFSET) if bronze else 0
     metal = BRONZE if bronze else INOX
     for j, h in enumerate((0.301, 0.937) if bronze else (0.356, 1.132)):
         box(f"_bar_{j}", h, 0.052, 0.054, metal, offset)
     count = max(1, round(length / 1.45))
-    for j in range(count + 1):
+    for j in range(0 if first else 1, count + 1 if last else count):
         hall.cylinder(
             name + f"_post_{j}",
             x + (xx - x) * j / count + offset,
@@ -312,14 +331,18 @@ def _descent(hall, stem, bay, front):
             inclined(f"rubber_{j}_{k}", cx + edge, 0.963, 0.091, 0.061, DARK, "railing")
 
 
-def _landing(hall, stem, x, rim, end):
+def _landing(hall, stem, x, rim, end, *, front=False):
     """H04, H05. End the handrails outside the walking line, then return
     to the transverse glass guard. Use the same boxes for physics and USD.
+
+    `end` lies beyond `rim` along +y (rear) or -y (front=True, named
+    `front_landing_`), so lengths use abs() to keep half-sizes positive.
     """
     side = 1 if x > 0 else -1
-    inside = x - side * 0.172
+    inside = x - side * BRONZE_OFFSET
     outside = inside + side * TURN_WIDTH
-    name = stem + "landing_"
+    name = stem + ("front_landing_" if front else "landing_")
+    reach = abs(end - rim) / 2
     for k, z in enumerate((0.301, 0.937)):
         hall.box(
             name + f"turn_{k}",
@@ -331,14 +354,14 @@ def _landing(hall, stem, x, rim, end):
         hall.box(
             name + f"back_{k}",
             (outside, (end + rim) / 2, z),
-            (0.026, (end - rim) / 2, 0.027),
+            (0.026, reach, 0.027),
             *BRONZE,
             cls="railing",
         )
     hall.box(
         name + "pane",
         (outside, (end + rim) / 2, 0.575),
-        (0.015, (end - rim) / 2, 0.55),
+        (0.015, reach, 0.55),
         *PANES,
         cls="railing",
     )
@@ -361,11 +384,135 @@ def _landing(hall, stem, x, rim, end):
         )
 
 
+def _member(hall, name, p, q, half, look):
+    """A slim square-section bar from p to q, in an x-z or a y-z plane."""
+    dx, dy, dz = (b - a for a, b in zip(p, q, strict=True))
+    length = hypot(dx, dy, dz)
+    if dx:
+        euler, size = (0, -degrees(atan2(dz, dx)), 0), (length / 2, half, half)
+    else:
+        euler, size = (degrees(atan2(dz, dy)), 0, 0), (half, length / 2, half)
+    centre = tuple((a + b) / 2 for a, b in zip(p, q, strict=True))
+    hall.box(name, centre, size, *look, euler_deg=euler, cls="bulkhead")
+
+
+def _bridge_nodes(near, far):
+    for i in range(BRIDGE_BAYS + 1):
+        t = i / BRIDGE_BAYS
+        yield near + (far - near) * t, 4 * BRIDGE_RISE * t * (1 - t)
+
+
+def _bridge_chords(near, far):
+    for i, ((y0, z0), (y1, z1)) in enumerate(pairwise(_bridge_nodes(near, far))):
+        dy, dz = y1 - y0, z1 - z0
+        yield (
+            i,
+            (y0 + y1) / 2,
+            (z0 + z1) / 2,
+            hypot(dy, dz) / 2 + BRIDGE_OVERLAP,
+            atan2(dz, dy),
+        )
+
+
+def bridge_deck(hall, left, right, near, far):
+    """Shift the slabs along their normals so the walking surface follows
+    the T05 profile. The middle slab carries the span identifier."""
+    mid, half = (left + right) / 2, (right - left) / 2
+    thick = BRIDGE_THICKNESS / 2
+    for i, y, z, chord, a in _bridge_chords(near, far):
+        tilt = (degrees(a), 0, 0)
+        name = (
+            "floor_apron_link_2"
+            if i == BRIDGE_BAYS // 2
+            else f"floor_apron_bridge_{i:02d}"
+        )
+        hall.box(
+            name,
+            (mid, y + thick * sin(a), z - thick * cos(a)),
+            (half, chord, thick),
+            "stone_floor",
+            euler_deg=tilt,
+            cls="floor",
+        )
+
+
+def _bridge_fittings(hall, left, right, near, far):
+    """G03 and T05. The rail follows the deck, with two V braces below."""
+    mid = (left + right) / 2
+    for i, y, z, chord, a in _bridge_chords(near, far):
+        tilt = (degrees(a), 0, 0)
+        for side, x in (("l", left), ("r", right)):
+            inward = BRONZE_OFFSET if x < mid else -BRONZE_OFFSET
+            stem = f"bridge_rail_{side}_{i:02d}"
+            for key, dx, h, w, height, look in [
+                ("_pane", 0, 0.683, 0.015, 0.654, PANES),
+                ("_foot", 0, 0.06, 0.046, 0.06, INOX),
+                ("_bar_0", inward, 0.301, 0.026, 0.027, BRONZE),
+                ("_bar_1", inward, 0.937, 0.026, 0.027, BRONZE),
+            ]:
+                hall.box(
+                    stem + key,
+                    (x + dx, y, z + h),
+                    (w, chord, height),
+                    *look,
+                    euler_deg=tilt,
+                    cls="railing",
+                )
+    for side, x in (("l", left), ("r", right)):
+        for j, (y, z) in enumerate(_bridge_nodes(near, far)):
+            hall.cylinder(
+                f"bridge_rail_{side}_post_{j:02d}",
+                x + (BRONZE_OFFSET if x < mid else -BRONZE_OFFSET),
+                y,
+                0.024,
+                0.94,
+                *BRONZE,
+                z0=z,
+                cls="railing",
+            )
+
+    def anchor(t, x=mid):
+        """A point just inside the slab above the underside at station t."""
+        slope = 4 * BRIDGE_RISE * (1 - 2 * t) / (far - near)
+        z = 4 * BRIDGE_RISE * t * (1 - t) - BRIDGE_THICKNESS * hypot(1, slope)
+        return x, near + (far - near) * t, z + 0.05
+
+    nodes = [(mid, near + (far - near) * t, BRIDGE_NODE_Z) for t in (0.30, 0.70)]
+    for k, t in enumerate((0.30, 0.70)):
+        for side, x in (("l", left + 0.4), ("r", right - 0.4)):
+            _member(
+                hall,
+                f"bridge_strut_{k}_{side}",
+                anchor(t, x),
+                nodes[k],
+                0.07,
+                ("plaster",),
+            )
+    for k, (t, node) in enumerate(zip((0.06, 0.94), nodes, strict=True)):
+        _member(hall, f"bridge_tie_{k}", anchor(t), node, 0.03, INOX)
+    _member(hall, "bridge_tie_link", *nodes, 0.03, INOX)
+
+
+RETURN_INSET = 2.0
+RETURN_HALF_THICKNESS = 0.146
+
+
+def lower_half_span(court):
+    # Keep the end walls at least 3 m beyond the outermost well, flights
+    # included, so the lower floor still supports moved openings.
+    reach = max(
+        max(abs(b.left), abs(b.right), abs(b.stairs) + (RUN if b.outward else 0))
+        for b in court.bays
+    )
+    return max(95, ceil(reach + 3 + RETURN_INSET + RETURN_HALF_THICKNESS))
+
+
 def fit(hall, court, axis):
+    half = lower_half_span(court)
     hall.box(
         "court_lower",
         (0, axis, -DROP - 0.107),
-        (95, 22.5, 0.107),
+        (half, 22.5, 0.107),
         "panel",
         ".43 .417 .38 1",
         cls="floor",
@@ -373,15 +520,15 @@ def fit(hall, court, axis):
     for j, sign in enumerate((-1, 1)):
         hall.box(
             f"court_end_{j}",
-            (93 * sign, axis, -3.427),
-            (0.146, 21, 2.797),
+            ((half - RETURN_INSET) * sign, axis, -3.427),
+            (RETURN_HALF_THICKNESS, 21, 2.797),
             "plaster",
             cls="wall",
         )
         hall.box(
             f"court_wall_{j}",
             (0, axis + (21.2 if j else -20), -3.5),
-            (95, 0.136, 2.755),
+            (half, 0.136, 2.755),
             "plaster",
             cls="wall",
         )
@@ -391,10 +538,33 @@ def fit(hall, court, axis):
             centre = (court.bays[1].right, court.bays[2].left)
             x, y, xx, yy = line
             if x == xx and x in centre:
-                # Carry the paired bronze rails past the rim, leaving the
-                # landing underneath as part of the ordinary floor slab.
-                yy += LANDING_RUN
-                _landing(hall, stem, x, court.rear, yy)
+                # The bronze rails run on past both rims over the flat floor.
+                # bridge_deck rails the arch between them and stands the
+                # joint posts, so these two start or end without one.
+                end, start = yy + LANDING_RUN, y - FRONT_LANDING_RUN
+                _landing(hall, stem, x, court.rear, end)
+                _landing(hall, stem, x, court.front, start, front=True)
+                _rail(
+                    hall,
+                    stem + f"guard_{j}",
+                    x,
+                    yy,
+                    xx,
+                    end,
+                    centre=centre,
+                    first=False,
+                )
+                _rail(
+                    hall,
+                    stem + "front_guard",
+                    x,
+                    start,
+                    xx,
+                    y,
+                    centre=centre,
+                    last=False,
+                )
+                continue
             _rail(hall, stem + f"guard_{j}", x, y, xx, yy, centre=centre)
         _lift(hall, stem, bay, court.front + 1.505)
         _descent(hall, stem, bay, court.front)
@@ -416,6 +586,10 @@ def fit(hall, court, axis):
                 "plaster",
                 cls="bulkhead",
             )
+
+    _bridge_fittings(
+        hall, court.bays[1].right, court.bays[2].left, court.front, court.rear
+    )
 
 
 def soffit(samples=64):
