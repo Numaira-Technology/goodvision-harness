@@ -1240,6 +1240,10 @@ for name, p in parts.items():
         if name.startswith("ceiling_oar_") and p["class"] == "luminaire" and z > 16:
             ob.hide_render = True
     elif name.startswith("column_") and p["class"] == "column":
+        # The recorded west bearing now ends in the folded soffit. Older
+        # recordings place it past the liner under the raised boat.
+        if name == "column_6_0" and y < roof_liner.DEPTH:
+            continue
         if recorded_ridge and name.split("_")[1] in {"7", "9", "11", "13", "15", "17"}:
             continue
         if p["shape"] == "cylinder" and z > 1.5:

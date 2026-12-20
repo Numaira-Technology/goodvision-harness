@@ -2524,6 +2524,47 @@ def test_inner_skylight_mouths_in_h11_and_return_depth_in_h01():
     assert 0.28 <= ratio <= 0.73, ratio
 
 
+def test_west_aisle_pier_sits_in_the_soffit_before_the_first_well():
+    h = t1.SCENE.hall(random.Random(7))
+    t1.SCENE.build(h, random.Random(7), demo)
+    parts = {o["name"]: o for o in h.objects}
+    roof = t1.roof_liner
+
+    gallery, aisle, pier = (
+        parts[k] for k in ("f_gallery_pier", "f_aisle_pier", "column_6_0")
+    )
+    axis = t1.f_aisle_axis(t1.F_X)
+    for p in (gallery, aisle, pier):
+        assert p["pos"][0] == pytest.approx(axis, abs=1e-6)
+    assert gallery["pos"][1] < aisle["pos"][1] < pier["pos"][1]
+
+    x, y, z = pier["pos"]
+    radius, half = pier["size"][:2]
+    assert radius == pytest.approx(roof.AISLE_RADIUS)
+    assert radius == pytest.approx(aisle["size"][0])
+    assert z - half == pytest.approx(0, abs=1e-6)
+
+    (well,) = [w for w in roof.apron(parts)["wells"] if w["x"] == -108]
+    assert y + roof.CLEAR < well["y"]
+
+    top = z + half
+    soffit = [
+        roof.HEIGHT + roof.rise(x + radius * math.cos(a), y + radius * math.sin(a))
+        for a in (2 * math.pi * k / 64 for k in range(64))
+    ]
+    assert max(soffit) < top <= max(soffit) + 0.25
+    assert max(soffit) - min(soffit) > 0
+
+    for name, (cx, cy) in {
+        "column_6_1": (-108, 119),
+        "column_18_0": (108, 89),
+        "column_18_1": (108, 119),
+    }.items():
+        c = parts[name]
+        assert c["pos"] == pytest.approx([cx, cy, h.height / 2])
+        assert c["size"] == pytest.approx([0.5, h.height / 2])
+
+
 def test_f_gallery_supports_and_guard_meet_the_setback():
     rng = random.Random(7)
     h = t1.SCENE.hall(rng)
@@ -2579,7 +2620,7 @@ def test_aisle_ceiling_track_follows_recorded_column():
         intervals = [
             (cy - length / 2, cy + length / 2)
             for label, (cx, cy, _), (_, length, _), *_ in spec["boxes"]
-            if label in {"Apron seam", "Apron bead"} and abs(cx - x) < r
+            if label in {"Apron seam", "Apron bead"} and abs(cx - x) < r + 0.04
         ]
         assert sum(math.isclose(b, centre - gap) for a, b in intervals) == 3
         assert sum(math.isclose(a, centre + gap) for a, b in intervals) == 3

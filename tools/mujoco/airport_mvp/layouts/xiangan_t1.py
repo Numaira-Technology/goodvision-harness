@@ -816,6 +816,24 @@ def columns(hall: Hall, island_xs: list[float]) -> None:
             )
         elif i in (0, len(lines) - 1):
             for j, side in enumerate((-1, 1)):
+                if i == 0 and j == 0:
+                    # Door 4 at 02:19/02:24 and F04 show the last west
+                    # shaft meeting the soffit before the short well. A
+                    # second post on the symmetric grid doubles it in F04.
+                    px, py = f_aisle_axis(island_xs[0]), COLUMN_YS[-1] + 5.45
+                    # Embed the full circular head into the sloping liner.
+                    top = roof_liner.HEIGHT + roof_liner.rise(px, py) + 0.20
+                    hall.cylinder(
+                        f"{key}_{j}",
+                        px,
+                        py,
+                        roof_liner.AISLE_RADIUS,
+                        top,
+                        "plaster",
+                        WHITE,
+                        cls="column",
+                    )
+                    continue
                 y = BOAT_AXIS_Y + side * COURT_EDGE_DY
                 hall.cylinder(
                     f"{key}_{j}", x, y, 0.5, hall.height, "plaster", WHITE, cls="column"
@@ -846,9 +864,16 @@ def f_tail_pier(hall: Hall, fx: float) -> None:
     )
 
 
+def f_aisle_axis(fx: float) -> float:
+    # Shared by the mezzanine and both high bearings. The offset from
+    # the skylight centreline is a multiview estimate, not a survey.
+    return fx - ISLAND_PITCH_M / 2 - 0.35
+
+
 def f_aisle_pier(hall: Hall, fx: float) -> None:
-    """F's rear aisle pier, once Blender-only: roof_liner places it."""
-    x, y = roof_liner.aisle_post(fx, pillar_stations(fx)[-1])
+    """The middle west bearing sits beside the ceiling joint."""
+    _, y = roof_liner.aisle_post(fx, pillar_stations(fx)[-1])
+    x = f_aisle_axis(fx)
     hall.cylinder(
         "f_aisle_pier",
         x,
@@ -1124,7 +1149,8 @@ def f_gallery_extension(
     """F04's gallery beyond the measured slab's right edge x1, on a soffit
     and a pier; returns the new outer x and far y. All sizes estimated from
     F04, not surveyed."""
-    right, far = x1 + 3.91, y1 - 3.16
+    centre = f_aisle_axis(F_X)
+    right, far = centre + 0.662, y1 - 3.16
     top, bottom, soffit = z + 0.65, z - 0.01, z - 0.386
     hall.box(
         "f_gallery_slab",
@@ -1143,8 +1169,8 @@ def f_gallery_extension(
     )
     hall.cylinder(
         "f_gallery_pier",
-        right - 0.662,
-        far - 1.454,
+        centre,
+        far - 1.89,
         0.589,
         soffit,
         "plaster",
