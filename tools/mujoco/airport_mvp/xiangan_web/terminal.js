@@ -35,6 +35,7 @@ function interiorRoof(source,liner){
   const deck=source.find(p=>/^ceiling_\d+$/.test(p.name)&&!p.quat[1]&&
     p.pos[1]-p.size[1]<liner.depth&&p.pos[1]+p.size[1]>liner.depth);
   const court=layout.court_returns;
+  const spineY=court&&source.find(p=>p.name==='boat_spine')?.pos[1];
   const join=court?court[0].outer-liner.depth:deck?1:0,edge=liner.depth+join;
   for(const p of source){
     const [x,y,z]=p.pos;
@@ -49,6 +50,9 @@ function interiorRoof(source,liner){
         continue;
       }
     }
+    // The front court return continues the liner to the timber rim.
+    // Its predecessor's infill and end caps otherwise hang below that slope.
+    if(spineY!=null&&y>0&&y<spineY&&z>liner.height&&p.name.startsWith('ceiling_oar_'))continue;
     const shoulder=p.name.startsWith('ceiling_oar_')&&p.class==='ceiling'&&
       !p.quat[3]&&p.size[1]>1&&y+p.size[1]>edge;
     if((/^ceiling_\d+$/.test(p.name)||p.name==='skylight_glazing'||shoulder)&&

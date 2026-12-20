@@ -180,7 +180,7 @@ def _bearing_profile(x, rear, axis, length=125.0):
         # The straight joint in H01 and H11 runs into the higher F04
         # ceiling. Spread the change over two bays to avoid a second dip.
         ax = abs(x)
-        target = 16.68 + 4.64 * smooth((ax - CENTRE_AXIS) / (72 - CENTRE_AXIS))
+        target = 16.68 + 5.42 * smooth((ax - CENTRE_AXIS) / (72 - CENTRE_AXIS))
         z = target + (z - target) * smooth((ax - 96) / 18)
     return x, axis + (1 if rear else -1) * reach * scale, z
 
@@ -253,8 +253,11 @@ def section(x, rear, axis, inner, lower, length=125.0):
     y = axis + (depth if rear else -depth)
     inner_z = crest + (trough - crest) * dip**power
     z = z * (1 - blend) + inner_z * blend
-    z = min(z, root[2] - 0.43, RIDGE - 0.68)
     z += (6.95 - z) * hang
+    # F02/F04: the outer crest clears the F canopy on both banks.
+    # Keep the second trough at the fork and ease out before the end.
+    z += 2.10 * smooth((radius - 54) / 18) * (1 - smooth((radius - 90) / 20))
+    z = min(z, root[2] - 0.43, RIDGE - 0.68)
     # Delayed return on both banks: the tips descend to the trough later.
     z += (
         (1.45 if rear else 0.64)

@@ -2815,3 +2815,29 @@ def test_check_in_soffit_does_not_follow_the_wave_of_the_free_tips(
     slope, intercept = statistics.linear_regression(*zip(*pts, strict=True))
     worst = max(abs(v - (intercept + slope * u)) for u, v in pts)
     assert worst <= limit, worst
+
+
+def test_f_island_outer_crest_in_departure_views():
+    # Approximate rows of the lower silhouette in F02 and F04, scaled to
+    # 1200x1600 and 1664x936. Allow for the uncertain poses and occlusion.
+    parts = _recorded_boat_parts()
+    tips = []
+    for name, rib in parts.items():
+        if not name.startswith("boat_batten_l_"):
+            continue
+        x, y, z = rib["pos"]
+        if -80 < x < -65:
+            angle = math.radians(rib["euler_deg"][0])
+            half = rib["size"][1]
+            tips.append((x, y + half * math.cos(angle), z + half * math.sin(angle)))
+    for eye, forward, focal_px, horizon, row, tolerance in (
+        ((-102.696, 32.72, 1.806), (0.488928, 0.872324), 1432.9, 1077.54, 735, 65),
+        ((-102.372, 34.324, 1.799), (0.26125, 0.96527), 838.45, 639.74, 437, 35),
+    ):
+        ex, ey, ez = eye
+        dx, dy = forward
+        crest = min(
+            horizon - focal_px * (z - ez) / (dx * (x - ex) + dy * (y - ey))
+            for x, y, z in tips
+        )
+        assert crest == pytest.approx(row, abs=tolerance)
