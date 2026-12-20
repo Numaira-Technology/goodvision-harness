@@ -11,8 +11,7 @@ from math import atan2, cos, degrees, dist, radians, sin, sqrt
 from court_portal import GALLERY_SEAM_Z, gallery_joint
 
 # H04 constrains the visible crotch relative to the transverse column
-# pitch. H03 constrains the low ends of the two banks. These are model
-# parameters, independent of the height of the exterior glass.
+# pitch. H03 constrains the low ends of the two banks.
 # H03/H04 show a deep white face above the underside and daylight
 # between that underside and the free timber tips. Keep the bearing
 # datum separate from the depth of the box above it. T04 constrains
@@ -217,13 +216,10 @@ def section(x, rear, axis, inner, lower, length=125.0):
         t *= 0.893
     else:
         z -= 0.633 * t
-    # Each bank has its own headroom below the apron. Projected in
-    # opposite directions, the two free edges rise above different rims.
     blend = 1 - smooth((abs(x) - CENTRE_AXIS) / (45 - CENTRE_AXIS))
     # T04/T13: the gap opens gradually as the ribs sweep down toward
     # the fork. A constant slot followed by a short flare pinches the
-    # daylight opening when viewed along the spine. The two banks have
-    # different sills, but meet the same crest in the middle of the bay.
+    # daylight opening when viewed along the spine.
     trough, power = (7.32, 1.26) if rear else (8.10, 1.14)
     crest = 13.74
     dip = min(1.0, max(0.0, (10.0 - lower) / 4.5))
@@ -257,6 +253,18 @@ def section(x, rear, axis, inner, lower, length=125.0):
     depth *= 1 - 0.28 * smooth((radius - 11) / 21) * (
         1 - smooth((radius - CENTRE_AXIS) / (34 - CENTRE_AXIS))
     )
+    # T04 and T13: the pairs open gradually towards the first fork.
+    # Keep both banks symmetric in plan, joining the existing return at 18 m.
+    reach = min(1.0, max(0.0, radius / 18))
+    depth = 2.43 + (depth - 2.43) * smooth(reach**1.65)
+    # Keep the flank opening at the V hangers (T04/T13/T01).
+    depth += 0.14 * smooth(radius / 8) * (1 - smooth((radius - 8) / 4))
+    # H03 and H04 see opposite sides of each tip. The central opening
+    # stays narrow in the T04 up-view before flaring into the shoulders.
+    if radius < 13.1:
+        # T04: flare gently until the first pair of frames, then open faster.
+        crown_depth = 2.635 + 0.00095 * radius**2 + 0.014 * max(0.0, radius - 4.4) ** 2
+        depth = crown_depth + (depth - crown_depth) * smooth((radius - 8) / 5.1)
     y = axis + (depth if rear else -depth)
     inner_z = crest + (trough - crest) * dip**power
     z = z * (1 - blend) + inner_z * blend
@@ -278,13 +286,24 @@ def section(x, rear, axis, inner, lower, length=125.0):
         * smooth((radius - 7) / 10)
         * (1 - smooth((radius - 17) / 5))
     )
+    # Increase the fall gradually through the shoulders of the fan.
+    # Both banks share the arc until they meet the outer wing profile.
+    if radius < 18:
+        curvature = 0.0097 + 0.0041 * smooth((radius - 8) / 6)
+        crown = 14.08 - curvature * radius**2
+        crown += 0.045 if rear else -0.045
+        z = crown + (z - crown) * smooth((radius - 8) / 10)
+    # T01/T04/T13, H03/G08: wider and taller blades over the centre on both
+    # banks, full within 10 m and back to 1 by 22 m.
+    centre_gain = 1 - smooth((radius - 10) / 12)
     height = (1 + 0.514 * t) * (1 + 0.69 * cheek) * depth_growth(x)
+    height *= 1 + 0.45 * centre_gain
     # T05: the rear wing stays deep as it turns past the tree, then
     # narrows to the same exposed 18 cm section visible in H14.
     taper_end = WING_END if rear else 30
     wing = smooth((radius - 22) / (taper_end - 22)) * (1 - smooth((radius - 37) / 13))
     height += (0.80 - height) * wing
-    return root, (x, y, z), 1 + 0.25 * t, height
+    return root, (x, y, z), (1 + 0.25 * t) * (1 + 0.25 * centre_gain), height
 
 
 SECTION_DEPTH_FACTOR = 1.745

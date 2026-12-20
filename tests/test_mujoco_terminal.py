@@ -431,7 +431,8 @@ def _assert_paired_bank(by_name: dict, k: int, side: int, pitches: list[float]) 
     spec = xiangan.ISLAND
     assert spec.paired_intakes and spec.compact_bays
     assert spec.counter_pitch == spec.pier_pitch_m == pytest.approx(1.826)
-    assert spec.counter_face_m == 4.19
+    assert spec.counter_face_m == 5.75
+    assert spec.queue_depth == 4.5
     s = hall.SIDE[side]
     count = 11 if side < 0 else 12
     prefix = f"island_{k}_desk_{s}_"
@@ -503,7 +504,8 @@ def test_islands_have_the_photographed_dimensions(tmp_path: Path, seed: str) -> 
             face = desks[0]["pos"][0] + side * desks[0]["size"][0]
             front = by_name[f"island_{k}_post_{hall.SIDE[side]}_0_0"]["pos"][0]
             depth = abs(front - face)
-            assert 4.5 <= depth <= 7.6, (
+            # T1's 4.5 m sits on the bound; allow only the layout's mm rounding.
+            assert 4.5 - 1e-6 <= depth <= 7.6, (
                 f"seed {seed}: island {k} queue is {depth:.2f} m deep; ACRP 25 "
                 "and the photos give 4.5-7.6 m (Hall.queue_depth)"
             )
@@ -517,6 +519,57 @@ def test_islands_have_the_photographed_dimensions(tmp_path: Path, seed: str) -> 
             f"seed {seed}: {aisle:.2f} m between the queues of islands {left} and "
             f"{right}; ACRP 25 asks at least 3.7 m of cross-circulation"
         )
+
+
+T1_SEEDS = [f"xiangan-t1-{seed}" for seed in range(4)]
+
+
+@pytest.mark.parametrize("seed", T1_SEEDS)
+def test_t1_walking_lanes_keep_off_the_robot_and_the_stanchions(
+    tmp_path: Path, seed: str
+) -> None:
+    """Islands 27 m apart leave a narrow aisle: its lane sits 1.6-2.6 m from the
+    robot's centre line, clear of the queue posts. Wider aisles and the central
+    special passage keep their lanes."""
+    geoms, _, actors = generate(tmp_path, seed)
+    posts = ObstacleIndex(
+        departure_level([o for o in geoms if o["class"] == "stanchion"])
+    )
+    xs = xiangan.island_positions()
+    loops = {}
+    for actor in actors:
+        if actor["kind"] == "loop":
+            loops[int(actor["name"].split("_")[1])] = actor["path"]
+
+    narrow = []
+    for i, (west, east) in enumerate(itertools.pairwise(xs)):
+        aisle = (west + east) / 2 + (-5.6 if i == 2 else 0.0)
+        path = loops[2 + i]  # the first two loops are the landside and far aisles
+        left, right = path[0][0], path[1][0]
+        centre = (west + east) / 2
+        if i == 2:  # the special passage, opposite the C/D service counter
+            expected = (centre + 5.35, centre + 6.75)
+        elif east - west == pytest.approx(27.0):
+            expected = (aisle - 2.6, aisle - 1.6)
+        else:
+            expected = (aisle - 3.2, aisle - 1.8)
+        assert (left, right) == pytest.approx(expected), f"aisle {i}"
+        if not east - west == pytest.approx(27.0):
+            continue
+        narrow.append(i)
+        # Robot centre line to the lane's near and far edges.
+        assert aisle - right == pytest.approx(1.6)
+        assert aisle - left == pytest.approx(2.6)
+        y0, y1 = path[0][1], path[2][1]
+        for x in (left, right, aisle):
+            for k in range(int((y1 - y0) / 0.2) + 1):
+                distance, name = posts.nearest(x, y0 + 0.2 * k)
+                need = CLEARANCE_M if x == aisle else people.BODY_RADIUS_M
+                assert distance >= need, (
+                    f"seed {seed}: aisle {i} lane x={x:.2f} is {distance:.2f} m "
+                    f"from {name}; keep {need} m"
+                )
+    assert narrow == [1, 3]
 
 
 # The standard holds the hall as designed, so no "-vary" seeds: a training

@@ -13,8 +13,9 @@ def cameras(layout):
     head = next(
         (p for name, p in reversed(parts.items()) if name.endswith("_pod_wall")), floor
     )
-    fx, fy, _ = head["pos"]
-    dx, dy, _ = parts.get(head["name"].replace("pod_wall", "desk_e_0"), floor)["pos"]
+    stem = head["name"].replace("pod_wall", "")
+    fx, fy, _ = (parts.get("column_0_2", head) if stem == "island_5_" else head)["pos"]
+    dx, dy, _ = parts.get(stem + "desk_e_0", floor)["pos"]
 
     # 36 mm sensor, measured from the eye to a target at the anchor.
     def view(key, title, ex, ey, tx, ty, tz, lens):

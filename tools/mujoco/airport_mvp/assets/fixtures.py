@@ -48,11 +48,22 @@ def workstation(kit: Builder, key, side, face, y):
 
 
 def counter(
-    kit: Builder, key, side, face, y, lane, half, n, low_intake=False, shared=0
+    kit: Builder,
+    key,
+    side,
+    face,
+    y,
+    lane,
+    half,
+    n,
+    low_intake=False,
+    shared=0,
+    portal=False,
 ):
     """Detail the work surface, belt surround and overhead task lights.
 
     shared is the y direction (-1 or 1) of a paired lane's neighbour, else 0.
+    portal is set only for Xiang'an T1's compact staggered paired low intakes.
     """
     drop = 0.254 if low_intake else 0.0
 
@@ -145,26 +156,29 @@ def counter(
     # C03/C04: recessed black curtain, panel splits and paired status windows.
     occupied = n in (0, 4, 7) and half >= 0.32
     curtain = ("rubber", ".018 .021 .025 1")
+    # The portal lowers the curtain's foot from 0.4025 m to just above the belt.
+    curtain_z, curtain_h = (0.669, 1.076) if portal else (0.805, 0.803)
     part(
         "curtain",
         -1.28,
         dy,
-        0.805,
+        curtain_z,
         0.024,
-        2 * half - 0.036,
-        0.803,
+        2 * half - (0.10 if portal else 0.036),  # clear both raised belt rails
+        curtain_h,
         curtain,
         "baggage_belt",
     )
+    flap_z, flap_h = (0.666, 1.072) if portal else (0.806, 0.791)
     for i in range(1, 8):
         part(
             f"flap_{i}",
             -1.261,
             dy + half * (i / 4 - 1),
-            0.806,
+            flap_z,
             0.018,
             0.013,
-            0.791,
+            flap_h,
             DARK,
             "baggage_belt",
         )
@@ -196,6 +210,21 @@ def counter(
             "monitor",
         )
         part(f"belt_cheek_{j}", -0.93, edge, 0.64, 0.58, 0.078, 0.48, ("oak", None))
+        if portal:
+            # Flush grounded plinths: the jamb's 0.39 m foot and the cheek's
+            # 0.40 m foot, each the same footprint as the part above.
+            part(f"intake_case_plinth_{j}", -1.45, edge - sign * trim, 0.195, 0.46,
+                 0.11 - 2 * trim, 0.39, IVORY)  # fmt: skip
+            part(
+                f"intake_case_cheek_plinth_{j}",
+                -0.93,
+                edge,
+                0.2,
+                0.58,
+                0.078,
+                0.4,
+                IVORY,
+            )
         kit.box(
             f"sloped_edge_{j}_{key}",
             (face - side * 0.98, y + edge, 0.838),
@@ -243,6 +272,8 @@ def counter(
             ("rubber", None),
             cls="baggage_belt",
         )
+    if portal:
+        _portal_case(kit, key, side, face, y, dy, half, shared)
     beacon_y = dy - math.copysign(0.26, dy)  # on the desk's side of the lane
     part("beacon_foot", -1.35, beacon_y, 1.415, 0.09, 0.09, 0.05, DARK)
     part(
@@ -272,6 +303,59 @@ def counter(
         )
     if occupied:
         suitcase(kit, key, face - side * 0.79, lane, n, side, drop)
+
+
+def _portal_case(kit: Builder, key, side, face, y, dy, half, shared) -> None:
+    """The broad housing over one portal lane: a slanted hood and a shoulder.
+
+    Depths d run from the desk face toward the spine; y offsets dy are from
+    the desk centre, in the station's local coordinates (the builder applies
+    bay_scale). The lane and its two jambs fill dy +- (half + 0.11) m; the
+    hood stays inside that, trimmed 2 mm on the shared side like the jambs, so
+    paired hoods meet in one run. The shoulder is 0.21 m of white cabinet
+    outside the opposite jamb, d 1.22..1.82 m, floor to the header's 1.39 m
+    top. With shared == 0 (an odd final lane) both sides are open, and the
+    shoulder goes on the side facing the desk.
+    """
+    reach = half + 0.11
+    desk_side = -shared if shared else (-1 if dy > 0 else 1)
+    lo, hi = dy - reach, dy + reach
+    if shared:
+        lo, hi = (lo + 0.002, hi) if shared < 0 else (lo, hi - 0.002)
+
+    def put(tag, d0, d1, z0, z1, y0, y1, look):
+        kit.box(
+            f"intake_case_{tag}_{key}",
+            (face - side * (d0 + d1) / 2, y + (y0 + y1) / 2, (z0 + z1) / 2),
+            ((d1 - d0) / 2, (y1 - y0) / 2, (z1 - z0) / 2),
+            look,
+            cls="partition",
+        )
+
+    # Slanted hood: lower edge at the header top, back rising to
+    # about 1.68 m at d 1.97 m, 0.1 m thick, its lower back corner at d 1.97.
+    front, back, base, top, thick = 1.425, 1.97, 1.39, 1.68, 0.1
+    tilt = math.atan2(top - base - thick, back - front)
+    length = (back - front - thick * math.sin(tilt)) / math.cos(tilt)
+    mid_d = front + length / 2 * math.cos(tilt) + thick / 2 * math.sin(tilt)
+    mid_z = base + length / 2 * math.sin(tilt) + thick / 2 * math.cos(tilt)
+    kit.box(
+        f"intake_case_hood_{key}",
+        (face - side * mid_d, y + (lo + hi) / 2, mid_z),
+        (length / 2, (hi - lo) / 2, thick / 2),
+        IVORY,
+        cls="partition",
+        euler_deg=(0, side * math.degrees(tilt), 0),
+    )
+    # Support the wedge under the slab behind the header (d 1.68..1.97 m).
+    fill_back = back - thick * math.sin(tilt)
+    fill_top = base + (1.68 - front - thick * math.sin(tilt)) * math.tan(tilt)
+    put("hood_back", 1.68, fill_back, base, fill_top, lo, hi, IVORY)
+
+    # Shoulder: 0.21 m beyond the jamb on the desk side, kept inside the island.
+    inner = dy + desk_side * reach
+    far = inner + desk_side * 0.21
+    put("shoulder", 1.22, 1.82, 0.0, 1.39, *sorted((inner, far)), IVORY)
 
 
 def counter_light(
@@ -437,12 +521,13 @@ def service_station(kit, desk, side, letter):
     top = desk.counter_m
 
     def point(r, u, z):
-        return r * s + u * c, desk.y - r * c + u * s, z
+        return r * s + u * c, desk.desk_y - r * c + u * s, z
 
-    def box(tag, r, u, z, w, d, h, look, kind="partition", tilt=0):
+    def box(tag, r, u, z, w, d, h, look, kind="partition", tilt=0, shift=0.0):
+        px, py, pz = point(r, u, z)
         kit.box(
             prefix + "_" + tag,
-            point(r, u, z),
+            (px, py + shift, pz),
             (w * 0.5, d * 0.5, h * 0.5),
             look,
             cls=kind,
@@ -488,8 +573,12 @@ def service_station(kit, desk, side, letter):
     box("slot", r - 0.147, -0.357, 0.947, 0.203, 0.018, 0.042, DARK)
     box("reader", r - 0.021, 0.337, 0.855, 0.201, 0.164, 0.117, DARK)
     # Swivel stool set back from the desk, between the desk and curved core.
+    # The stool stays beside the core, so it moves with it. point() is about
+    # desk_y, so a desk setback does not drag the stool off the core.
+    shift = desk.core_y - desk.desk_y
     rr = desk.wall_radius + 0.515
     x, y, _ = point(rr, 0, 0)
+    y += shift
     kit.cylinder(prefix + "_post", x, y, 0.043, 0.441, STEEL, cls="partition", z0=0.065)
     for i in range(5):
         angle = math.tau * i / 5
@@ -511,7 +600,7 @@ def service_station(kit, desk, side, letter):
         ("fabric", ".049 .048 .054 1"),
         cls="partition",
     )
-    box("back_stem", rr - 0.207, 0, 0.733, 0.063, 0.048, 0.497, DARK)
+    box("back_stem", rr - 0.207, 0, 0.733, 0.063, 0.048, 0.497, DARK, shift=shift)
     box(
         "back",
         rr - 0.203,
@@ -522,6 +611,7 @@ def service_station(kit, desk, side, letter):
         0.46,
         ("fabric", ".054 .060 .069 1"),
         tilt=-8,
+        shift=shift,
     )
     # A small unlettered acrylic document holder on the visitor side.
     box(
@@ -561,6 +651,7 @@ def service_station(kit, desk, side, letter):
 def pod_identifier(kit, desk, top):
     """Vertical F-zone bilingual lightboxes and joints on the service core."""
     r = desk.wall_radius
+    cy = desk.core_y
     low = desk.counter_m + desk.grille_m + 0.024
     high = top - 0.044
     for side in (-1, 1):
@@ -572,7 +663,7 @@ def pod_identifier(kit, desk, top):
         tag = "pod_id_w" if side < 0 else "pod_id_e"
         kit.box(
             tag + "_return",
-            ((r + 0.027) * x, desk.y + (r + 0.027) * y, centre),
+            ((r + 0.027) * x, cy + (r + 0.027) * y, centre),
             (width / 2 + 0.008, 0.044, h / 2 + 0.012),
             SILVER,
             cls="partition",
@@ -580,7 +671,7 @@ def pod_identifier(kit, desk, top):
         )
         kit.box(
             tag,
-            ((r + 0.076) * x, desk.y + (r + 0.076) * y, centre),
+            ((r + 0.076) * x, cy + (r + 0.076) * y, centre),
             (width / 2, 0.006, h / 2),
             ("display", None),
             cls="sign",
@@ -598,7 +689,7 @@ def pod_identifier(kit, desk, top):
         b = a + da
         kit.box(
             f"pod_portal_edge_{j}",
-            ((r + 0.011) * math.sin(b), desk.y - (r + 0.011) * math.cos(b), top / 2),
+            ((r + 0.011) * math.sin(b), cy - (r + 0.011) * math.cos(b), top / 2),
             (0.022, 0.011, top / 2),
             DARK,
             cls="partition",
@@ -608,7 +699,7 @@ def pod_identifier(kit, desk, top):
             z = sill + (top - sill) * (i + 0.5) / 12
             kit.box(
                 f"pod_portal_stripe_{j}_{i}",
-                ((r + 0.024) * math.sin(b), desk.y - (r + 0.024) * math.cos(b), z),
+                ((r + 0.024) * math.sin(b), cy - (r + 0.024) * math.cos(b), z),
                 (0.019, 0.002, 0.031),
                 amber,
                 cls="partition",
@@ -618,7 +709,7 @@ def pod_identifier(kit, desk, top):
         b = a + 0.296 * ((i + 0.5) / 16 - 0.5)
         kit.box(
             f"pod_portal_lintel_{i}",
-            ((r + 0.011) * math.sin(b), desk.y - (r + 0.011) * math.cos(b), top - 0.02),
+            ((r + 0.011) * math.sin(b), cy - (r + 0.011) * math.cos(b), top - 0.02),
             (r * 0.148 / 16 + 0.001, 0.012, 0.022),
             amber if i % 2 else DARK,
             cls="partition",
@@ -626,7 +717,7 @@ def pod_identifier(kit, desk, top):
         )
     kit.box(
         "pod_handle",
-        ((r + 0.026) * math.sin(a), desk.y - (r + 0.026) * math.cos(a), 1.55),
+        ((r + 0.026) * math.sin(a), cy - (r + 0.026) * math.cos(a), 1.55),
         (0.083, 0.023, 0.116),
         SILVER,
         cls="partition",
@@ -634,7 +725,7 @@ def pod_identifier(kit, desk, top):
     )
     kit.box(
         "pod_pull",
-        ((r + 0.064) * math.sin(a), desk.y - (r + 0.064) * math.cos(a), 1.55),
+        ((r + 0.064) * math.sin(a), cy - (r + 0.064) * math.cos(a), 1.55),
         (0.027, 0.021, 0.066),
         DARK,
         cls="partition",
@@ -656,7 +747,7 @@ def pod(kit, spec, letter):
         flowers(
             kit,
             r * math.sin(a),
-            desk.y - r * math.cos(a),
+            desk.desk_y - r * math.cos(a),
             desk.counter_m,
             "flowers_" + ("w" if side < 0 else "e"),
         )
@@ -664,7 +755,7 @@ def pod(kit, spec, letter):
         kit.cylinder(
             f"louvre_{i}",
             0,
-            desk.y,
+            desk.core_y,
             desk.wall_radius + 0.028,
             0.012,
             STEEL,
@@ -690,7 +781,7 @@ def pod(kit, spec, letter):
                 f"pod_{tag}_{side + 1}",
                 (
                     (radius + dr) * math.sin(a),
-                    desk.y - (radius + dr) * math.cos(a),
+                    desk.core_y - (radius + dr) * math.cos(a),
                     (top + foot) / 2,
                 ),
                 (w, 0.004, (top - foot) / 2),
@@ -701,7 +792,7 @@ def pod(kit, spec, letter):
     z = spec.ring.z[0] - spec.ring.soffit_m
     for i in range(9):
         a = (i - 4) * 0.34
-        x, y = 3.59 * math.sin(a), desk.y - 3.59 * math.cos(a)
+        x, y = 3.59 * math.sin(a), desk.core_y - 3.59 * math.cos(a)
         kit.cylinder(
             f"task_trim_{i}", x, y, 0.077, 0.028, DARK, z0=z - 0.018, cls="luminaire"
         )

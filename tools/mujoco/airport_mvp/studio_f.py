@@ -31,6 +31,8 @@ parts = ctx["parts"]
 recorded_court = "court_lower" in parts
 cambered_bridge = "floor_apron_bridge_00" in parts
 recorded_ridge = "boat_crosshead_0" in parts
+# A new T1 layout supplies shared case_* geometry around each throat.
+recorded_cases = any(name.startswith("island_5_intake_case_") for name in parts)
 # USD material suffixes depend on creation order. Read the actual bindings.
 rail_finish = parts["island_0_rail_w_0_w"]["material"]
 slot_finish = parts["island_0_operator_stand_w_0"]["material"]
@@ -51,8 +53,12 @@ def place(name, block, pos):
 
 
 bg = ctx["bg"]
-anchor = parts["island_5_pod_wall"]["pos"]
-fx, fy = anchor[:2]
+core = parts["island_5_pod_wall"]["pos"]
+core_x, core_y = core[:2]  # the white core only; it may sit off the island origin
+# The ceiling and hall follow the column grid. Only front fittings follow the ring.
+anchor = parts.get("island_5_carpet_head", parts["island_5_pod_wall"])["pos"]
+fx, ring_y = anchor[:2]
+fy = parts["column_0_2"]["pos"][1]
 Z = (0, 0, 1)
 rib_lines = (90.6, 98.7, 109.3, 117.4)
 
@@ -272,53 +278,46 @@ def folded_cheek(rows):
     place("Folded cheek", mesh, (0, 0, 0))
 
 
-def neck(x, y, side, width, span, *, level=low, flare=None):
-    # H02 / T03. A pressed metal transition eases the rounded end of the
-    # glazing into a narrow chase on the same axis.
-    n = 48 if flare else 28
-    coords = []
-    faces = []
-    ids = []
-
-    def strip(row, mid, idx):
-        for j in range(len(row) - 1):
-            i = mid + j
-            faces.append((i, i + 1, i + 1 + len(row), i + len(row)))
-            ids.append(idx[j])
-
-    for i in range(n + 1):
-        t = i / n
-        # T03: the rounded mouth joins a long, straight slot.
-        k = min(1.0, t * span / flare) if flare else t
-        # Project the two sides of a smooth return down from the plaster.
-        half = 0.14 + (width - 0.14) * (0.5 + 0.5 * cos(pi * k))
-        yy = y + side * (span * t)
-        cross = [
-            (-half - 0.045, 0.008),
-            (-half - 0.016, -0.030),
-            (-half, -0.043),
-            (-half + 0.058, -0.049),
-            (-0.035, -0.040),
-            (0.035, -0.040),
-            (half - 0.058, -0.049),
-            (half, -0.043),
-            (half + 0.016, -0.030),
-            (half + 0.045, 0.008),
-        ]
-        coords.extend((x + u, yy, level + v) for u, v in cross)
-        if i:
-            strip(cross, (i - 1) * len(cross), [0, 1, 2, 2, 1, 2, 2, 1, 0])
-    mesh = bpy.data.meshes.new("Pressed return")
+@memoize
+def slot_soffit(y0, y1, half, flare, slot=0.18, thick=0.27, base=14.85):
+    # Two soffit panels with a slot cut through the pitched ceiling. The
+    # slot is straight, then flares on a cosine curve to the full half
+    # width at y1. The inner edge has a rounded rim and a vertical return.
+    # Vertices carry the shared gallery pitch, so the mesh is reusable.
+    flare = min(flare, y1 - y0)
+    ys = [y0] if flare else [y0, y1]
+    if flare:
+        ys += [y1 - flare + flare * i / 28 for i in range(29)]
+    coords, faces, ids = [], [], []
+    for i, y in enumerate(ys):
+        k = max(0.0, (y - (y1 - flare)) / flare) if flare else 0.0
+        e = slot + (half - slot) * (0.5 - 0.5 * cos(pi * k))
+        e = min(e, half - 0.012)
+        r = min(0.05, 0.45 * (half - e))
+        row = [(half, 0.0), (e + r, 0.0)]
+        for a in (pi / 8, pi / 4, 3 * pi / 8, pi / 2):
+            row.append((e + r - r * sin(a), r - r * cos(a)))
+        row.append((e, thick))
+        lift = base + gallery_rise(y)
+        for sign in (1, -1):
+            coords.extend((sign * u, y, lift + v) for u, v in row)
+        if not i:
+            continue
+        n = len(row)
+        for s, sign in enumerate((1, -1)):
+            for j in range(n - 1):
+                a = (i - 1) * 2 * n + s * n + j
+                b = a + 2 * n
+                quad = (a, a + 1, b + 1, b)
+                faces.append(quad if sign > 0 else quad[::-1])
+                ids.append(0 if j == 0 else 1)
+    mesh = bpy.data.meshes.new("Soffit slot")
     mesh.from_pydata(coords, [], faces)
-    lining = "Upper cove" if flare and side < 0 else "Pearl"
-    for key in ("Shadow reveal", lining, "Plaster return"):
+    for key in ("ceiling", "Plaster return"):
         mesh.materials.append(material(key))
     for f, j in zip(mesh.polygons, ids, strict=True):
         f.material_index = j
-        if side > 0:
-            f.flip()
         f.use_smooth = True
-    place("Oar neck", mesh, (0, 0, 0))
     return mesh
 
 
@@ -495,7 +494,6 @@ core_scale = parts["island_5_pod_wall"]["size"][0] / 2.52
 # L07 and G05 place the ramp behind the last public counter.
 # Stop deployed belts before its inboard end. Keep the recorded origins.
 LEGACY_RAMP_RUN = 5.077
-end_angle = 6 * 0.188
 
 # Compact banks arrive with their final anchors and Y dimensions. The recorded
 # worktop gives the station factor for studio-only parts; never fit these rows.
@@ -522,14 +520,44 @@ def row_extent(island):
     return min(a for a, _ in edges), max(b for _, b in edges)
 
 
-def tail_edge(island):
+def tail_profile(island):
     stem = f"island_{island}_"
-    glass_radius = parts[stem + "canopy_end_1"]["size"][0] - 0.157
-    nose = parts[stem + "carpet_tail"]["pos"][1] + glass_radius * cos(end_angle)
+    if stem + "tail_glass_0" not in parts:
+        return parts[stem + "canopy_end_1"]["size"][0] - 0.157, 0.188
+    # The first pane midpoint sits 5.5 steps before the axis. Its endpoints
+    # carry a 1 mm overlap, so never take the arc from them.
+    x, y, _ = parts[stem + "carpet_tail"]["pos"]
+    mx, my, _ = parts[stem + "tail_glass_0"]["pos"]
+    step = -atan2(mx - x, my - y) / 5.5
+    return hypot(mx - x, my - y) / cos(step / 2), step
+
+
+def tail_edge(island):
+    glass_radius, step = tail_profile(island)
+    nose = parts[f"island_{island}_carpet_tail"]["pos"][1] + glass_radius * cos(
+        6 * step
+    )
     return glass_radius, nose
 
 
+def tail_flat(island):
+    """Recorded flat tail panels of a new T1 island, keyed by side, or {}."""
+    return {
+        side: parts[f"island_{island}_tail_flat_{side}"]
+        for side in ("e", "w")
+        if f"island_{island}_tail_flat_{side}" in parts
+    }
+
+
+def flat_front(island):
+    # The flat panel starts 0.38 behind the last worktop.
+    return min(p["pos"][1] - p["size"][1] for p in tail_flat(island).values())
+
+
 def ramp_run(island):
+    if tail_flat(island):
+        # Shared CAD fixes the flat front; the run follows from it and the nose.
+        return tail_edge(island)[1] - flat_front(island)
     if not compact_bays:
         return LEGACY_RAMP_RUN
     run = tail_edge(island)[1] - row_extent(island)[1] - 0.38
@@ -542,6 +570,8 @@ def last_post(island):
 
 
 def queue_post(island):
+    if tail_flat(island):
+        return last_post(island)
     # Queue extent is independent of the shorter compact-bay return.
     return tail_edge(island)[1] - LEGACY_RAMP_RUN - 0.254
 
@@ -576,7 +606,12 @@ def desk_neighbour(side, n):
 for name, p in parts.items():
     ob = objs[name]
     x, y, z = p["pos"]
-    if name.startswith("island_") and p["class"] in ("stanchion", "queue_belt"):
+    if (
+        name.startswith("island_")
+        and p["class"] in ("stanchion", "queue_belt")
+        and not tail_flat(int(name.split("_")[1]))
+    ):
+        # A new T1 model arrives already trimmed in the shared CAD.
         limit = queue_post(int(name.split("_")[1]))
         if p["class"] == "stanchion" and y > limit:
             ob.hide_render = ob.hide_viewport = True
@@ -603,15 +638,6 @@ for name, p in parts.items():
         if name == "entrance_sign_post":
             ob.location.z += 0.2605
             ob.scale.z *= 1 + 0.521 / 4.84
-    if (
-        name.startswith("island_")
-        and "_letter" in name
-        and not name.startswith("island_5_")
-    ):
-        axis = Vector(parts[name.split("_letter")[0] + "_letter_mount"]["pos"])
-        yaw = Quaternion(Z, -1.024)
-        ob.location = axis + yaw @ (ob.location - axis)
-        ob.rotation_quaternion = yaw @ ob.rotation_quaternion
     if not name.startswith("island_5_"):
         continue
     k = name[9:]
@@ -632,11 +658,6 @@ for name, p in parts.items():
         trim = ob.modifiers.new("Worktop edge", "BEVEL")
         trim.width = 0.002
         trim.segments = 2
-    if k.startswith("letter"):
-        pole = Vector(parts["island_5_letter_mount"]["pos"])
-        yaw = Quaternion(Z, -0.837)
-        ob.location = pole + yaw @ (ob.location - pole)
-        ob.rotation_quaternion = yaw @ ob.rotation_quaternion
     if k.startswith(("lamp_", "trim_")):
         ob.scale.xy = (0.28, 0.28)
     if p["class"] in ("stanchion", "queue_belt"):
@@ -648,7 +669,7 @@ for name, p in parts.items():
             ob.hide_render = True
         else:
             ob.scale.xy = (0.91, 0.91)
-    if k.startswith("ring_") and "u" in p and y - fy < 0:
+    if k.startswith("ring_") and "u" in p and y - ring_y < 0:
         ob.data = ob.data.copy()
         ob.data.materials[0] = material("Heather")
 for i, spot in enumerate(data["spots"]):
@@ -754,26 +775,19 @@ for title in ("entrance_destination", "entrance_lounges"):
 
 
 def island_monogram():
-    rise, stroke, thickness, face_width, height = 0.049, 0.119, 0.757, 0.618, 1.083
+    stroke, face_width, height = 0.119, 0.618, 1.083
     # F01, F02: the vertical stem is close to one tenth of the height.
-    # Both freestanding faces stay on their original letter support.
-    board = scene.objects["island_5_letter"]
-    pole = scene.objects["island_5_letter_mount"]
-    board.location.z += rise
-    pole.location.z += rise / 2
-    pole.scale.z *= 1 + rise / (parts[pole.name]["size"][1] * 2)
-    board.scale.y *= thickness
+    # Poses and sizes come from the recorded signs (assets.Ring); only the
+    # decorative mesh is replaced here.
     carbon = simple("Display black", (0.006, 0.008, 0.011), 0.312)
     ink = simple("Backlit green", (0.178, 0.802, 0.029), 0.312, 0, 0.605)
     left, right = -face_width / 2, face_width / 2
     top, bottom = height / 2, -height / 2
     for name in ("face", "back"):
         sign = scene.objects["island_5_letter_" + name]
-        # The carrier is shared. Rotate each face's normal outwards.
-        normal = sign.rotation_quaternion @ Vector((0, -1, 0))
-        sign.location = board.location + normal * (
-            parts[board.name]["size"][1] * thickness
-        )
+        # The display's local -Y is its outer surface; bounds are the sign's own.
+        half_x, half_y, half_z = parts[sign.name]["size"]
+        outer = -half_y
         outline = [
             (left, bottom),
             (left + stroke, bottom),
@@ -787,15 +801,15 @@ def island_monogram():
             (left, top),
         ]
         verts = [
-            (x, -0.0006, z)
+            (x, outer, z)
             for x, z in (
-                (-0.699, -0.699),
-                (0.699, -0.699),
-                (0.699, 0.699),
-                (-0.699, 0.699),
+                (-half_x, -half_z),
+                (half_x, -half_z),
+                (half_x, half_z),
+                (-half_x, half_z),
             )
         ]
-        verts.extend((x, -0.0012, z) for x, z in outline)
+        verts.extend((x, outer - 0.0006, z) for x, z in outline)
         mesh = bpy.data.meshes.new("F lightbox")
         mesh.from_pydata(verts, [], [(0, 1, 2, 3), tuple(range(4, len(verts)))])
         mesh.materials.append(carbon)
@@ -812,7 +826,7 @@ for idx in range(12):
     z = 2.736 + idx * 0.017
     sweep(
         "Core ventilation",
-        (fx, fy, 0),
+        (core_x, core_y, 0),
         [
             (2.525 * core_scale, z),
             (2.544 * core_scale, z),
@@ -841,7 +855,7 @@ simple("Graphite metal", (0.116, 0.132, 0.151), 0.412, 0.315)
 for center in (-1.42, -0.953, -0.568, -0.297, 0.189, 0.572, 0.942, 1.348):
     sweep(
         "Recessed outlet",
-        (fx, fy, 0),
+        (fx, ring_y, 0),
         [
             (6.76, f_vent + 0.044),
             (6.772, f_vent + 0.044),
@@ -857,7 +871,7 @@ for center in (-1.42, -0.953, -0.568, -0.297, 0.189, 0.572, 0.942, 1.348):
         a = center + j * 0.017
         block(
             "Damper",
-            (fx + 6.779 * sin(a), fy - 6.779 * cos(a), f_vent + 0.131),
+            (fx + 6.779 * sin(a), ring_y - 6.779 * cos(a), f_vent + 0.131),
             (0.014, 0.033, 0.172),
             "Graphite metal",
             a,
@@ -866,7 +880,7 @@ for i in range(1, 10):
     z = f_vent + 0.013 + i * 0.027
     sweep(
         "Supply louvre",
-        (fx, fy, 0),
+        (fx, ring_y, 0),
         [(6.68, z), (6.761, z), (6.761, z + 0.012), (6.68, z + 0.012)],
         -pi / 2,
         pi / 2,
@@ -897,7 +911,7 @@ simple("Kingfisher", (0.008, 0.238, 0.55), 0.39, 0, 0.62)
 
 def led(s, z, lift=0.0):
     r = 6.58 + (z - 3.553) * 0.268 + 0.026 + lift
-    return (fx + r * sin(s / 6.58), fy - r * cos(s / 6.58), z)
+    return (fx + r * sin(s / 6.58), ring_y - r * cos(s / 6.58), z)
 
 
 def letter_band(label, pts, key):
@@ -931,7 +945,7 @@ def label_3d(text, s, z, w, h, key):
     curve.body = text
     curve.font = font
     curve.resolution_u = 5
-    obj = place("Typeface", curve, (fx, fy, 0))
+    obj = place("Typeface", curve, (fx, ring_y, 0))
     obj.hide_render = True
     return (obj, s, z, w, h, key)
 
@@ -1323,6 +1337,12 @@ if not recorded_ridge:
 
 
 fork_axes = tuple(parts[f"column_{i}_0"]["pos"][0] for i in range(7, 18, 2))
+# The complete current set is 137 purlins and 29 mullions (cap rails).
+roof_set = (
+    recorded_ridge
+    and all(f"boat_purlin_{i}" in parts for i in range(137))
+    and all(f"boat_mullion_{i}" in parts for i in range(29))
+)
 
 
 def fork_clearance(x):
@@ -1335,13 +1355,8 @@ def blades():
         # replacement rails, transverse carriers and glazing bars are
         # built in ridge_frame from the revised end points.
         if name.startswith(
-            (
-                "boat_rail_",
-                "boat_frame_",
-                "boat_mullion_",
-                "boat_purlin_",
-                "boat_crosshead_",
-            )
+            ("boat_rail_", "boat_frame_", "boat_crosshead_")
+            + (() if roof_set else ("boat_mullion_", "boat_purlin_"))
         ):
             objs[name].hide_render = objs[name].hide_viewport = True
             continue
@@ -1349,16 +1364,20 @@ def blades():
             continue
         ob = objs[name]
         half = ob.rotation_quaternion @ Vector((0, p["size"][1], 0))
-        a, b = sorted((ob.location - half, ob.location + half), key=lambda v: v.z)
+        ends = (ob.location - half, ob.location + half)
         if recorded_ridge:
             # USD already holds the final span and angle. Only the end caps,
             # underside inlay and rectangular rail profiles are visual detail.
-            root, tip = b, a
+            # Some sections rise toward the free end. The lamp is
+            # always on the end nearest the spine, regardless of slope.
+            mid = objs["boat_spine"].location.y
+            tip, root = sorted(ends, key=lambda v: abs(v.y - mid))
             width = p["size"][0] / 0.10
             height = p["size"][2] / (0.08 * 1.745)
             q = ob.rotation_quaternion.copy()
         else:
             # Reopen earlier captures with the same cross-section function.
+            a, b = sorted(ends, key=lambda v: v.z)
             centre = min(fork_axes, key=lambda axis: abs(a.x - axis))
             if abs(a.x - centre) < 0.35:
                 ob.hide_render = ob.hide_viewport = True
@@ -1484,13 +1503,13 @@ for name, p in parts.items():
         ("island_5_scale_ready_", "island_5_scale_lcd_", "island_5_status_")
     ):
         ob.hide_render = True
-    if name.startswith("island_5_belt_cheek_"):
+    if name.startswith("island_5_belt_cheek_") and not recorded_cases:
         ob.location.z -= 0.094
         ob.scale.z = 1.39
-    if name.startswith(("island_5_curtain_", "island_5_flap_")):
+    if name.startswith(("island_5_curtain_", "island_5_flap_")) and not recorded_cases:
         ob.location.z -= 0.151
         ob.scale.z *= 1.34
-    if name.startswith("island_5_belt_jamb_"):
+    if name.startswith("island_5_belt_jamb_") and not recorded_cases:
         ob.location.z -= 0.149
         ob.scale.z *= 1.31
     if name.startswith("island_5_operator_shelf_") and (
@@ -1511,16 +1530,15 @@ for name, p in parts.items():
             "island_5_notice_",
             "island_5_reader",
             "island_5_operator_",
-            "island_5_sloped_edge_",
-            "island_5_belt_cheek_",
         )
+        + (() if recorded_cases else ("island_5_sloped_edge_", "island_5_belt_cheek_"))
     ):
         ob.hide_render = True
     if name.startswith("island_5_case_") or (
         name.startswith("island_5_") and p["class"] == "luggage"
     ):
         ob.hide_render = True
-    if name.startswith("island_5_belt_header_"):
+    if name.startswith("island_5_belt_header_") and not recorded_cases:
         x, y, z = ob.location
         side = 1 if x > fx else -1
         block(
@@ -1623,16 +1641,20 @@ block("Conveyor shoe", (fx, fy + 3.417, 0.052), (2.054, 1.841, 0.104), "Silver e
 block("Conveyor crown", (fx, fy + 3.417, 1.344), (2.091, 1.886, 0.317), "solid_surface")
 stop = parts["island_5_carpet_tail"]["pos"][1] + 0.414
 start = fy + 4.36
-block(
-    "Spine cap",
-    (fx, (start + stop) / 2, 1.47),
-    (1.703, stop - start, 0.084),
-    "solid_surface",
-)
-block("Head pier", (fx - 0.557, fy + 3.09, 2.24), (0.509, 0.623, 1.49), "oak")
-block(
-    "Head socket", (fx - 0.557, fy + 3.09, 1.535), (0.518, 0.632, 0.054), "Silver edge"
-)
+# The recorded deck and supporting steel seats replace the studio trim.
+if "island_5_spine_deck_0" not in parts:
+    block(
+        "Spine cap",
+        (fx, (start + stop) / 2, 1.47),
+        (1.703, stop - start, 0.084),
+        "solid_surface",
+    )
+# Keep the end pier and its socket just ahead of the recorded shelf.
+head_y = fy + 3.09
+if front_deck := parts.get("island_5_spine_deck_0"):
+    head_y = min(head_y, front_deck["pos"][1] - front_deck["size"][1] - 0.316)
+block("Head pier", (fx - 0.557, head_y, 2.24), (0.509, 0.623, 1.49), "oak")
+block("Head socket", (fx - 0.557, head_y, 1.535), (0.518, 0.632, 0.054), "Silver edge")
 section = "F · Portable luggage chart"
 
 
@@ -2006,7 +2028,7 @@ section = "F · Canopy"
 # curved core to the soffit. Keep the active flight display below it.
 sweep(
     "Service collar",
-    (fx, fy, 0),
+    (core_x, core_y, 0),
     [
         (2.497 * core_scale, 2.718),
         (2.533 * core_scale, 2.718),
@@ -2022,7 +2044,11 @@ for i in range(84):
     a = 2 * pi * i / 84
     block(
         "Collar joint",
-        (fx + 2.545 * core_scale * sin(a), fy - 2.545 * core_scale * cos(a), 2.837),
+        (
+            core_x + 2.545 * core_scale * sin(a),
+            core_y - 2.545 * core_scale * cos(a),
+            2.837,
+        ),
         (0.009, 0.008, 0.222),
         "Shadow line",
         a,
@@ -2031,7 +2057,7 @@ for side in (-1, 1):
     # A single, low-intensity return from the white ribbon surround.
     softbox(
         "Desk return",
-        (fx + 3.8 * side, fy - 6.942, 3.085),
+        (fx + 3.8 * side, ring_y - 6.942, 3.085),
         (-0.41 * side, 0.54, -1),
         (3.146, 1.15),
         57.4,
@@ -2042,7 +2068,7 @@ for side in (-1, 1):
 for r in (4.425, 5.862):
     sweep(
         "Soffit joint",
-        (fx, fy, 0),
+        (fx, ring_y, 0),
         [(r, 2.949), (r + 0.013, 2.949), (r + 0.013, 2.96), (r, 2.96)],
         -pi / 2,
         pi / 2,
@@ -2051,7 +2077,7 @@ for r in (4.425, 5.862):
     )
 for angle in (-1.37, -0.784, -0.536, 0.283, 0.66, 1.19):
     x = fx + 4.43 * sin(angle)
-    y = fy - 4.43 * cos(angle)
+    y = ring_y - 4.43 * cos(angle)
     branch("Housing", (x, y, 2.933), (x, y, 2.964), 0.076, 0.078, "Porcelain")
     branch("Housing lip", (x, y, 2.906), (x, y, 2.934), 0.058, 0.073, "Pearl")
     piece = geometry(
@@ -2066,7 +2092,7 @@ for angle in (-1.37, -0.784, -0.536, 0.283, 0.66, 1.19):
     place("Dark dome", piece, (x, y, 2.909))
 for angle in (-1.285, 0.03, 0.726):
     x = fx + 3.074 * sin(angle)
-    y = fy - 3.074 * cos(angle)
+    y = core_y - 3.074 * cos(angle)
     branch("Pendant mount", (x, y, 2.858), (x, y, 2.966), 0.078, 0.068, "Porcelain")
     branch("Pendant collar", (x, y, 2.813), (x, y, 2.858), 0.119, 0.074, "Porcelain")
     branch("Pendant body", (x, y, 2.735), (x, y, 2.813), 0.107, 0.119, "Porcelain")
@@ -2301,6 +2327,9 @@ def return_panel(side, x, y, idx):
 for name, p in parts.items():
     if not name.startswith("island_5_belt_header_"):
         continue
+    if recorded_cases:
+        # The shared cases already carry this equipment; skip the proxies.
+        continue
     x, y, z = p["pos"]
     side = 1 if x > fx else -1
     lane_index = int(name.rsplit("_", 1)[-1])
@@ -2355,6 +2384,17 @@ for name, p in parts.items():
             )
 
 
+def counter_face():
+    """Mean outer x offset of the recorded F desks from the island axis."""
+    faces = [
+        abs(p["pos"][0] - fx) + p["size"][0]
+        for name, p in parts.items()
+        if name.startswith("island_5_desk_") and p["class"] == "checkin_counter"
+    ]
+    assert faces, "no recorded desks to take the counter face from"
+    return sum(faces) / len(faces)
+
+
 def counter_lighting():
     # The area lights share the fitted row's endpoints. With the local
     # Y axis aimed upward their long ends crossed the glass and the
@@ -2366,11 +2406,14 @@ def counter_lighting():
         end = last_post(5) - 0.126
     length = end - first
     pitch = length / 4
+    # Legacy lamps sat 1.03 m inboard of the 4.19 m counter face. Compact
+    # islands follow the recorded face (assumed outer face of the desks).
+    face = counter_face() if compact_bays else 4.19
     for side in (-1, 1):
         for j in range(4):
             lamp = softbox(
                 "Work light",
-                (fx + 3.16 * side, first + pitch * (j + 0.5), 2.827),
+                (fx + (face - 1.03) * side, first + pitch * (j + 0.5), 2.827),
                 (-0.54 * side, 0, -1),
                 (pitch * 0.924, 0.781),
                 117.6 * pitch / 6.37,
@@ -2382,7 +2425,7 @@ def counter_lighting():
         # extend under the floor and above the counter, wasting energy.
         softbox(
             "Counter floor return",
-            (fx + 4.37 * side, (first + end) * 0.5, 0.18),
+            (fx + (face + 0.18) * side, (first + end) * 0.5, 0.18),
             (-0.721 * side, 0, 0.58),
             (length, 0.412),
             69.4,
@@ -2500,7 +2543,8 @@ def move_stations():
                 "Tag outlet",
             )
         ):
-            ob.location.x -= 0.192
+            if not recorded_cases:
+                ob.location.x -= 0.192
         if ob.name.startswith(
             (
                 "island_5_beacon",
@@ -2941,47 +2985,91 @@ def upper_room():
                     (0.088, length, 0.059),
                     "Upper cove",
                 )
-                for yy in (first, last):
-                    slope(
-                        "Well closure",
-                        (x + h * half / 2, yy, 15.17),
-                        (half, 0.091, 0.677),
-                        "Gallery reveal",
-                    )
-            for a, b in ((start, first), (last, end)):
+                # Only the rear end keeps a closure. The front opens into
+                # the flare and is capped by a slim header over the baffles.
+                slope(
+                    "Well closure",
+                    (x + h * half / 2, last, 15.17),
+                    (half, 0.091, 0.677),
+                    "Gallery reveal",
+                )
+            slope(
+                "Well header",
+                (x, first + 0.03, 15.2675),
+                (half * 2, 0.06, 0.295),
+                "Gallery reveal",
+            )
+            slope(
+                "Rear panel",
+                (x, (last + end) / 2, 14.98),
+                (half * 2, end - last, 0.26),
+                "ceiling",
+            )
+
+            # The slot continues on both sides of each bearing. Keep the
+            # short closing panels under the collars solid (S02, G08).
+            def solid(a, b, *, x=x, half=half):
                 slope(
                     "Rear panel",
                     (x, (a + b) / 2, 14.98),
                     (half * 2, b - a, 0.26),
                     "ceiling",
                 )
-            throat = neck(x, first, -1, half, shoulder, level=14.85, flare=2.376)
-            for vertex in throat.vertices:
-                vertex.co.z += gallery_rise(vertex.co.y)
-            throat.update()
-            # T03 and T11. Short service recesses run along the centre
-            # line from the timber toward the start of the louvres.
-            for pos in (shoulder * 0.211, shoulder * 0.559):
-                slope(
-                    "Upper slot",
-                    (x, start + pos, 14.789),
-                    (0.092, 0.581, 0.029),
-                    "Shadow line",
+
+            cut = start + min(0.24, shoulder * 0.3)
+            solid(start, cut)
+            pad = pier_radius + 0.18
+            breaks = sorted(p for p in bearings if start < p < first - pad)
+            runs = []
+            for p in breaks:
+                runs.append((cut, p - pad, False))
+                solid(max(cut, p - pad), p + pad)
+                cut = p + pad
+            runs.append((cut, first, True))
+            for cut, end_y, opens in runs:
+                run = end_y - cut
+                if run <= 0:
+                    continue
+                if run < 1.2:
+                    solid(cut, end_y)
+                    continue
+                place(
+                    "Rear soffit slot",
+                    slot_soffit(cut, end_y, half, min(3.5, run * 0.7) if opens else 0),
+                    (x, 0, 0),
                 )
-                for delta in (-0.16, 0, 0.16):
+                # Recessed bottom, 0.27 m above the soffit face.
+                slope(
+                    "Recess floor",
+                    (x, (cut + end_y) / 2, 15.13),
+                    (half * 2, run, 0.02),
+                    "Upper cove",
+                )
+                # T03 and T11. Short service recesses run along the centre
+                # line, now seated under the recess floor.
+                for pos in (shoulder * 0.211, shoulder * 0.559):
+                    if not cut + 0.3 < start + pos < end_y - 0.3:
+                        continue
                     slope(
-                        "Upper lens",
-                        (x, start + pos + delta, 14.771),
-                        (0.057, 0.073, 0.01),
-                        "Opal glass",
+                        "Upper slot",
+                        (x, start + pos, 15.1075),
+                        (0.092, 0.581, 0.029),
+                        "Shadow line",
                     )
+                    for delta in (-0.16, 0, 0.16):
+                        slope(
+                            "Upper lens",
+                            (x, start + pos + delta, 15.0895),
+                            (0.057, 0.073, 0.01),
+                            "Opal glass",
+                        )
             slope(
                 "Roof light",
                 (x, centre, 15.457),
                 (half * 2, length, 0.084),
                 "Gallery daylight",
             )
-            count = round(length / 0.256)
+            count = round(length / 0.34)
             for t in range(count):
                 yy = first + (t + 0.5) * length / count
                 # Preserve space for the column shoe inside the grille.
@@ -2989,15 +3077,15 @@ def upper_room():
                     for side in (-1, 1):
                         slope(
                             "Rear baffle",
-                            (x + side * (half + pier_radius + 0.08) / 2, yy, 15.052),
-                            (half - pier_radius - 0.17, 0.054, 0.146),
+                            (x + side * (half + pier_radius + 0.08) / 2, yy, 15.2525),
+                            (half - pier_radius - 0.17, 0.054, 0.245),
                             "Gallery baffle",
                         )
                 else:
                     slope(
                         "Rear baffle",
-                        (x, yy, 15.052),
-                        (half * 2 - 0.11, 0.054, 0.146),
+                        (x, yy, 15.2525),
+                        (half * 2 - 0.11, 0.054, 0.245),
                         "Gallery baffle",
                     )
             for portion in (0.173, 0.521, 0.853):
@@ -3238,7 +3326,8 @@ def position_queue():
             )
         if "_post_" in name:
             ob.scale.xy = (0.804, 0.804)
-    for row in range(4):
+    rows = sorted({r for r, _ in posts})
+    for row in rows:
         part = parts[f"island_5_tape_e_{row}"]
         y = part["pos"][1]
         half = part["size"][1]
@@ -3249,7 +3338,7 @@ def position_queue():
         ]
         for j, (a, b) in enumerate(pairwise(engaged)):
             belt_span(a, b, 0.021 + 0.008 * cos(1.77 * j + 0.91 * row))
-        if row < 3:
+        if row != rows[-1]:
             i = max(j for r, j in posts if r == row) if row % 2 == 0 else 0
             belt_span(posts[row, i], posts[row + 1, i], 0.011)
 
@@ -3352,7 +3441,7 @@ for j in range(4):
 # This is a visual estimate of colour bleed, not a measured IES distribution.
 softbox(
     "Fascia bounce",
-    (fx, fy - 5.411, f_deck + 0.087),
+    (fx, ring_y - 5.411, f_deck + 0.087),
     (0, -0.24, 1),
     (8.34, 2.871),
     202.0,
@@ -4435,16 +4524,26 @@ def curtain_wall():
     # the glazing above this part of the gallery. The return angle and
     # exact extent of this raised edge are provisional.
     simple("Clerestory return", (0.791, 0.914, 1.0), 0.38, 0.0, 1.631)
-    edge = fx - 11.49
-    # Let the clerestory turn before it reaches the full-height shaft.
-    back = aisle_axis + 1.324
-    assert back - 0.613 > aisle_axis + aisle_radius
-    bend = fy + 1.89
-    end = bend + 16.11
+    face = gallery_edge - gallery_step
+    # Inferred from F04/F05, not measured: three runs front -> edge -> back
+    # -> north clear the aisle pier and keep the F05 bend.
+    back = face + 0.75
+    front = aisle_axis - 1.35
+    edge = aisle_axis + 2.45
+    bend = gallery_bend - 3.0
+    end = aisle_seat - 2.25
+    assert back + 0.15 < aisle_axis - aisle_radius
+    assert back < front < edge
+    assert end < aisle_seat - aisle_radius
+    assert back - 0.613 > face
     top = low - 0.101
-    sill = 11.834
+    sill = top - 0.95
+    transom = sill + 0.43 * (top - sill)
+    datum = 10.385  # shared lower datum of parapet and closure
 
-    def upper_window(start, stop, count):
+    def upper_window(start, stop, count, backing=False):
+        # Daylight: only the last run keeps an emissive backing. The others
+        # let the real sky show through the panes.
         direction = Vector(stop) - Vector(start)
         angle = atan2(-direction.x, direction.y)
         step = direction.length / count
@@ -4461,22 +4560,23 @@ def curtain_wall():
                 "Upper parapet",
                 0,
                 0,
-                (10.385 + sill) / 2,
+                (datum + sill) / 2,
                 0.173,
                 step,
-                sill - 10.385,
+                sill - datum,
                 "Pearl",
             )
-            bar(
-                "Light beyond",
-                -0.136,
-                0,
-                (sill + top) / 2,
-                0.048,
-                step,
-                top - sill,
-                "Clerestory return",
-            )
+            if backing:
+                bar(
+                    "Light beyond",
+                    -0.136,
+                    0,
+                    (sill + top) / 2,
+                    0.048,
+                    step,
+                    top - sill,
+                    "Clerestory return",
+                )
             bar(
                 "High pane",
                 0,
@@ -4499,14 +4599,24 @@ def curtain_wall():
                     top - sill,
                     "Silver edge",
                 )
-            for z in (sill, 12.458, top):
+            for z in (sill, transom, top):
                 bar("High lintel", 0.064, 0, z, 0.112, step, 0.067, "Silver edge")
 
-    upper_window((edge, 0), (edge, bend), 17)
-    upper_window((edge, bend), (back, end), 6)
-    upper_window((back, end), (back, 79.92), 4)
-    plan = [(back, 0), (edge, 0), (edge, bend), (back, end)]
-    pts = [(x, y, z) for z in (10.39, 10.64) for x, y in plan]
+    upper_window((front, 0), (edge, bend), 15)
+    upper_window((edge, bend), (back, end), 4)
+    upper_window((back, end), (back, 79.92), 6, backing=True)
+    # Round cover posts hide the joints at both direction changes.
+    for x, y in ((edge, bend), (back, end)):
+        branch(
+            "Corner cover post",
+            (x, y, datum),
+            (x, y, top + 0.1),
+            0.124,
+            0.124,
+            "Pearl",
+        )
+    plan = [(back, 0), (front, 0), (edge, bend), (back, end)]
+    pts = [(x, y, z) for z in (datum + 0.005, datum + 0.255) for x, y in plan]
     slab = bpy.data.meshes.new("Upper gallery closure")
     slab.from_pydata(
         pts,
@@ -4526,7 +4636,6 @@ def curtain_wall():
     # F05. The side gallery continues to the return facing the island.
     # The original gallery has a fascia at x=-112. The front edge
     # steps back here, exposing the window band above the guard.
-    face = gallery_edge - gallery_step
     start = gallery_bend + 0.03
     length = (fy + 40.02 - start) / 4
     # F04 shows a dimmer upper reveal and a line across the
@@ -4638,29 +4747,23 @@ def curtain_wall():
             (0.052, part["size"][0] * 2 - 0.05, 0.235),
             "Silver edge",
         )
-    for y in (60.68, 74.64, 85.93):
-        branch(
-            "Gallery column",
-            (face - 0.626, y, 0),
-            (face - 0.626, y, 7.51),
-            0.52,
-            0.52,
-            "plaster",
-        )
-        branch(
-            "Gallery foot",
-            (face - 0.626, y, 0),
-            (face - 0.626, y, 0.286),
-            0.538,
-            0.538,
-            rail_finish,
-        )
+    # Gallery columns and feet use the recorded
+    # west_gallery_pillar_* supports and skirts.
+    # F05 trial: the Apron liner needs a glazed opening behind the high panes.
+    west = face - 2.7
+    return [
+        (west, 0.22),
+        (front - 0.2, 0.22),
+        (edge - 0.2, bend),
+        (back - 0.2, end),
+        (west, end),
+    ]
 
 
-curtain_wall()
+liner_slot = curtain_wall()
 
 
-def roof_folds():
+def roof_folds(slot):
     # Parallel oars in plan. The soffit rises toward the central timber light.
     # Fold heights are a model hypothesis from the F02/F04 and long-aisle views.
     front = apron_start
@@ -4746,7 +4849,8 @@ def roof_folds():
                 "Folded cheek",
                 "Liner return",
                 "Reveal",
-                # A straight chord cuts across the rails at each roof fold.
+                # All three members must follow the same roof folds.
+                # A straight blade chord otherwise cuts into its bent rails.
                 "Daylight baffle",
                 "Well rafter",
                 "Mullion",
@@ -4770,7 +4874,16 @@ def roof_folds():
                     + [(1, 0, -i) for i in range(-148, 149, 3)]
                     + [(0, 1, -i) for i in range(39, 80, 2)]
                 )
-            for a, b, c in planes:
+            slot_planes = []
+            if (
+                ob.name.startswith("Apron liner")
+                and max(p.x for p in bounds) > min(x for x, _ in slot)
+                and min(p.x for p in bounds) < max(x for x, _ in slot)
+                and max(p.y for p in bounds) > min(y for _, y in slot)
+                and min(p.y for p in bounds) < max(y for _, y in slot)
+            ):
+                slot_planes = roof_liner.inward_planes(slot)
+            for a, b, c in planes + slot_planes:
                 offsets = [a * p.x + b * p.y + c for p in bounds]
                 if min(offsets) < -1e-5 and max(offsets) > 1e-5:
                     n = Vector((a, b, 0))
@@ -4781,6 +4894,14 @@ def roof_folds():
                         plane_co=inverse @ (-n * c / n.length_squared),
                         plane_no=(matrix.to_3x3().transposed() @ n).normalized(),
                     )
+            if slot_planes:
+                # Same continuous liner: only the faces inside the slot get glass.
+                mesh.materials.append(material("Entry pane"))
+                index = len(mesh.materials) - 1
+                for f in bm.faces:
+                    p = matrix @ f.calc_center_median()
+                    if all(a * p.x + b * p.y + c >= -1e-5 for a, b, c in slot_planes):
+                        f.material_index = index
             bm.to_mesh(mesh)
             bm.free()
         for v in mesh.vertices:
@@ -4917,7 +5038,7 @@ for i in range(-4, 5, 2):
     else:
         branch("Bay support", (x, y, 0), (x, y, height), 0.547, 0.547, "plaster")
     branch("Bay support shoe", (x, y, 0.014), (x, y, 0.324), 0.572, 0.572, rail_finish)
-roof_folds()
+roof_folds(liner_slot)
 
 
 # H03/H04/H05, T05 and the CNS mezzanine shot at 126 s. The departures
@@ -5760,6 +5881,11 @@ def gallery_voids():
         for key, ob in objs.items():
             if key == "court_lower":
                 ob.active_material = material("Well floor")
+            elif key in ("court_end_0", "court_end_1", "court_wall_0", "court_wall_1"):
+                # Keep the recorded envelope when the outer wells move.
+                ob.active_material = material(
+                    "Pearl" if key == "court_wall_0" else "Porcelain"
+                )
             elif key.startswith("court_") and key.endswith("_notch_face"):
                 # Recorded face of the stair notch. No second fascia is added.
                 ob.active_material = material("Porcelain")
@@ -5824,11 +5950,28 @@ def gallery_voids():
         deck(x - w, x + w, y - d, front)
     deck(x - w, x + w, rear, y + d)
     if not recorded_court:
-        block("Lower concourse", (x, 104, -6.317), (190, 45, 0.214), "Well floor")
-    block("Lower gallery backdrop", (x, 125.2, -3.5), (190, 0.271, 5.51), "Porcelain")
-    block("Lower gallery street", (x, 84, -3.5), (190, 0.271, 5.51), "Pearl")
-    for sign in (-1, 1):
-        block("End return", (sign * 93, 104, -3.427), (0.293, 42, 5.593), "Porcelain")
+        half = gallery_court.lower_half_span(court)
+        axis = parts["boat_spine"]["pos"][1]
+        block("Lower concourse", (x, axis, -6.317), (2 * half, 45, 0.214), "Well floor")
+        block(
+            "Lower gallery backdrop",
+            (x, axis + 21.2, -3.5),
+            (2 * half, 0.271, 5.51),
+            "Porcelain",
+        )
+        block(
+            "Lower gallery street",
+            (x, axis - 20, -3.5),
+            (2 * half, 0.271, 5.51),
+            "Pearl",
+        )
+        for sign in (-1, 1):
+            block(
+                "End return",
+                (sign * (half - gallery_court.RETURN_INSET), axis, -3.427),
+                (0.293, 42, 5.593),
+                "Porcelain",
+            )
     left = x - w
     for bay_index, bay in enumerate(court.bays):
         a, b = bay.left, bay.right
@@ -6148,41 +6291,138 @@ def ridge_frame():
     # rail inside the batten, leaving the white glazing frame visible.
     # T04 / V05: secondary glazing bars run across the deep carriers,
     # with triangular webs above the lower chord. Pitch is estimated.
-    simple("Roof extrusion", (0.827, 0.819, 0.793), 0.335, 0.156)
-    for i in range(-68, 69):
-        x = mid.x + i * timber_court.PURLIN_PITCH
-        span = mid.y - rim(x, False).y
-        block("Purlin", (x, mid.y, 25.547), (0.099, span * 2, 0.168), "Roof extrusion")
-        if i % 4 or span < 2:
-            continue
-        block("Truss chord", (x, mid.y, 24.541), (0.146, span * 2, 0.151), "Pearl")
-        bays = max(2, round(span / 1.75))
-        for side in (-1, 1):
-            for bay in range(bays):
-                a = mid.y + side * span * bay / bays
-                b = mid.y + side * span * (bay + 1) / bays
-                low, high = (24.541, 25.547) if bay % 2 else (25.547, 24.541)
-                tie(
-                    "Glazing brace",
-                    (x, a, low),
-                    (x, b, high),
-                    0.074,
-                    0.088,
-                    "Roof extrusion",
-                )
-    for j in range(-14, 15):
-        block(
-            "Cap rail",
-            (0, mid.y + j, 25.692),
-            (250 * (1 - (j / 14.635) ** 2) ** 0.5, 0.083, 0.125),
-            "Roof extrusion",
-        )
+    roof = simple("Roof extrusion", (0.827, 0.819, 0.793), 0.335, 0.156)
+    if roof_set:
+        # Keep the recorded purlins and mullions as the geometry. Only the
+        # finish is replaced, per object, so shared meshes stay untouched.
+        pur = {i: objs[f"boat_purlin_{i + 68}"] for i in range(-68, 69)}
+        cap = [objs[f"boat_mullion_{k}"] for k in range(29)]
+        for ob in (*pur.values(), *cap):
+            if not ob.data.materials:
+                ob.data.materials.append(roof)
+            ob.material_slots[0].link = "OBJECT"
+            ob.material_slots[0].material = roof
+        # Half bay = recorded cap rail spacing. Nodes sit on those rails.
+        ys = sorted(ob.location.y for ob in cap)
+        pitch = (ys[-1] - ys[0]) / (len(ys) - 1)
+        # T04 / T13: the 1.006 m truss depth is a visual estimate.
+        depth = 1.006
+        reach = {}  # truss index -> whole half bays per side (even)
+        for i in range(-68, 69, 4):
+            half = parts[f"boat_purlin_{i + 68}"]["size"][1] * pur[i].scale.y
+            reach[i] = int(half / pitch) // 2 * 2
+            if reach[i] < 2:
+                del reach[i]
+                continue
+            x, top = pur[i].location.x, pur[i].location.z
+            low = top - depth
+            n = reach[i]
+            # Lower chord ends on the last low node, one bay inside the top.
+            block(
+                "Truss chord",
+                (x, mid.y, low),
+                (0.146, 2 * (n - 1) * pitch, 0.151),
+                "Pearl",
+            )
+            for side in (-1, 1):
+                for k in range(n):
+                    z0, z1 = (top, low) if k % 2 == 0 else (low, top)
+                    tie(
+                        "Glazing brace",
+                        (x, mid.y + side * k * pitch, z0),
+                        (x, mid.y + side * (k + 1) * pitch, z1),
+                        0.074,
+                        0.088,
+                        "Roof extrusion",
+                    )
+    else:
+        for i in range(-68, 69):
+            x = mid.x + i * timber_court.PURLIN_PITCH
+            span = mid.y - rim(x, False).y
+            block(
+                "Purlin", (x, mid.y, 25.547), (0.099, span * 2, 0.168), "Roof extrusion"
+            )
+            if i % 4 or span < 2:
+                continue
+            block("Truss chord", (x, mid.y, 24.541), (0.146, span * 2, 0.151), "Pearl")
+            bays = max(2, round(span / 1.75))
+            for side in (-1, 1):
+                for bay in range(bays):
+                    a = mid.y + side * span * bay / bays
+                    b = mid.y + side * span * (bay + 1) / bays
+                    low, high = (24.541, 25.547) if bay % 2 else (25.547, 24.541)
+                    tie(
+                        "Glazing brace",
+                        (x, a, low),
+                        (x, b, high),
+                        0.074,
+                        0.088,
+                        "Roof extrusion",
+                    )
+        for j in range(-14, 15):
+            block(
+                "Cap rail",
+                (0, mid.y + j, 25.692),
+                (250 * (1 - (j / 14.635) ** 2) ** 0.5, 0.083, 0.125),
+                "Roof extrusion",
+            )
     # In T13 the narrow trusses are tied by diagonals in plan.
     # Model a secondary grid on the glazing side of the white box beams.
     # Pitch and plate dimensions are visual estimates from T04 / T13.
     for j in (-10, -6, -2, 2, 6, 10):
         y = mid.y + j
         step = timber_court.PURLIN_PITCH
+        if roof_set:
+            # Chord only spans trusses whose lower chord reaches this line.
+            seats = [i for i, n in reach.items() if abs(j) <= (n - 1) * pitch]
+            if len(seats) < 2:
+                continue
+            lo, hi = min(seats), max(seats)
+            top = pur[lo].location.z
+            low = top - depth
+            x0, x1 = pur[lo].location.x, pur[hi].location.x
+            block(
+                "Longitudinal chord",
+                ((x0 + x1) / 2, y, low),
+                (x1 - x0, 0.094, 0.108),
+                "Roof extrusion",
+            )
+            for i in range(lo, hi):
+                a, b = pur[i].location.x, pur[i + 1].location.x
+                z0, z1 = (low, top) if i % 2 == 0 else (top, low)
+                tie(
+                    "Longitudinal web",
+                    (a, y, z0),
+                    (b, y, z1),
+                    0.049,
+                    0.057,
+                    "Roof extrusion",
+                )
+            for i in seats:
+                x = pur[i].location.x
+                # Upper chord node to lower node: seats the chord on the truss.
+                block(
+                    "Truss post",
+                    (x, y, (top + low) / 2),
+                    (0.074, 0.074, depth),
+                    "Pearl",
+                )
+                block("Truss node", (x, y, low), (0.327, 0.327, 0.205), "Pearl")
+                for sign in (-1, 1):
+                    if lo <= i + sign * 2 <= hi:
+                        tie(
+                            "Plan strap",
+                            (x, y, low),
+                            (
+                                pur[i + sign * 2].location.x,
+                                y - 2 * (1 if j > 0 else -1),
+                                top,
+                            ),
+                            0.037,
+                            0.044,
+                            "Roof extrusion",
+                        )
+            continue
         full = int(125 * (1 - (j / 14.635) ** 2) ** 0.5 / step)
         block(
             "Longitudinal chord",
@@ -6413,9 +6653,21 @@ def island_return(i):
     cap = parts[key + "canopy_end_1"]
     top = cap["pos"][2] - cap["size"][1]
     radius, nose = tail_edge(i)
+    step = tail_profile(i)[1]
+    arc_end = 6 * step
     run = ramp_run(i)
     slope = run / LEGACY_RAMP_RUN
-    for part in ("belt", "backboard", "bulkhead_e", "bulkhead_w"):
+    # The shared CAD records the panes and already trims the belt,
+    # backboard and bulkheads.
+    recorded = key + "tail_glass_0" in parts
+    flats = tail_flat(i)
+    # exact strip() replaces these shared boxes; tail_side_ glass is reused.
+    for label in parts if flats else ():
+        if label.startswith(
+            tuple(f"{key}tail_{kind}_" for kind in ("flat", "toe", "slope", "fill"))
+        ):
+            objs[label].hide_render = objs[label].hide_viewport = True
+    for part in () if recorded else ("belt", "backboard", "bulkhead_e", "bulkhead_w"):
         name = key + part
         ob = objs[name]
         half = parts[name]["size"][1]
@@ -6474,43 +6726,86 @@ def island_return(i):
         m.materials.append(material(key))
         place(label, m, (0, 0, 0))
 
+    if recorded:
+        glass = material("Printed glass")
+        for k in range(12):
+            ob = objs[f"{key}tail_glass_{k}"]
+            if not ob.data.materials:
+                ob.data.materials.append(glass)
+            ob.material_slots[0].link = "OBJECT"
+            ob.material_slots[0].material = glass
+            ob.hide_render = False
+            ob.hide_viewport = False
+
     # Keep a passage to the last belt at each end.
     for j in range(-6, 7):
-        a = pt(j * 0.188)
+        a = pt(j * step)
         block(
             "Tail post",
             a + Vector(Z) * (top / 2),
             (0.051, 0.055, top),
             "Graphite metal",
-            -j * 0.188,
+            -j * step,
         )
         if j == 6:
             continue
-        b = pt((j + 1) * 0.188)
+        b = pt((j + 1) * step)
         if j == -1:
             # L07 shows a break in the screen near the end. Its handedness
             # and the door type are provisional, pending a rear view of F.
-            edge("Portal transom", a, b, 2.514, top - 0.036, "Printed glass", 0.016)
+            if not recorded:
+                edge("Portal transom", a, b, 2.514, top - 0.036, "Printed glass", 0.016)
             edge("Door head", a, b, 2.479, 2.529, "Graphite metal", 0.071)
             continue
-        edge("Printed vision panel", a, b, 0.135, top - 0.049, "Printed glass", 0.014)
+        if not recorded:
+            edge(
+                "Printed vision panel", a, b, 0.135, top - 0.049, "Printed glass", 0.014
+            )
         edge("Base shoe", a, b, 0.009, 0.151, "Silver edge", 0.106)
         edge("Tail head", a, b, top - 0.063, top + 0.018, "Graphite metal", 0.086)
     for side in (-1, 1):
-        a = pt(end_angle * side)
+        a = pt(arc_end * side)
         # L07 and G05. The sloping counter projects from the partition.
         # Maintain an uninterrupted passage between it and the last scale.
         out = Vector((side, 0, 0))
-        b = a + Vector((0, -2.374 * slope, 0))
-        c = a + Vector((0, -run + 0.432 * slope, 0))
-        d = a + Vector((0, -run, 0))
-        assert abs(d.y + run - nose) < 0.001
-        width = 2.85
-        for start, end, h0, h1 in [
-            (a, b, 0.235, 1.071),
-            (b, c, 1.071, 1.071),
-            (c, d, 1.071, 0.955),
-        ]:
+        flat = None
+        if flats:
+            # The shared flat panel gives the width, level height, transition b
+            # and front d. The tilted lid gives the low end of the slope.
+            sfx = next(s for s, f in flats.items() if (f["pos"][0] - x) * side > 0)
+            flat = flats[sfx]
+            lid = parts[f"{key}tail_slope_{sfx}"]
+            width = 2 * flat["size"][0]
+            level = flat["pos"][2] + flat["size"][2]
+            b = a + Vector((0, flat["pos"][1] + flat["size"][1] - a.y, 0))
+            d = a + Vector((0, flat["pos"][1] - flat["size"][1] - a.y, 0))
+            c = d + Vector((0, 0.432, 0))
+            # Top face at the lid midpoint lies halfway between the two ends.
+            lid_top = (
+                lid["pos"][2]
+                + (Quaternion(lid["quat"]) @ Vector((0, 0, lid["size"][2]))).z
+            )
+            low = 2 * lid_top - level
+            legs = [(a, b, low, level), (b, c, level, level), (c, d, level, level)]
+        else:
+            b = a + Vector((0, -2.374 * slope, 0))
+            c = a + Vector((0, -run + 0.432 * slope, 0))
+            d = a + Vector((0, -run, 0))
+            assert abs(d.y + run - nose) < 0.001
+            width = 2.85
+            legs = [
+                (a, b, 0.235, 1.071),
+                (b, c, 1.071, 1.071),
+                (c, d, 1.071, 0.955),
+            ]
+        if flat:
+            ob = objs[f"{key}tail_side_{sfx}"]
+            if not ob.data.materials:
+                ob.data.materials.append(material("Printed glass"))
+            ob.material_slots[0].link = "OBJECT"
+            ob.material_slots[0].material = material("Printed glass")
+            ob.hide_render = ob.hide_viewport = False
+        for start, end, h0, h1 in legs:
             strip(
                 "Solid return",
                 start + out * (width / 2),
@@ -6547,7 +6842,10 @@ def island_return(i):
                 "Graphite metal",
                 width - 0.124,
             )
-            edge("Side light", start, end, 0.119, top - 0.047, "Printed glass", 0.017)
+            if not flat:
+                edge(
+                    "Side light", start, end, 0.119, top - 0.047, "Printed glass", 0.017
+                )
             edge(
                 "Head channel",
                 start,
@@ -7772,6 +8070,24 @@ def vestibule_lifts():
 def inner_pier():
     # V10 at 26-30 s and V13: a second, nearer enclosure tied to
     # the centre line. The function of the equipment inside is unknown.
+    # Derive the vertical scale from the recorded cap top. USD recorded before
+    # the height and width parameters has no way to say otherwise: it keeps
+    # the legacy ones. The cap spans the full width.
+    legacy = gallery_court.CENTRE_CABINET_LEGACY_HEIGHT
+    cap = parts.get("centre_cabinet_cap")
+    cap_top = cap["pos"][2] + cap["size"][2] if cap else legacy
+    k = cap_top / legacy
+    kx = cap["size"][0] * 2 / gallery_court.CENTRE_CABINET_LEGACY_WIDTH if cap else 1.0
+
+    def cabinet_block(label, xyz, dims, key):
+        """block() with z scaled about the ground and x about the centre."""
+        block(
+            label,
+            (x + (xyz[0] - x) * kx, xyz[1], xyz[2] * k),
+            (dims[0] * kx, dims[1], dims[2] * k),
+            key,
+        )
+
     if "centre_cabinet" in parts:
         x, y, _ = parts["centre_cabinet"]["pos"]
         # Finish the recorded envelope with recessed panels and vent fins.
@@ -7783,54 +8099,64 @@ def inner_pier():
     # Follow the right edge through V10. At 28.5 s the column has
     # nearly cleared the left edge but the return is still very narrow.
     if "centre_pier" not in parts:
-        branch("Inner pier", (x, y, 4.11), (x, y, low + 4.465), 0.486, 0.486, "plaster")
-    block("Inner enclosure", (x, y, 1.956), (5.716, 1.226, 3.78), "Porcelain")
-    block("Inner footing", (x, y, 0.135), (5.662, 1.167, 0.211), "Silver edge")
-    block("Enclosure slot", (x, y, 3.935), (5.684, 1.206, 0.178), "Graphite metal")
-    block("Enclosure cap", (x, y, 4.082), (5.746, 1.285, 0.116), "Porcelain")
+        # Pier top stays fixed; its foot keeps the overlap with the cap.
+        foot = cap_top - gallery_court.CENTRE_PIER_OVERLAP
+        branch("Inner pier", (x, y, foot), (x, y, low + 4.465), 0.486, 0.486, "plaster")
+    cabinet_block("Inner enclosure", (x, y, 1.956), (5.716, 1.226, 3.78), "Porcelain")
+    cabinet_block("Inner footing", (x, y, 0.135), (5.662, 1.167, 0.211), "Silver edge")
+    cabinet_block(
+        "Enclosure slot", (x, y, 3.935), (5.684, 1.206, 0.178), "Graphite metal"
+    )
+    cabinet_block("Enclosure cap", (x, y, 4.082), (5.746, 1.285, 0.116), "Porcelain")
     for side in (-1, 1):
         for j in range(6):
             xx = x + (j - 2.5) * 0.943
-            block(
+            cabinet_block(
                 "Enclosure intake",
                 (xx, y + side * 0.616, 1.426),
                 (0.922, 0.026, 1.717),
                 "Silver edge",
             )
-            for k in range(23):
-                block(
+            for i in range(23):
+                cabinet_block(
                     "Intake fin",
-                    (xx, y + side * 0.631, 0.593 + k * 0.076),
+                    (xx, y + side * 0.631, 0.593 + i * 0.076),
                     (0.916, 0.018, 0.042),
                     "Graphite metal",
                 )
-            block(
+            cabinet_block(
                 "Panel joint",
                 (xx + 0.471, y + side * 0.613, 3.071),
                 (0.007, 0.009, 1.548),
                 "Pearl",
             )
-            block(
+            cabinet_block(
                 "Upper slot",
                 (xx, y + side * 0.605, 3.931),
                 (0.395, 0.022, 0.054),
                 "sign",
             )
         for dx in (-2.661, 0, 2.661):
-            block(
-                "Latch", (x + dx, y + side * 0.62, 3.293), (0.051, 0.03, 0.05), "sign"
+            cabinet_block(
+                "Latch",
+                (x + dx, y + side * 0.62, 3.293),
+                (0.051, 0.03, 0.05),
+                "sign",
             )
-        block(
-            "Panel door", (x + side * 2.867, y, 1.911), (0.041, 1.066, 3.489), "Pearl"
+        cabinet_block(
+            "Panel door",
+            (x + side * 2.867, y, 1.911),
+            (0.041, 1.066, 3.489),
+            "Pearl",
         )
-        block(
+        cabinet_block(
             "Pull handle",
             (x + side * 2.9, y, 2.979),
             (0.039, 0.052, 1.058),
             "Silver edge",
         )
         for dy in (-0.306, 0.306):
-            block(
+            cabinet_block(
                 "Side vent",
                 (x + side * 2.847, y + dy, 3.94),
                 (0.019, 0.358, 0.066),

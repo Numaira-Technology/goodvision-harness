@@ -480,6 +480,37 @@ def test_xiangan_service_bay_is_recessed_and_its_sign_is_on_the_face():
     assert len([key for key in parts if key.startswith("pod_bay_cheek_")]) == 2
 
 
+def test_xiangan_bay_slopes_up_to_the_counter_through_the_next_sector_each_side():
+    spec = xiangan_t1.ISLAND
+    pod = spec.pod
+    parts = {
+        p["name"].removeprefix("island_0_"): p for p in _island(assets.Pose(0, 0), spec)
+    }
+    bay = parts["pod_bay_top"]
+    low = bay["pos"][2] + bay["size"][2]
+    for side, tag in ((-1, "w"), (1, "e")):
+        i = 32 + pod.bay_half_segments if side > 0 else 31 - pod.bay_half_segments
+        top = parts[f"pod_top_{i}"]
+        cheek = parts["pod_bay_cheek_" + tag]
+        panel = parts[f"pod_panel_{i}"]
+        neighbour = parts[f"pod_top_{i + side}"]
+        along, _, up = _axes(top)
+        assert side * along[2] > 0
+        # The top shares its high edge with the next flat sector all the
+        # way across the worktop. The low end tucks into the bay slab.
+        assert top["euler_deg"][2] == pytest.approx(neighbour["yaw_deg"])
+        assert top["size"][1] >= neighbour["size"][1]
+        middle = top["pos"][2] + top["size"][2] * up[2]
+        half_rise = top["size"][0] * abs(along[2])
+        assert middle + half_rise == pytest.approx(pod.counter_m, abs=0.002)
+        assert low - 2 * bay["size"][2] < middle - half_rise <= low
+        assert cheek["euler_deg"] == top["euler_deg"]
+        assert cheek["size"][1] < top["size"][1]
+        bottom, upper = _extent(cheek, 2)
+        assert pod.plinth_m < bottom < panel["pos"][2] + panel["size"][2] < upper
+        assert upper < pod.counter_m
+
+
 def test_t1_service_ribbon_sweeps_up_both_ends_and_leaves_the_bay_clear():
     spec = xiangan_t1.ISLAND
     pod = spec.pod
@@ -744,6 +775,7 @@ def test_roof_well_changes_only_the_rectangular_canopy(width):
         for _, _, key in _pier_stations()
         for kind in ("oak", "pier_cap")
     }
+    deck = "island_0_spine_deck_"  # spans the piers' axes, so it follows the well
 
     def other(hall):
         return [
@@ -751,6 +783,7 @@ def test_roof_well_changes_only_the_rectangular_canopy(width):
             for o in hall.objects
             if not o["name"].removeprefix("island_0_").startswith("canopy")
             and o["name"] not in lateral
+            and not o["name"].startswith(deck)
         ]
 
     assert other(opened) == other(closed)
@@ -894,12 +927,22 @@ def test_all_six_xiangan_islands_have_the_roof_well():
     hall = xiangan_t1.SCENE.hall(rng)
     xiangan_t1.SCENE.build(hall, rng)
     parts = {o["name"]: o for o in hall.objects}
+    centres = list(reversed(xiangan_t1.island_positions()))
     for k in range(6):
         prefix = f"island_{k}_canopy"
         assert prefix not in parts
         west = _bounds(parts[f"{prefix}_jamb_w"])[0][1]
         east = _bounds(parts[f"{prefix}_jamb_e"])[0][0]
-        assert east - west == pytest.approx(2.986, abs=0.005)
+        assert east - west == pytest.approx(6.106, abs=0.005)
+        # The same shelf on every island: piers on the well's axes, one deck.
+        for key in ("e_0", "w_1"):
+            oak = parts[f"island_{k}_oak_{key}"]
+            assert abs(oak["pos"][0] - centres[k]) == pytest.approx(3.391, abs=0.002)
+        deck = [n for n in parts if n.startswith(f"island_{k}_spine_deck_")]
+        assert deck, f"island {k} has no spine deck"
+        xs = [_bounds(parts[n])[0] for n in deck]
+        assert min(x[0] for x in xs) == pytest.approx(centres[k] - 3.637, abs=0.002)
+        assert max(x[1] for x in xs) == pytest.approx(centres[k] + 3.637, abs=0.002)
 
 
 @pytest.mark.parametrize(
@@ -1018,7 +1061,7 @@ def test_seated_agents_face_the_occupied_desks_and_clear_the_belt():
 
 @pytest.mark.parametrize(
     ("spec", "face"),
-    [(assets.CheckinIsland(), hall_mod.COUNTER_FACE_M), (xiangan_t1.ISLAND, 4.19)],
+    [(assets.CheckinIsland(), hall_mod.COUNTER_FACE_M), (xiangan_t1.ISLAND, 5.75)],
     ids=["default", "xiangan"],
 )
 def test_counter_face_carries_desks_return_belts_and_queues(spec, face):
@@ -1092,7 +1135,7 @@ def test_low_intake_is_opt_in_and_keeps_the_generic_transfer():
     for side in (-1, 1):
         key = f"{hall_mod.SIDE[side]}_0"
         transfer = parts[f"island_0_transfer_{key}"]
-        assert abs(transfer["pos"][0]) == pytest.approx(4.19 - 1.705, abs=0.002)
+        assert abs(transfer["pos"][0]) == pytest.approx(5.75 - 1.705, abs=0.002)
         assert transfer["pos"][2] == pytest.approx(0.505, abs=0.002)
         assert transfer["size"][::2] == pytest.approx([0.525, 0.026], abs=0.001)
         assert transfer["euler_deg"][1] == pytest.approx(side * 19)
@@ -1146,7 +1189,7 @@ def test_paired_intakes_place_desks_lanes_returns_and_rollers(side, compact):
     spec = xiangan_t1.ISLAND
     assert spec.paired_intakes and spec.compact_bays
     assert spec.counter_pitch == spec.pier_pitch_m == 1.826
-    assert spec.counter_face_m == 4.19
+    assert spec.counter_face_m == 5.75
     if compact:
         f, first, pitch = 0.83, 0.49, 1.826
     else:
@@ -1264,6 +1307,152 @@ def test_t1_unpaired_intakes_keep_compact_constant_spacing():
                 part = parts[f"{kind}_{key}"]
                 assert part["pos"][1] == pytest.approx(centre, abs=0.001), (kind, key)
                 assert part["size"][1] == pytest.approx(half, abs=0.001), (kind, key)
+
+
+def test_t1_shared_section_carries_the_wide_shelf_dimensions():
+    """Trial dimensions from C02/C04/C05/F05/V20: assumed, not measured."""
+    spec = xiangan_t1.ISLAND
+    assert spec.counter_face_m == 5.75
+    assert spec.ring.well_width_m == 6.106
+    assert spec.carpet_half_width == 8.25
+    assert spec.queue_depth == 4.5
+    # The piers stand on the well's axes; the roof, pod and bays do not move.
+    assert spec.ring.well_width_m / 2 + 0.338 == pytest.approx(3.391)
+    assert spec.ring.head_width / 2 == 6.65
+    assert spec.pod.radius == 6.12 and spec.pod.y == -3.35
+    assert spec.counter_pitch == spec.pier_pitch_m == 1.826
+    assert spec.ring.z == (3.03, 3.68) and spec.backboard_height_m == 1.44
+    parts = _paired_island(spec)
+    for _, n, key in _pier_stations():
+        assert abs(parts[f"oak_{key}"]["pos"][0]) == pytest.approx(3.391, abs=0.002)
+        assert parts[f"oak_{key}"]["pos"][1] == pytest.approx(
+            0.045 + 1.826 * n, abs=0.002
+        )
+
+
+def _lower_led_radius(spec) -> float:
+    """The tilted LED face's lower edge recedes by ring.inset from the roof's 6.65."""
+    return spec.ring.head_width / 2 - spec.ring.inset
+
+
+def _plan_radius(spec, x: float, y: float) -> float:
+    """Distance from the stadium's centre line, as the ring's plan is drawn."""
+    _, ya, yb = spec.ring_ends()
+    return math.hypot(x, max(ya - y, 0.0, y - yb))
+
+
+def test_t1_desk_corners_stay_under_the_tilted_led_lower_edge():
+    spec = xiangan_t1.ISLAND
+    lower = _lower_led_radius(spec)
+    assert lower == pytest.approx(6.65 - 0.65 * math.tan(math.radians(25)))
+    parts = _paired_island(spec)
+    for side in (-1, 1):
+        for n in range(len(spec.row(side))):
+            key = f"{hall_mod.SIDE[side]}_{n}"
+            for kind in ("desk", "worktop", "plinth", "toe", "scale"):
+                xs, ys, _ = _bounds(parts[f"{kind}_{key}"])
+                for x, y in itertools.product(xs, ys):
+                    assert _plan_radius(spec, x, y) < lower, (kind, key, x, y)
+
+
+def test_t1_desk_lamps_hang_inside_the_canopy_and_clear_the_lintels():
+    spec = xiangan_t1.ISLAND
+    ring = spec.ring
+    canopy = _lower_led_radius(spec) - ring.soffit_inner_m + 0.02
+    parts = _paired_island(spec)
+    for side in (-1, 1):
+        lintel = _bounds(parts[f"bulkhead_{hall_mod.SIDE[side]}"])
+        for n in range(len(spec.row(side))):
+            key = f"{hall_mod.SIDE[side]}_{n}"
+            for kind in ("desk_lamp", "desk_diffuser"):
+                box = _bounds(parts[f"{kind}_{key}"])
+                for x, y in itertools.product(box[0], box[1]):
+                    assert _plan_radius(spec, x, y) <= canopy + 0.002, (kind, key)
+                overlap = [
+                    min(a[1], b[1]) - max(a[0], b[0])
+                    for a, b in zip(box, lintel, strict=True)
+                ]
+                assert min(overlap) <= 0.002, (kind, key, "meets the lintel")
+
+
+def _spine_deck_parts(parts):
+    return {n: p for n, p in parts.items() if n.startswith("spine_deck_")}
+
+
+def test_t1_spine_deck_fills_the_shelf_between_the_steel_caps():
+    spec = xiangan_t1.ISLAND
+    parts = _paired_island(spec)
+    deck = _spine_deck_parts(parts)
+    caps = {n: p for n, p in parts.items() if n.startswith("pier_cap_")}
+    assert deck and len(caps) == 11
+    half = spec.ring.well_width_m / 2 + 0.338 + 0.246
+    assert half == pytest.approx(3.637)
+    end = max(_bounds(p)[1][1] for n, p in parts.items() if n.startswith("worktop_"))
+    assert end == pytest.approx(21.904, abs=0.002)
+    z = (1.55, 1.63)  # the caps' own height
+    tol = 0.002
+
+    boxes = {}
+    for name, part in deck.items():
+        x, y, zz = _bounds(part)
+        assert part["material"] == "laminate", name
+        assert zz == pytest.approx(z, abs=tol), name
+        assert -half - tol <= x[0] < x[1] <= half + tol, name
+        assert -tol <= y[0] < y[1] <= end + tol, name
+        boxes[name] = (x, y)
+    for name, part in caps.items():
+        x, y, zz = _bounds(part)
+        assert zz == pytest.approx(z, abs=tol), name
+        # The first cap overhangs the backboard's end; only the shelf counts.
+        boxes[name] = (x, (max(y[0], 0.0), min(y[1], end)))
+
+    # Nothing overlaps: any two pieces share at most an edge.
+    for (a, (ax, ay)), (b, (bx, by)) in itertools.combinations(boxes.items(), 2):
+        across = min(ax[1], bx[1]) - max(ax[0], bx[0])
+        along = min(ay[1], by[1]) - max(ay[0], by[0])
+        assert min(across, along) <= tol, (a, b)
+
+    # Together they are the whole rectangle: area, and every sample point.
+    area = sum((x[1] - x[0]) * (y[1] - y[0]) for x, y in boxes.values())
+    assert area == pytest.approx(2 * half * end, rel=1e-3)
+    for i in range(int(2 * half / 0.1)):
+        px = -half + 0.05 + 0.1 * i
+        for j in range(int(end / 0.1)):
+            py = 0.05 + 0.1 * j
+            assert any(
+                x[0] - tol <= px <= x[1] + tol and y[0] - tol <= py <= y[1] + tol
+                for x, y in boxes.values()
+            ), f"uncovered shelf at ({px:.2f}, {py:.2f})"
+
+    # Above the conveyors, clear of every baggage part.
+    def top(p):
+        if p["shape"] == "cylinder":
+            return p["pos"][2] + math.hypot(*p["size"])
+        hx, _, hz = p["size"]
+        roll, pitch, _ = p.get("euler_deg", (0, 0, 0))
+        assert roll == 0
+        theta = math.radians(pitch)
+        return p["pos"][2] + hx * abs(math.sin(theta)) + hz * abs(math.cos(theta))
+
+    conveyor_top = max(
+        top(p)
+        for p in parts.values()
+        if p["class"] in {"baggage_belt", "baggage_scale"}
+    )
+    assert conveyor_top < z[0] - tol
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        assets.CheckinIsland(),
+        dataclasses.replace(xiangan_t1.ISLAND, compact_bays=False, counter_pitch=2.2),
+    ],
+    ids=["default", "t1_full_size"],
+)
+def test_spine_deck_is_only_for_compact_bays(spec):
+    assert not spec.compact_bays
+    assert not _spine_deck_parts(_paired_island(spec))
 
 
 def test_paired_intake_numbering_follows_the_physical_desks():
@@ -1412,3 +1601,360 @@ def test_invalid_checkpoint_rejected_before_placing_any_parts(bad):
             h, assets.Pose(0, 0), assets.SecurityCheckpoint(**bad)
         )
     assert not h.objects
+
+
+# Grounded portals over Xiang'an T1's baggage lanes (fixtures._portal_case).
+def _t1_lanes():
+    spec = xiangan_t1.ISLAND
+    return [
+        (side, n, f"{hall_mod.SIDE[side]}_{n}")
+        for side in (-1, 1)
+        for n in range(len(spec.row(side)))
+    ]
+
+
+def _section(part, side):
+    """Rotated cross-section corners as (radial distance from spine, z)."""
+    theta = math.radians(part["euler_deg"][1])
+    hx, _, hz = part["size"]
+    x, _, z = part["pos"]
+    s, c = math.sin(theta), math.cos(theta)
+    return sorted(
+        (side * (x + u * c + w * s), z - u * s + w * c)
+        for u in (-hx, hx)
+        for w in (-hz, hz)
+    )
+
+
+def test_every_t1_lane_has_a_portal_and_nothing_else_owns_those_parts():
+    lanes = _t1_lanes()
+    parts = _paired_island(xiangan_t1.ISLAND)
+    assert len(lanes) == 23
+    keys = {key for _, _, key in lanes}
+    tags = (
+        "hood",
+        "hood_back",
+        "plinth_0",
+        "plinth_1",
+        "cheek_plinth_0",
+        "cheek_plinth_1",
+        "shoulder",
+    )
+    assert {n for n in parts if n.startswith("intake_case_")} == {
+        f"intake_case_{tag}_{key}" for tag in tags for key in keys
+    }
+
+
+@pytest.mark.parametrize("side", [-1, 1], ids=["west", "east"])
+def test_t1_hood_geometry_holds_on_both_banks_and_odd_lanes(side):
+    spec = xiangan_t1.ISLAND
+    parts = _paired_island(spec)
+    shelf = max(
+        max(map(abs, _bounds(p)[0]))
+        for n, p in parts.items()
+        if n.startswith(("spine_deck_", "pier_cap_"))
+    )
+    wide = 2 * (0.4 + 0.11) * spec.bay_scale
+    for n in range(len(spec.row(side))):  # odd n mirror the lane offset
+        key = f"{hall_mod.SIDE[side]}_{n}"
+        lane = parts[f"scale_{key}"]["pos"][1]
+        hood = parts[f"intake_case_hood_{key}"]
+        span = _bounds(hood)[1]
+        assert _bounds(parts[f"intake_case_hood_back_{key}"])[1] == pytest.approx(
+            span, abs=0.002
+        )
+        assert sum(span) / 2 == pytest.approx(lane, abs=0.002), key
+        assert span[1] - span[0] == pytest.approx(wide, abs=0.003), key
+        jambs = [_bounds(parts[f"belt_jamb_{j}_{key}"])[1] for j in (0, 1)]
+        assert min(j[0] for j in jambs) - 0.002 <= span[0], key
+        assert span[1] <= max(j[1] for j in jambs) + 0.002, key
+
+        pts = _section(hood, side)
+        # Sorted by radius, each end contains the lower then the upper corner.
+        _, (inner_r, inner_z), (_, foot), (outer_r, outer_z) = pts
+        assert outer_r == pytest.approx(spec.counter_face_m - 1.425, abs=0.003)
+        assert (inner_z - outer_z) / (outer_r - inner_r) == pytest.approx(
+            0.19 / 0.545, abs=0.01
+        )
+        assert foot == pytest.approx(
+            _bounds(parts[f"belt_header_{key}"])[2][1], abs=0.003
+        )
+        assert inner_z == pytest.approx(1.66, abs=0.04), key
+        assert min(r for r, _ in pts) > shelf + 0.1, key
+
+
+@pytest.mark.parametrize("side", [-1, 1], ids=["west", "east"])
+def test_t1_curtain_clears_rails_belt_and_ends_below_the_hood_skirt(side):
+    spec = xiangan_t1.ISLAND
+    parts = _paired_island(spec)
+    for n in range(len(spec.row(side))):
+        key = f"{hall_mod.SIDE[side]}_{n}"
+        curtain = _bounds(parts[f"curtain_{key}"])
+        rails = sorted(_bounds(parts[f"rail_{key}_{e}"])[1] for e in "we")
+        assert rails[0][1] <= curtain[1][0] + 0.002, key  # clear of both side rails
+        assert curtain[1][1] <= rails[1][0] + 0.002, key
+        belt_top = _bounds(parts[f"scale_{key}"])[2][1]
+        roller_top = max(
+            parts[f"roller_{key}_{i}"]["pos"][2] + parts[f"roller_{key}_{i}"]["size"][0]
+            for i in range(3)
+        )
+        assert max(belt_top, roller_top) < curtain[2][0] < 0.14, key
+        for i in range(1, 8):
+            assert (
+                max(belt_top, roller_top)
+                < _bounds(parts[f"flap_{i}_{key}"])[2][0]
+                < 0.14
+            )
+        for j in (0, 1):  # jambs and cheeks stand on the floor through flush plinths
+            for foot, body in (("plinth", "belt_jamb"), ("cheek_plinth", "belt_cheek")):
+                low = _bounds(parts[f"intake_case_{foot}_{j}_{key}"])
+                high = _bounds(parts[f"{body}_{j}_{key}"])
+                assert low[2][0] == pytest.approx(0, abs=0.002), (foot, key)
+                assert low[2][1] == pytest.approx(high[2][0], abs=0.002), (foot, key)
+                for i in (0, 1):
+                    assert low[i] == pytest.approx(high[i], abs=0.002), (foot, key)
+
+
+def test_t1_unpaired_final_lane_has_a_symmetric_hood_and_shoulder_outside_the_lane():
+    parts = _paired_island(xiangan_t1.ISLAND)
+    hood = _bounds(parts["intake_case_hood_w_10"])[1]
+    assert sum(hood) / 2 == pytest.approx(parts["scale_w_10"]["pos"][1], abs=0.001)
+    shoulder = _bounds(parts["intake_case_shoulder_w_10"])[1]
+    assert shoulder[1] <= hood[0] + 0.002 and shoulder[1] - shoulder[0] > 0.1
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        assets.CheckinIsland(),
+        assets.CheckinIsland(service_fittings=True),
+        dataclasses.replace(xiangan_t1.ISLAND, paired_intakes=False),
+        dataclasses.replace(xiangan_t1.ISLAND, low_intake=False),
+        dataclasses.replace(xiangan_t1.ISLAND, pier_pitch_m=None),
+        dataclasses.replace(xiangan_t1.ISLAND, compact_bays=False, counter_pitch=2.2),
+    ],
+    ids=["standard", "generic", "unpaired", "not_low", "no_piers", "full_size"],
+)
+def test_portals_are_only_built_for_the_t1_paired_low_staggered_compact_island(spec):
+    assert not [n for n in _paired_island(spec) if n.startswith("intake_case_")]
+
+
+TAIL_PITCH_RAD = (
+    0.188  # Estimated arc pitch, posts at j = -6..6 on the canopy_end_1 arc
+)
+
+
+def _rear(pose, letter="F", spec=None):
+    hall = hall_mod.Hall()
+    spec = spec or xiangan_t1.ISLAND
+    assets.checkin_island(hall, 0, pose, spec, assets.IslandLooks(), letter)
+    return {o["name"].removeprefix("island_0_"): o for o in hall.objects}
+
+
+def _chord(part):
+    h = math.radians(part["yaw_deg"])
+    d = (math.cos(h) * part["size"][0], math.sin(h) * part["size"][0])
+    m = part["pos"]
+    return (m[0] - d[0], m[1] - d[1]), (m[0] + d[0], m[1] + d[1])
+
+
+@pytest.mark.parametrize("heading", [0.0, 90.0, 37.0])
+def test_t1_rear_glass_chords_follow_the_arch_and_meet_edge_to_edge(heading):
+    r = _rear(assets.Pose(0, 0))["canopy_end_1"]["size"][0] - 0.157
+    pose = assets.Pose(5.0, 3.0, 0.0, heading)
+    parts, h = _rear(pose), math.radians(heading)
+    cx, cy = parts["canopy_end_1"]["pos"][:2]
+
+    def post(j):
+        a, b = r * math.sin(j * TAIL_PITCH_RAD), r * math.cos(j * TAIL_PITCH_RAD)
+        return (
+            cx + a * math.cos(h) - b * math.sin(h),
+            cy + a * math.sin(h) + b * math.cos(h),
+        )
+
+    glass = [parts[f"tail_glass_{k}"] for k in range(12)]
+    for k, g in enumerate(glass):
+        j, (p, q) = k - 6, _chord(g)
+        ends = sorted([p, q]), sorted([post(j), post(j + 1)])
+        for got, want in zip(*ends, strict=True):
+            assert got == pytest.approx(want, abs=0.006), (k, got)
+        assert g["class"] == "partition"
+        bottom = g["pos"][2] - g["size"][2]
+        assert bottom == pytest.approx(2.514 if j == -1 else 0.009, abs=0.002), k
+    for a, b in itertools.pairwise(glass):
+        assert min(math.dist(u, v) for u in _chord(a) for v in _chord(b)) < 0.006
+
+
+def test_t1_rear_door_is_a_clear_opening_under_the_transom():
+    parts = _rear(assets.Pose(0, 0))
+    door = parts["tail_glass_5"]
+    assert 2 * door["size"][0] >= 0.9  # a door leaf fits the chord
+    assert door["pos"][2] - door["size"][2] >= 2.1  # nothing hangs in the way
+    assert all(
+        parts[f"tail_glass_{k}"]["size"][0] == pytest.approx(door["size"][0], abs=0.003)
+        for k in range(12)
+    )
+
+
+@pytest.mark.parametrize("letter", ["F", "A"])
+def test_t1_rear_fittings_are_trimmed_inside_the_arch_without_moving_the_front(letter):
+    old = dataclasses.replace(xiangan_t1.ISLAND, glazed_tail=False)
+    new, was = _rear(assets.Pose(0, 0), letter), _rear(assets.Pose(0, 0), letter, old)
+    cap, r = new["canopy_end_1"], new["canopy_end_1"]["size"][0] - 0.157
+    rear = max(
+        p["pos"][1] + p["size"][1] for n, p in new.items() if n.startswith("worktop_")
+    )
+    for name in ("belt", "backboard", "bulkhead_e", "bulkhead_w"):
+        part = new[name]
+        reach = abs(part["pos"][0] - cap["pos"][0]) + part["size"][0]
+        limit = min(
+            cap["pos"][1] + (r**2 - reach**2) ** 0.5 - 0.224,
+            cap["pos"][1] + 0.414 if letter == "F" else rear + 0.41,
+        )
+        assert part["pos"][1] + part["size"][1] <= limit + 0.002, name
+        assert part["pos"][1] - part["size"][1] == pytest.approx(
+            was[name]["pos"][1] - was[name]["size"][1], abs=0.002
+        ), name
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [assets.CheckinIsland(), dataclasses.replace(xiangan_t1.ISLAND, glazed_tail=False)],
+    ids=["generic", "t1_unglazed"],
+)
+def test_islands_without_glazed_tail_have_no_rear_glass(spec):
+    assert not assets.CheckinIsland().glazed_tail
+    assert not [n for n in _paired_island(spec) if n.startswith("tail_glass_")]
+
+
+EXTENSION_M = 3.2
+SHOULDER_NAMES = {
+    f"tail_{kind}_{side}"
+    for kind in ("flat", "toe", "slope", "side")
+    for side in ("e", "w")
+}
+
+
+def _extended(extension, **changes):
+    ring = dataclasses.replace(xiangan_t1.ISLAND.ring, tail_extension_m=extension)
+    return dataclasses.replace(xiangan_t1.ISLAND, ring=ring, **changes)
+
+
+def _axes(part):
+    """World directions of the box's local x, y and z (Rz @ Ry @ Rx)."""
+    euler = part.get("euler_deg") or (0.0, 0.0, part.get("yaw_deg", 0.0))
+    roll, pitch, yaw = (math.radians(a) for a in euler)
+    cx, sx, cy, sy = math.cos(roll), math.sin(roll), math.cos(pitch), math.sin(pitch)
+    cz, sz = math.cos(yaw), math.sin(yaw)
+    return [
+        (cz * cy, sz * cy, -sy),
+        (cz * sy * sx - sz * cx, sz * sy * sx + cz * cx, cy * sx),
+        (cz * sy * cx + sz * sx, sz * sy * cx - cz * sx, cy * cx),
+    ]
+
+
+def _extent(part, axis):
+    """Min and max world coordinate (0 x, 1 y, 2 z) of a possibly rotated box."""
+    if part["shape"] == "cylinder":
+        half = part["size"][int(axis == 2)]
+        return part["pos"][axis] - half, part["pos"][axis] + half
+    reach = sum(
+        abs(a[axis]) * h for a, h in zip(_axes(part), part["size"], strict=True)
+    )
+    return part["pos"][axis] - reach, part["pos"][axis] + reach
+
+
+def _top_z(part, y):
+    """Height of the upper face's plane at world y, from its normal."""
+    thin = min(range(3), key=lambda i: part["size"][i])
+    n = _axes(part)[thin]
+    n = n if n[2] > 0 else tuple(-v for v in n)
+    assert n[2] > 0.5, part["name"]  # a roof-like face, not a wall
+    return part["pos"][2] + (part["size"][thin] - n[1] * (y - part["pos"][1])) / n[2]
+
+
+def test_t1_tail_extension_moves_only_the_rear_arc_and_adds_the_shoulder_pieces():
+    zero, spec = _extended(0.0), _extended(EXTENSION_M)
+    assert spec.ring_ends()[:2] == zero.ring_ends()[:2]
+    assert spec.ring_ends()[2] == pytest.approx(zero.ring_ends()[2] + EXTENSION_M)
+    was, now = _rear(assets.Pose(0, 0), spec=zero), _rear(assets.Pose(0, 0), spec=spec)
+    assert not SHOULDER_NAMES & was.keys()
+    assert SHOULDER_NAMES <= now.keys() - was.keys()
+    assert all(f"tail_fill_{side}_{i}" in now for side in ("e", "w") for i in range(6))
+    # The arc shifts rigidly; the desks, their worktops and the weighing equipment
+    # keep their positions.
+    arc = {"canopy_end_1"} | {f"tail_glass_{k}" for k in range(12)}
+    for name in arc:
+        assert now[name]["pos"][0] == pytest.approx(was[name]["pos"][0]), name
+        assert now[name]["pos"][1] == pytest.approx(was[name]["pos"][1] + EXTENSION_M)
+        assert now[name]["pos"][2] == pytest.approx(was[name]["pos"][2]), name
+        assert now[name]["size"] == pytest.approx(was[name]["size"]), name
+    desks = [n for n in was if n.startswith(("worktop_", "scale_", "intake_case_"))]
+    assert any(n.startswith("worktop_") for n in desks)
+    for name in desks:
+        assert now[name]["pos"] == pytest.approx(was[name]["pos"]), name
+        assert now[name]["size"] == pytest.approx(was[name]["size"]), name
+
+
+def test_t1_tail_shoulder_is_continuous_from_the_worktops_to_the_arc_nose():
+    spec = _extended(EXTENSION_M)
+    parts = _rear(assets.Pose(0, 0), spec=spec)
+    cap = parts["canopy_end_1"]
+    nose = cap["pos"][1] + (cap["size"][0] - 0.157) * math.cos(6 * TAIL_PITCH_RAD)
+    start = (
+        max(
+            p["pos"][1] + p["size"][1]
+            for n, p in parts.items()
+            if n.startswith("worktop_")
+        )
+        + 0.38
+    )
+    knee = nose - 2.55
+    assert nose == pytest.approx(
+        spec.ring_ends()[2] + (cap["size"][0] - 0.157) * math.cos(6 * TAIL_PITCH_RAD)
+    )
+    for side in ("e", "w"):
+        flat, toe = parts[f"tail_flat_{side}"], parts[f"tail_toe_{side}"]
+        slope, glass = parts[f"tail_slope_{side}"], parts[f"tail_side_{side}"]
+        assert _bounds(flat)[1] == pytest.approx((start, knee), abs=0.002)
+        assert _bounds(toe)[1] == pytest.approx((knee, nose), abs=0.002)
+        assert not any(flat.get("euler_deg") or (0,))  # level
+        # One width and one centreline for every piece of the shoulder.
+        for piece in (flat, toe, slope):
+            low, high = _extent(piece, 0)
+            assert high - low == pytest.approx(2.85, abs=0.002), piece["name"]
+            assert (low + high) / 2 == pytest.approx(flat["pos"][0], abs=0.002)
+        assert flat["pos"][0] == pytest.approx(toe["pos"][0], abs=0.002)
+        # The level flat and the sloping piece meet at the knee; the slope's
+        # upper face runs 1.071 -> 0.235 m over the last 2.55 m, 0.04 m thick.
+        assert min(slope["size"]) == pytest.approx(0.02, abs=0.001)
+        assert _top_z(slope, knee) == pytest.approx(1.071, abs=0.005)
+        assert _top_z(slope, nose) == pytest.approx(0.235, abs=0.005)
+        assert slope["pos"][1] == pytest.approx((knee + nose) / 2, abs=0.01)
+        # The glass spans both pieces, from the start to the nose.
+        assert _extent(glass, 1) == pytest.approx((start, nose), abs=0.01)
+    east, west = parts["tail_flat_e"]["pos"][0], parts["tail_flat_w"]["pos"][0]
+    assert east > 0 > west
+    assert east == pytest.approx(-west)
+    # Posts and piers stop before the shoulder starts.
+    posts = [p for n, p in parts.items() if n.startswith(("post_", "pier"))]
+    assert posts
+    for part in posts:
+        assert _extent(part, 1)[1] <= start + 0.002, part["name"]
+
+
+@pytest.mark.parametrize(
+    "extension,changes",
+    [
+        (0.0, {}),
+        (EXTENSION_M, {"glazed_tail": False}),
+        (EXTENSION_M, {"paired_intakes": False}),
+        (EXTENSION_M, {"compact_bays": False, "counter_pitch": 2.2}),
+    ],
+    ids=["zero", "unglazed", "unpaired", "full_size"],
+)
+def test_only_the_t1_compact_paired_glazed_extension_gets_shoulder_pieces(
+    extension, changes
+):
+    spec = _extended(extension, **changes)
+    assert not SHOULDER_NAMES & _paired_island(spec).keys()

@@ -309,24 +309,51 @@ def test_court_material_controls_preserve_cabinet_contacts(tmp_path):
         m = spec.compile()
         d = mj.MjData(m)
         mj.mj_forward(m, d)
-        for x in (0.0, -5.6):
+
+        def ray(x, z, m=m, d=d):
             hit = np.array([-1], np.int32)
             length = mj.mj_ray(
                 m,
                 d,
-                np.array([x, 65.0, 0.66]),
+                np.array([x, 65.0, z]),
                 np.array([0.0, 1.0, 0.0]),
                 None,
                 True,
                 -1,
                 hit,
             )
+            return length, hit[0]
+
+        for x in (0.0, -5.6):
+            length, gid = ray(x, 0.66)
             if x == 0:
                 assert length == pytest.approx(1.9, abs=0.01)
-                key = m.geom(hit[0]).name
+                key = m.geom(gid).name
                 assert names[key] == by_name[key.removeprefix("layout_")]["id"]
             else:
                 assert length < 0
+        # web cylinder size is (radius, halfheight); the pier foot overlaps
+        # the cap and its top stays at 18.
+        cap, pier = by_name["centre_cabinet_cap"], by_name["centre_pier"]
+        cap_top = cap["pos"][2] + cap["size"][2]
+        foot = pier["pos"][2] - pier["size"][1]
+        assert cap_top == pytest.approx(court.CENTRE_CABINET_HEIGHT)
+        assert cap["size"][0] * 2 == pytest.approx(court.CENTRE_CABINET_WIDTH)
+        assert foot == pytest.approx(cap_top - court.CENTRE_PIER_OVERLAP)
+        assert pier["pos"][2] + pier["size"][1] == pytest.approx(18)
+        # Only count hits inside the cabinet's y span (65 -> rear face), so
+        # unrelated geometry further along +y cannot decide the result.
+        span = 67.54 + cap["size"][1] - 65.0
+        length, gid = ray(1.5, 3.85)  # clears the cabinet, off the pier
+        assert length < 0 or length > span
+        # x = 3.5 is only inside the widened cabinet (half width 4.0).
+        length, gid = ray(3.5, 2.2)
+        assert length == pytest.approx(1.9, abs=0.01)
+        assert m.geom(gid).name == "layout_centre_cabinet"
+        # The pier starts above Go1 reach. USD retains it, while the
+        # reduced collision model only needs the cabinet underneath.
+        assert not pier["obstacle"]
+        assert "layout_centre_pier" not in names
 
 
 def test_welcome_portal_preserves_the_stop_and_contacts(tmp_path):

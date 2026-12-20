@@ -36,6 +36,31 @@ def test_review_cameras_follow_the_recording():
             assert b[key][field][0] == pytest.approx(pose[field][0] + delta)
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--pack-only"],
+        ["--pack-only", "--baseline"],
+        ["--pack-only", "--studio", "--views", "F01"],
+    ],
+)
+def test_pack_only_rejects_invalid_combinations(extra):
+    pytest.importorskip("pxr")
+    stills = importlib.import_module("render_stills")
+    with pytest.raises(SystemExit) as exit_info:
+        stills.parse_args(["w.usdc", *extra])
+    assert exit_info.value.code == 2
+
+
+def test_pack_only_skips_stills_without_changing_defaults():
+    pytest.importorskip("pxr")
+    stills = importlib.import_module("render_stills")
+    _, pack = stills.parse_args(["w.usdc", "--studio", "--pack-only"])
+    _, studio = stills.parse_args(["w.usdc", "--studio"])
+    assert pack.views == []
+    assert "F03" in studio.views
+
+
 def test_stale_photos_are_never_embedded(tmp_path):
     pytest.importorskip("pxr")
     image = pytest.importorskip("PIL.Image")
@@ -291,3 +316,24 @@ def test_f_side_pan_and_west_return_are_reproducible():
                 x, y, h = prev[n]
                 assert new[n] == pytest.approx([x + 7, y - 2, h])
             assert 0 < prev[2] == new[2] < 180
+
+
+def test_f_cameras_stay_on_the_grid_when_the_island_head_moves():
+    studio = importlib.import_module("studio_views")
+
+    def views(head, core):
+        parts = [
+            {"name": "floor", "pos": [0, 69, -0.05]},
+            {"name": "boat_spine", "pos": [0, 104, 17.7]},
+            {"name": "column_0_2", "pos": [-90, 50, 9]},
+            {"name": "island_5_pod_wall", "pos": [-90, core, 1.37]},
+            {"name": "island_5_carpet_head", "pos": [-90, head, 0.01]},
+            {"name": "island_5_desk_e_0", "pos": [-88.1, 54.85, 0.53]},
+        ]
+        return (
+            review.cameras({"parts": parts}),
+            studio.cameras(parts),
+            studio.inspection_paths(parts),
+        )
+
+    assert views(50, 50) == views(49.45, 48.45)

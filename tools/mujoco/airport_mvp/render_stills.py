@@ -93,7 +93,7 @@ def entrance_guide(scene, out):
     scene["guide_sha256"] = hashlib.sha256(png.read_bytes()).hexdigest()
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("world", type=Path)
     parser.add_argument("--blender", default=shutil.which("blender") or BLENDER)
@@ -113,6 +113,11 @@ def main():
         type=Path,
         help="Embed 720 camera poses [position, xyzw, vertical FOV] in F.blend",
     )
+    parser.add_argument(
+        "--pack-only",
+        action="store_true",
+        help="With --studio, write F.blend and camera files without rendering views",
+    )
     parser.add_argument("--width", type=int, default=2304)
     parser.add_argument("--samples", type=int, default=72)
     parser.add_argument("--out", type=Path)
@@ -122,7 +127,7 @@ def main():
         action="store_true",
         help="Stage the F island queue with cached Rocketbox assets in occupied/",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.studio and args.baseline:
         parser.error("Choose the studio study or the original baseline")
     if args.studio_track and not args.studio:
@@ -132,11 +137,24 @@ def main():
         parser.error("The architectural study uses the unoccupied survey layout")
     if args.width <= 0 or args.samples <= 0:
         parser.error("Width and samples must be positive")
-    args.views = args.views or (
-        ["F04", "F03", "F02", "F01", "F05"]
-        if survey
-        else ["island", "atrium", "counter"]
-    )
+    if args.pack_only and not args.studio:
+        parser.error("--pack-only requires --studio")
+    if args.pack_only and args.views:
+        parser.error("--pack-only cannot be combined with --views")
+    if args.pack_only:
+        args.views = []
+    else:
+        args.views = args.views or (
+            ["F04", "F03", "F02", "F01", "F05"]
+            if survey
+            else ["island", "atrium", "counter"]
+        )
+    return parser, args
+
+
+def main():
+    parser, args = parse_args()
+    survey = args.studio or args.baseline
     out = args.out or args.world.parent / ("studio" if survey else "stills")
     if args.baseline:
         out = out / "baseline"
@@ -149,7 +167,11 @@ def main():
     # Extra views for inspecting the island. Keep the seven gallery slots stable.
     for part in scene["parts"]:
         if part["name"] == "island_5_pod_wall":
-            x, y, _ = part["pos"]
+            head = next(
+                (p for p in scene["parts"] if p["name"] == "column_0_2"),
+                part,
+            )
+            x, y, _ = head["pos"]
             scene["cameras"].update(
                 arcade=dict(
                     eye=[x - 10, y + 55, 1.65],

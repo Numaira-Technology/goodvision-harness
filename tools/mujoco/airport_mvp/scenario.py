@@ -158,7 +158,8 @@ def place_people(
     xw, xe = lanes["x_west"], lanes["x_east"]
     # Landside of the main aisle and airside of the far aisle.
     y_a, y_b = lanes["y_main"] - 3.4, lanes["y_main"] - 1.8
-    y_c, y_d = lanes["y_far"] + 1.8, lanes["y_far"] + 2.7
+    near_c, near_d = layout.get("far_walk_offsets", (1.8, 2.7))
+    y_c, y_d = lanes["y_far"] + near_c, lanes["y_far"] + near_d
     x_far = layout["island_xs"][0] - 4
     loops = [
         (
@@ -200,7 +201,11 @@ def place_people(
 
     y0 = layout["island_y0"]
     rows = maze_rows(hall)
-    spots = list(frange(y0 + 2.0, y0 + hall.island_length - 2.0, 0.9))
+    spot_end = y0 + hall.island_length - 2.0
+    if getattr(hall.island, "tail_ledge", None):
+        # Stay short of the last stanchion and clear of the tail shoulder.
+        spot_end = min(spot_end, y0 + hall.island.tail_return_end() - 1.3)
+    spots = list(frange(y0 + 2.0, spot_end, 0.9))
     for k, cx in enumerate(layout["island_xs"]):
         for side in (-1, 1):
             face = cx + side * hall.island.counter_face_m

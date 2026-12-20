@@ -25,7 +25,7 @@ if not still:
     scene.render.image_settings.compression = 10
     scene.view_settings.exposure = 0.77
     scene.render.fps = 24
-fx, fy, _ = parts["island_5_pod_wall"]["pos"]
+fx, fy, _ = parts.get("column_0_2", parts["island_5_pod_wall"])["pos"]
 camera = scene.camera
 
 

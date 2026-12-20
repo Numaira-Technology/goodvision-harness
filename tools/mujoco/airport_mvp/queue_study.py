@@ -49,7 +49,7 @@ def surface_height(parts, x, y):
 def passengers(parts):
     """One repeatable arrangement shared by every camera, based on F04/F05."""
     rng = random.Random(505)
-    fx, fy, _ = parts["island_5_pod_wall"]["pos"]
+    fx, fy, _ = parts.get("column_0_2", parts["island_5_pod_wall"])["pos"]
     cast = []
     actors = list(IDLE)
     rng.shuffle(actors)
@@ -88,7 +88,15 @@ def passengers(parts):
                 (0 if sign < 0 else 180) + rng.uniform(-12, 12),
                 j % 6 if j % 3 else None,
             )
-        rows = [parts[f"island_5_tape_{side}_{j}"] for j in range(4)]
+        prefix = f"island_5_tape_{side}_"
+        rows = [
+            parts[name]
+            for _, name in sorted(
+                (int(name[len(prefix) :]), name)
+                for name in parts
+                if name.startswith(prefix) and name[len(prefix) :].isdigit()
+            )
+        ]
         for j, (a, b) in enumerate(itertools.pairwise(rows)):
             centre = (a["pos"][0] + b["pos"][0]) / 2
             direction = 1 if j % 2 == 0 else -1

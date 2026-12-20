@@ -1215,7 +1215,7 @@ function addPerson(p){
     }
   }});
 }
-const [fx,fy]=byName.get('island_5_pod_wall').pos;
+const [fx,fy]=(byName.get('column_0_2')||byName.get('island_5_pod_wall')).pos;
 captureConcourse(fx,fy);
 for(const p of clip.passengers){
   if(p.actor.endsWith('_service'))continue;
@@ -1228,7 +1228,7 @@ for(const p of clip.passengers){
 }
 // E is visible behind the head of F. Populate a sparse, staggered subset
 // of its counter positions using the same local spacing and floor offsets.
-const adjacent=byName.get('island_4_pod_wall');
+const adjacent=byName.get('column_1_2')||byName.get('island_4_pod_wall');
 if(adjacent){
   const [ex,ey]=adjacent.pos;
   clip.passengers.forEach((p,i)=>{

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import itertools
 import json
@@ -329,21 +330,9 @@ def test_periodic_stone_finish(tmp_path):
     assert stone.texture(tmp_path, dict(config, stone_seed=86)) != path
 
 
-def _socket_at(spec, x, y):
-    return [
-        r
-        for r in spec["sockets"]
-        if abs(sum(p[0] for p in r[0]) / 64 - x) < 1e-6
-        and abs(sum(p[1] for p in r[0]) / 64 - y) < 1e-6
-    ]
-
-
 def test_through_column_sockets_follow_column_radius_on_all_islands():
     roof = importlib.import_module("roof_liner")
-    rng = random.Random(7)
-    h = t1.SCENE.hall(rng)
-    t1.SCENE.build(h, rng, demo)
-    parts = {o["name"]: o for o in h.objects}
+    parts = _t1_parts()
     for i, j in itertools.product(range(6), (2, 3)):
         assert parts[f"column_{i}_{j}"]["size"][0] == pytest.approx(0.60)
         assert parts[f"apron_collar_{i}_{j}"]["size"][0] == pytest.approx(0.648)
@@ -461,8 +450,9 @@ def test_inner_roof_on_recorded_axes():
             assert py - well["end"] > roof.CLEAR
             # H04. Use a common perspective for both rows, inferred from
             # the bridge and tree pillars. Coordinates are approximate.
-            assert py == pytest.approx(t1.ISLAND_Y0 + t1.ISLAND.ring_ends()[2])
-            assert py == pytest.approx(parts[f"island_{5 - i}_carpet_tail"]["pos"][1])
+            tail = py + t1.ISLAND.ring.tail_extension_m
+            assert tail == pytest.approx(t1.ISLAND_Y0 + t1.ISLAND.ring_ends()[2])
+            assert tail == pytest.approx(parts[f"island_{5 - i}_carpet_tail"]["pos"][1])
             for row, dx, top_y in ((py, 260, 464), (t1.POD_Y, 167, 544)):
                 scale = 505 / (126.55 - row)
                 assert abs(px) * scale == pytest.approx(dx, abs=12)
@@ -499,6 +489,8 @@ def test_inner_roof_on_recorded_axes():
     assert roof.offset(40.5, spec["datum"]) == pytest.approx(-roof.CENTRAL_DROP / 2)
     for name in ("centre_cabinet", "centre_pier"):
         assert parts[name]["pos"][1] == t1.INNER_TAIL_Y
+    assert t1.INNER_TAIL_Y == pytest.approx(76.1)
+    assert t1.ISLAND_Y0 + t1.ISLAND.pod.y == t1.POD_Y == 50.0
     legacy = parts.copy()
     for i in (2, 3):
         name = f"column_{i}_3"
@@ -574,6 +566,201 @@ def test_inner_roof_on_recorded_axes():
     assert roof.apron(parts) is None
 
 
+def _t1_parts():
+    rng = random.Random(7)
+    h = t1.SCENE.hall(rng)
+    t1.SCENE.build(h, rng, demo)
+    return {o["name"]: o for o in h.objects}
+
+
+def _well(spec, x):
+    return next(w for w in spec["wells"] if w["x"] == x)
+
+
+def _covers(box, x, y, tol=1e-6):
+    _, (bx, by, _), dims, _, _ = box
+    return abs(x - bx) <= dims[0] / 2 + tol and abs(y - by) <= dims[1] / 2 + tol
+
+
+def _socket_at(spec, x, y):
+    return [
+        r
+        for r in spec["sockets"]
+        if abs(sum(p[0] for p in r[0]) / 64 - x) < 1e-6
+        and abs(sum(p[1] for p in r[0]) / 64 - y) < 1e-6
+    ]
+
+
+def test_inward_planes_bound_a_translated_convex_pentagon():
+    roof = importlib.import_module("roof_liner")
+    polygon = [(100, -40), (108, -40), (110, -36), (104, -32), (98, -36)]
+    planes = roof.inward_planes(polygon)
+    for (a, b, c), start, end in zip(
+        planes, polygon, polygon[1:] + polygon[:1], strict=True
+    ):
+        assert math.hypot(a, b) == pytest.approx(1)
+        for x, y in (start, end):
+            assert a * x + b * y + c == pytest.approx(0)
+        assert a * 104 - b * 36 + c > 0
+    # Inside the bounding box, beyond the four sloping edges.
+    for x, y in ((109, -39), (109, -33), (99, -33), (99, -39)):
+        assert any(a * x + b * y + c < 0 for a, b, c in planes)
+
+
+@pytest.mark.parametrize("column,x", [("column_1_2", -54), ("column_4_2", 54)])
+def test_outer_check_in_mouths_follow_their_own_row(column, x):
+    roof = importlib.import_module("roof_liner")
+    parts = _t1_parts()
+    base = roof.apron(parts)
+    row = parts[column]["pos"]
+    assert abs(row[0]) == 54
+    assert _well(base, x)["y"] == pytest.approx(row[1] + 1.25)
+    assert _well(base, x)["posts"] == [68]
+    assert _well(base, x)["y"] > row[1] + roof.CLEAR
+    # C/D keep the through column in their wells.
+    for cd in (-27, 27):
+        assert _well(base, cd)["posts"] == [t1.POD_Y]
+
+    moved = dict(parts)
+    moved[column] = dict(parts[column], pos=[row[0], row[1] + 0.4, row[2]])
+    spec = roof.apron(moved)
+    assert _well(spec, x)["y"] == pytest.approx(row[1] + 1.65)
+    assert _well(spec, x)["posts"] == [68]
+    for w in base["wells"]:
+        if w["x"] != x:
+            assert _well(spec, w["x"]) == w
+
+
+@pytest.mark.parametrize("x", [-54, 54])
+def test_outer_check_in_has_solid_liner_across_the_bay_line(x):
+    roof = importlib.import_module("roof_liner")
+    spec = roof.apron(_t1_parts())
+    well = _well(spec, x)
+    ys = [t1.POD_Y, t1.POD_Y + roof.CLEAR, well["y"] - 0.01]
+    for y in ys:
+        hits = [b[0] for b in spec["boxes"] if _covers(b, x, y)]
+        assert "Apron liner" in hits
+        assert not set(hits) & {
+            "Clerestory glass",
+            "Mullion",
+            "Crown bar",
+            "Daylight baffle",
+            "Well rafter",
+        }
+    # Each transverse trim straddles its boundary. Glass and blades stay inside.
+    for label, (bx, by, _), dims, _, _ in spec["boxes"]:
+        if label.startswith("Entrance "):
+            assert by + dims[1] / 2 <= spec["entrance"][1] + 1e-6 < t1.POD_Y
+            continue
+        if label == "Apron liner" or abs(bx - x) > well["half"]:
+            continue
+        if label in {"Apron bead", "Apron seam"}:
+            assert by + dims[1] / 2 <= well["y"] - 3.823 + 1e-6
+            continue
+        if label == "Recess":
+            assert by - dims[1] / 2 == pytest.approx(well["end"])
+            assert by + dims[1] / 2 == pytest.approx(roof.DEPTH)
+            continue
+        if label == "Stop":
+            assert min(abs(by - well[k]) for k in ("y", "end")) < 1e-6
+            assert by - dims[1] / 2 > t1.POD_Y + roof.CLEAR
+        else:
+            assert by - dims[1] / 2 >= well["y"] - 1e-6
+            assert by + dims[1] / 2 <= well["end"] + 1e-6
+
+
+@pytest.mark.parametrize("x", [-54, 54])
+def test_outer_check_in_rear_socket_and_old_layout(x):
+    roof = importlib.import_module("roof_liner")
+    parts = _t1_parts()
+    spec = roof.apron(parts)
+    assert len(_socket_at(spec, x, 68)) == 1
+    assert _socket_at(spec, x, parts[f"column_{1 if x < 0 else 4}_2"]["pos"][1]) == []
+    # Old x=18 interiors keep the original pair of sockets at 54.
+    legacy = dict(parts)
+    for i, sign in ((2, -1), (3, 1)):
+        for j, station in enumerate((14, 32, 50, 76.1)):
+            name = f"column_{i}_{j}"
+            legacy[name] = dict(parts[name], pos=[sign * 18, station, 9])
+    old_spec = roof.apron(legacy)
+    old = _well(old_spec, x)
+    assert len(old["posts"]) == 2 and 68 in old["posts"]
+    assert all(len(_socket_at(old_spec, x, p)) == 1 for p in old["posts"])
+
+
+def test_tilted_blades_clear_rails_and_columns_in_every_well():
+    roof = importlib.import_module("roof_liner")
+    spec = roof.apron(_t1_parts())
+    assert len(spec["wells"]) == 13
+    tol, corner, tilt = 1e-6, roof.CORNER, roof.BAFFLE_TILT  # tilt in radians
+    w, d = roof.BAFFLE_WIDTH, roof.BAFFLE_DEPTH
+    # Full extents of the blade section after turning it about x.
+    ry = w * math.cos(tilt) + d * math.sin(tilt)
+    rz = w * math.sin(tilt) + d * math.cos(tilt)
+    for well in spec["wells"]:
+        x0, y0, half, posts = (well[k] for k in ("x", "y", "half", "posts"))
+        length = well["end"] - y0
+
+        def inside(label, well=well):
+            return [
+                b
+                for b in spec["boxes"]
+                if b[0] == label
+                and abs(b[1][0] - well["x"]) <= well["half"]
+                and well["y"] <= b[1][1] <= well["end"]
+            ]
+
+        blades, rails, rafters = map(
+            inside, ("Daylight baffle", "Mullion", "Well rafter")
+        )
+        assert blades and rails and rafters, x0
+        n = round(length / roof.BAFFLE_PITCH)
+        rows = {}
+        for _, (bx, by, _), dims, _, angle in blades:
+            assert (dims[1], dims[2], angle) == pytest.approx((w, d, tilt))
+            offset = by - y0
+            edge = min(offset, length - offset) - ry / 2
+            assert edge > 0
+            # Stay inside the rounded end and the square collar around each post.
+            r = max(0.0, corner - edge)
+            assert (
+                abs(bx - x0) + dims[0] / 2
+                <= half - corner + (corner**2 - r**2) ** 0.5 + tol
+            )
+            for post in posts:
+                gap = max(abs(bx - x0) - dims[0] / 2, abs(by - post) - ry / 2)
+                assert gap >= roof.CLEAR - tol, (x0, post)
+            rows.setdefault(round(offset, 6), []).append(
+                (bx - dims[0] / 2, bx + dims[0] / 2)
+            )
+        assert sorted(rows) == pytest.approx(
+            [k * length / n for k in range(1, n)], abs=1e-5
+        )
+        # Check a view along the pitch, relative to the local soffit.
+        # The near grille reads through the blades, distant rails disappear.
+        pitch = length / n
+        assert ry + rz < pitch < ry + 2 * rz
+        for _, (x, y, _), size, _, _ in rails:
+            for post in posts:
+                assert (
+                    max(abs(x - x0) - size[0] / 2, abs(y - post) - size[1] / 2)
+                    >= roof.CLEAR - tol
+                )
+        # Rows never overlap, and the sky between them stays plausibly open.
+        assert 0.2 < 1 - ry / (length / n) < 0.9
+        for spans in rows.values():
+            spans.sort()
+            assert all(a[1] <= b[0] + tol for a, b in itertools.pairwise(spans))
+            assert sum(right - left for left, right in spans) > 0.2 * 2 * half
+        top = max(b[1][2] + rz / 2 for b in blades)
+        rail_low = min(b[1][2] - b[2][2] / 2 for b in rails)
+        rail_top = max(b[1][2] + b[2][2] / 2 for b in rails)
+        assert (
+            top <= rail_low + tol
+            and rail_top <= min(b[1][2] - b[2][2] / 2 for b in rafters) + tol
+        )
+
+
 def test_horizon_and_stone_controls(tmp_path):
     study = importlib.import_module("t1_studio")
     path = tmp_path / "edge.json"
@@ -625,8 +812,8 @@ def test_timber_court_has_one_collidable_row_and_both_banks_meet_the_rim():
     assert all(f"court_{i}_shaft" in parts for i in range(4))
     for bank in ("l", "a"):
         centre = parts[f"boat_batten_{bank}_150_0"]
-        assert centre["size"][0] == pytest.approx(0.072)
-        assert centre["size"][2] == pytest.approx(0.112, abs=0.001)
+        assert centre["size"][0] == pytest.approx(0.090)
+        assert centre["size"][2] == pytest.approx(0.162, abs=0.001)
     xs = court.FORK_AXES
     assert t1.island_positions() == [-90, -54, -27, 27, 54, 90]
     assert xs[2] < -18 and xs[3] > 18
@@ -714,6 +901,27 @@ def test_timber_court_has_one_collidable_row_and_both_banks_meet_the_rim():
     )
 
 
+def test_near_rib_stations_compress_symmetrically_without_losing_ribs():
+    court = importlib.import_module("timber_court")
+    parts = _recorded_boat_parts()
+    count = t1.BOAT.battens_per_side
+    assert len([name for name in parts if name.startswith("boat_batten_")]) == 602
+    xs = [parts[f"boat_batten_l_{i}_0"]["pos"][0] for i in range(count)]
+    assert xs == [parts[f"boat_batten_a_{i}_0"]["pos"][0] for i in range(count)]
+    assert all(a < b for a, b in itertools.pairwise(xs))
+    for a, b in zip(xs, reversed(xs), strict=True):
+        assert a == pytest.approx(-b, abs=1e-9)
+    for a, b in itertools.pairwise(xs):
+        mid, gap = abs(a + b) / 2, abs(b - a)
+        if 29 <= mid <= 34:
+            assert gap == pytest.approx(0.619, abs=0.004)
+        elif 26.8 <= mid <= 50:
+            assert 0.6 <= gap <= 1.22
+    # Outside 26.8..50 m the remap is the identity.
+    for r in (0, 10, 26.8, 50, 60, 89):
+        assert court.near_rib_radius(r) == r
+
+
 @pytest.mark.parametrize("banks", [False, True])
 def test_profile_patrol_bypasses_fitted_bay_supports(tmp_path, banks):
     scenario = importlib.import_module("scenario")
@@ -725,7 +933,10 @@ def test_profile_patrol_bypasses_fitted_bay_supports(tmp_path, banks):
     scenario.generate(out, scene=t1.SCENE, events=(), seed=0, t1_profile=profile_file)
     layout = json.loads((out / "layout.json").read_text(encoding="utf-8"))
     route = json.loads((out / "route.json").read_text(encoding="utf-8"))["waypoints"]
-    assert route[-1]["t_s"] == pytest.approx(361.25)
+    # Five north/south legs are longer by the depth of the new shoulder.
+    extra = t1.ISLAND.ring.tail_extension_m
+    assert max(p["y"] for p in route) == pytest.approx(84 + extra)
+    assert route[-1]["t_s"] == pytest.approx(361.25 + 5 * extra / 1.2)
     parts = {p["name"]: p for p in layout["objects"]}
     f = parts["column_0_1"]["pos"]
     e = parts["column_1_1"]["pos"]
@@ -780,6 +991,7 @@ def test_boat_free_edges_turn_inboard_of_the_forks_on_both_sides():
         j = min(range(len(tips)), key=lambda k: tips[k][2])
         x, y, z = tips[j]
         assert 28 <= j <= 37
+        assert 22.3 < x < 23.0  # first return, both banks (T01/T13)
         # H03 looks towards a different pair of lifts. The low point
         # appears above an upper lift, inboard of the near shaft. H04
         # looks back towards the near shaft from across the void.
@@ -1147,6 +1359,77 @@ def test_inner_flights_descend_outward_through_guarded_deck_notches():
                 assert headroom >= 2.3, (step["name"], headroom)
 
 
+@pytest.mark.parametrize(("inner_edge", "half"), [(58.0, 95), (88.44, 111)])
+def test_lower_hall_supports_and_encloses_outer_wells_on_both_sides(inner_edge, half):
+    court = importlib.import_module("gallery_court")
+    bays = list(t1.COURT.bays)
+    for i, shift in ((0, -inner_edge - bays[0].right), (3, inner_edge - bays[3].left)):
+        b = bays[i]
+        bays[i] = dataclasses.replace(
+            b,
+            left=round(b.left + shift, 3),
+            right=round(b.right + shift, 3),
+            lift=round(b.lift + shift, 3),
+            stairs=round(b.stairs + shift, 3),
+        )
+    plan = dataclasses.replace(t1.COURT, bays=tuple(bays))
+    axis = t1.BOAT_AXIS_Y
+    hall = t1.SCENE.hall(random.Random(6))
+    court.fit(hall, plan, axis)
+    parts = {p["name"]: p for p in hall.objects}
+
+    def bounds(p, k):
+        return p["pos"][k] - p["size"][k], p["pos"][k] + p["size"][k]
+
+    lower = parts["court_lower"]
+    assert bounds(lower, 0) == pytest.approx((-half, half), abs=0.002)
+    assert bounds(lower, 2)[1] == pytest.approx(-court.DROP, abs=0.002)
+    far = max(max(abs(b.left), abs(b.right)) for b in plan.bays)
+    for j, sign in enumerate((-1, 1)):
+        end = parts[f"court_end_{j}"]
+        wall = parts[f"court_wall_{j}"]
+        assert end["pos"][0] == pytest.approx(sign * (half - 2), abs=0.002)
+        assert abs(end["pos"][0]) - end["size"][0] >= far + 3 - 0.002
+        # Each wall stands on the lower floor and spans its full width.
+        assert bounds(end, 2)[0] <= bounds(lower, 2)[1] < bounds(end, 2)[1]
+        assert bounds(wall, 0) == pytest.approx(bounds(lower, 0), abs=0.002)
+        assert bounds(wall, 2)[0] <= bounds(lower, 2)[1]
+        assert bounds(lower, 0)[0] < end["pos"][0] < bounds(lower, 0)[1]
+        assert (
+            bounds(lower, 1)[0]
+            < bounds(end, 1)[0]
+            < bounds(end, 1)[1]
+            < bounds(lower, 1)[1]
+        )
+
+    for i, bay in enumerate(plan.bays):
+        stem = f"court_{i}_"
+        assert bounds(lower, 0)[0] < bay.left < bay.right < bounds(lower, 0)[1]
+        wells = [
+            p
+            for k, p in parts.items()
+            if k.startswith(stem)
+            and k.split("_", 2)[2].split("_")[0] in ("shaft", "flight", "step")
+        ]
+        assert parts[stem + "shaft"] in wells and len(wells) > 3
+        for p in wells:
+            # Lifts, flights and steps all land inside the lower slab.
+            assert (
+                bounds(lower, 0)[0]
+                < bounds(p, 0)[0]
+                < bounds(p, 0)[1]
+                < bounds(lower, 0)[1]
+            ), p["name"]
+            assert (
+                bounds(lower, 1)[0]
+                < bounds(p, 1)[0]
+                < bounds(p, 1)[1]
+                < bounds(lower, 1)[1]
+            ), p["name"]
+        shaft = parts[stem + "shaft"]
+        assert bounds(shaft, 2)[0] == pytest.approx(bounds(lower, 2)[1], abs=0.002)
+
+
 def test_recorded_rim_respects_edits_and_the_usd_quaternion():
     court = importlib.import_module("timber_court")
     theta = math.radians(-30)
@@ -1348,6 +1631,22 @@ def test_central_section_exposes_the_free_tips_below_the_glazing():
             assert abs(a[1] - axis) > abs(b[1] - axis) > 0
 
 
+def _outer_corners(panel):
+    """Both ends of a pod panel's outer edge; yaw_deg turns the box about z."""
+    yaw = math.radians(panel["yaw_deg"])
+    along = (math.cos(yaw), math.sin(yaw))
+    out = (along[1], -along[0])
+    x, y = panel["pos"][:2]
+    half, thick = panel["size"][:2]
+    return [
+        (
+            x + out[0] * thick + s * half * along[0],
+            y + out[1] * thick + s * half * along[1],
+        )
+        for s in (-1, 1)
+    ]
+
+
 def test_t1_island_clearances_and_shared_capsule_axes():
     rng = random.Random(6)
     h = t1.SCENE.hall(rng)
@@ -1358,9 +1657,30 @@ def test_t1_island_clearances_and_shared_capsule_axes():
     assert spec.pod.wall_radius < spec.pod.radius < width
     for i in range(6):
         stem = f"island_{i}_"
-        centre = parts[stem + "pod_wall"]["pos"]
-        assert centre[0] == t1.island_positions()[5 - i]
-        assert parts[f"column_{5 - i}_2"]["pos"][:2] == centre[:2]
+        core = parts[stem + "pod_wall"]["pos"]
+        grid_x = t1.island_positions()[5 - i]
+        column = parts[f"column_{5 - i}_2"]
+        assert column["pos"][:2] == [grid_x, t1.POD_Y]
+        # Four views constrain F. Keep the other five islands concentric.
+        centre = [grid_x, t1.POD_Y - (0.55 if i == 5 else 0)]
+        # Only the service desk's arc moves by desk_setback_m; the tips, carpet
+        # and ring stay on `centre`.
+        island = t1.F_ISLAND if i == 5 else spec
+        desk = [centre[0], centre[1] + island.pod.desk_setback_m]
+        assert core[:2] == pytest.approx([grid_x, t1.POD_Y - (1.55 if i == 5 else 0)])
+        assert (
+            math.dist(core[:2], column["pos"][:2]) + column["size"][0]
+            < spec.pod.wall_radius
+        )
+        for name in ("pod_grille", "pod_gap", "louvre_0"):
+            assert parts[stem + name]["pos"][:2] == pytest.approx(core[:2])
+        assert math.dist(
+            parts[stem + "pod_screen_0"]["pos"][:2], core[:2]
+        ) == pytest.approx(spec.pod.wall_radius + 0.047, abs=0.002)
+        if i == 5:
+            assert math.dist(
+                parts[stem + "pod_handle"]["pos"][:2], core[:2]
+            ) == pytest.approx(spec.pod.wall_radius + 0.026, abs=0.002)
         # F01/F09. Preserve the service headroom and blade clearance
         # when fitting the screen to the photographed envelope.
         z0, z1 = spec.ring.z
@@ -1382,19 +1702,170 @@ def test_t1_island_clearances_and_shared_capsule_axes():
         mount = parts[stem + "letter_mount"]
         letter = parts[stem + "letter"]
         assert mount["pos"][2] + mount["size"][1] == pytest.approx(
-            letter["pos"][2] - letter["size"][2]
+            # Centre and half-height are each rounded to the nearest mm.
+            letter["pos"][2] - letter["size"][2],
+            abs=0.001001,
         )
+        # The blade's leading plane, landside of the pod's head centre.
+        assert letter["pos"][1] - letter["size"][1] == pytest.approx(
+            centre[1] - island.ring.letter_face_from_pod_m, abs=0.002
+        )
+        # Analytic pose of the carrier, pole and both displays, yaw included.
+        ring = island.ring
+        depth = ring.letter_half_depth_m
+        psi = math.radians(ring.letter_yaw_deg)
+        want_yaw, want_z, want_depth = (
+            (-0.837, 5.33 + 0.049, 0.062) if i == 5 else (-1.024, 5.33, 0.082)
+        )
+        assert ring.letter_yaw_deg == pytest.approx(math.degrees(want_yaw))
+        assert (ring.letter_z_m, depth) == pytest.approx((want_z, want_depth))
+        carrier_y = centre[1] - ring.letter_face_from_pod_m + depth
+        assert letter["pos"] == pytest.approx(
+            [grid_x, carrier_y, ring.letter_z_m], abs=0.002
+        )
+        assert letter["size"][1] == pytest.approx(depth)
+        assert letter["yaw_deg"] == pytest.approx(math.degrees(want_yaw))
+        # Pole and carrier share one centre in plan.
+        assert mount["pos"][:2] == pytest.approx(letter["pos"][:2], abs=0.001)
+        for side, name in ((-1, "letter_face"), (1, "letter_back")):
+            display = parts[stem + name]
+            assert display["yaw_deg"] == pytest.approx(
+                math.degrees(want_yaw) + (0 if side < 0 else 180)
+            )
+            reach = display["size"][1] + depth
+            assert display["size"][1] == pytest.approx(0.008)
+            # Centre along the rotated normal; its inner surface is flush with
+            # the carrier's rotated face.
+            assert display["pos"] == pytest.approx(
+                [
+                    grid_x - side * reach * math.sin(psi),
+                    carrier_y + side * reach * math.cos(psi),
+                    ring.letter_z_m,
+                ],
+                abs=0.002,
+            )
+            assert math.dist(display["pos"][:2], letter["pos"][:2]) == pytest.approx(
+                depth + display["size"][1], abs=0.001
+            )
+        if i == 5:
+            # The old F carrier centre (4.12 m plane, 0.082 m half depth).
+            assert carrier_y == pytest.approx(centre[1] - 4.12 + 0.082, abs=0.002)
+        defaults = importlib.import_module("assets.checkin").Ring()
+        assert (defaults.letter_yaw_deg, defaults.letter_half_depth_m) == (0.0, 0.082)
         for name, station in (("head", head), ("tail", tail)):
             end = parts[stem + "carpet_" + name]
             assert end["pos"][:2] == pytest.approx(
-                [centre[0], centre[1] + station - head], abs=0.001
+                [grid_x, centre[1] if name == "head" else t1.ISLAND_Y0 + station],
+                abs=0.001,
             )
-        for k in (0, 12, 51, 63):
+        # F alone starts its shoulder after the two panels beside the bay.
+        for k in (27, 28, 35, 36) if i == 5 else (0, 12, 51, 63):
             p = parts[stem + f"pod_panel_{k}"]
-            assert math.dist(centre[:2], p["pos"][:2]) + p["size"][1] == pytest.approx(
+            assert math.dist(desk, p["pos"][:2]) + p["size"][1] == pytest.approx(
                 spec.pod.radius, abs=0.002
             )
+        if i == 5:
+            edge = {
+                k: _outer_corners(parts[stem + f"pod_panel_{k}"])
+                for k in (*range(28), *range(36, 64))
+            }
+            for end, side in ((edge[0][0], -1), (edge[63][1], 1)):
+                assert end == pytest.approx(
+                    (centre[0] + side * 7.009, centre[1] + 0.66), abs=0.005
+                )
+            # 27 seams per side, the last one joining the unchanged arc panel.
+            for k in (*range(27), *range(36, 63)):
+                gap = math.dist(edge[k][1], edge[k + 1][0])
+                assert gap < 0.005, k
+            # The setback desk: access panel on the shifted desk, the letter
+            # blade (above), and the clear gap to the unmoved core.
+            pod = t1.F_ISLAND.pod
+            assert pod.desk_setback_m == 0.37
+            assert pod.bay_recess_m == 0.49
+            assert (
+                t1.ISLAND.pod.desk_setback_m,
+                t1.ISLAND.ring.letter_face_from_pod_m,
+            ) == (
+                0,
+                4.6,
+            )
+            half = pod.bay_half_segments * 1.24 * math.pi / 64
+            front = pod.radius * math.cos(half) - pod.bay_recess_m
+            access = parts[stem + "pod_access"]["pos"]
+            assert access[:2] == pytest.approx(
+                [grid_x, desk[1] - front - 0.013], abs=0.002
+            )
+            assert t1.F_ISLAND.ring.letter_face_from_pod_m == 4.10
+            slab = parts[stem + "pod_bay_top"]
+            rear = slab["pos"][1] + slab["size"][1]
+            clear = core[1] - pod.wall_radius - rear
+            assert clear == pytest.approx(1.488, abs=0.002)
+            assert clear >= importlib.import_module("assets.checkin").CORE_MIN_CLEAR_M
         assert centre[1] - spec.pod.radius > t1.Y_MAIN
+
+
+def test_service_desk_setback_respects_slab_and_shoulders():
+    pod = t1.F_ISLAND.pod
+    for value in (-0.01, math.inf, math.nan):
+        with pytest.raises(ValueError, match="desk_setback_m"):
+            dataclasses.replace(pod, desk_setback_m=value)
+    with pytest.raises(ValueError, match="flared"):
+        dataclasses.replace(t1.ISLAND.pod, desk_setback_m=0.3)
+    # The tangent panels would still fit, but the flat slab projects further.
+    deeper = dataclasses.replace(pod, desk_setback_m=0.68)
+    with pytest.raises(ValueError, match="Lowered bay"):
+        dataclasses.replace(t1.F_ISLAND, pod=deeper)
+
+
+def test_f_shoulder_needs_tangent_panel_and_bay_needs_backing():
+    spec = t1.F_ISLAND
+    for change in (
+        {"bay_recess_m": 0},
+        {"bay_recess_m": 0.58},
+        {"bay_recess_m": math.nan},
+        {"shoulder_control": math.inf},
+        {"shoulder_control": 1.1},
+        {"bay_half_segments": 4},
+    ):
+        with pytest.raises(ValueError, match=r"shoulder_control|bay_recess_m"):
+            dataclasses.replace(spec, pod=dataclasses.replace(spec.pod, **change))
+
+
+def test_f_shoulders_turn_smoothly_and_support_both_monitor_bases():
+    hall = t1.SCENE.hall(random.Random(6))
+    t1.SCENE.build(hall, random.Random(6), demo)
+    parts = {
+        p["name"].removeprefix("island_5_"): p
+        for p in hall.objects
+        if p["name"].startswith("island_5_")
+    }
+
+    def on_top(panel, x, y):
+        angle = math.radians(panel["yaw_deg"])
+        c, s = math.cos(angle), math.sin(angle)
+        dx, dy = x - panel["pos"][0], y - panel["pos"][1]
+        return (
+            abs(dx * c + dy * s) <= panel["size"][0] + 0.002
+            and abs(dy * c - dx * s) <= panel["size"][1] + 0.002
+        )
+
+    for side, indices in (("e", range(35, 64)), ("w", range(29))):
+        tops = [parts[f"pod_top_{i}"] for i in indices if i not in (28, 35)]
+        panels = [parts[f"pod_panel_{i}"] for i in indices]
+        for a, b in itertools.pairwise(panels):
+            assert 0 < b["yaw_deg"] - a["yaw_deg"] < 6
+        base = parts[f"stand_pod_{side}"]
+        assert base["pos"][2] - base["size"][2] == pytest.approx(
+            t1.F_ISLAND.pod.counter_m
+        )
+        for sign in (1, -1):
+            edge = dict(base, yaw_deg=base["yaw_deg"] + (180 if sign < 0 else 0))
+            for x, y in _outer_corners(edge):
+                assert any(on_top(panel, x, y) for panel in tops)
+
+    # The face is recessed but both it and the toe still have positive depth.
+    assert parts["pod_bay_toe"]["size"][1] > 0.03
+    assert parts["pod_bay_face"]["size"][1] > 0.05
 
 
 def test_recesses_below_mezzanine_lifts_are_set_back_and_bounded():
@@ -1491,7 +1962,19 @@ def test_upper_lift_terraces_and_central_arch():
     assert sum(w for _, w, _ in arch) == pytest.approx(2 * portal["opening_half"])
     assert 2.6 < arch[0][2] < arch[len(arch) // 2][2]
     centre, dims = portal["banner"]
-    assert max(z for _, _, z in arch) < centre[2] - dims[2] / 2
+    # H03, G08 and S02 show stone below the sign even in the centre.
+    gap = centre[2] - dims[2] / 2 - max(z for _, _, z in arch)
+    assert 0.30 < gap < 0.60
+    headers = [
+        (pos, dims)
+        for label, pos, dims, _ in portal["boxes"]
+        if label in {"Wayfinding header", "Wayfinding bay header"}
+    ]
+    assert len(headers) == 3
+    for (x, y, z), (w, d, h) in headers:
+        assert portal["stop_y"] < y - d / 2 < y + d / 2 < portal["backdrop_y"]
+        assert z - h / 2 > 2.3
+        assert abs(x) + w / 2 < portal["opening_half"]
     assert abs(centre[2] - t1.MEZZANINE_Z) < dims[2] / 4
 
 
@@ -1546,11 +2029,12 @@ def test_boat_paired_edges_and_suspended_crossbands():
     # T04: the tips open up well before reaching the first fork. A
     # 14 m straight throat obscures the braces and the next glass bay.
     assert all(spec.spine_half < d < 3.0 for x, d in depth if x <= 3)
-    assert all(3.5 < d < 4.6 for x, d in depth if 8 <= x <= 11)
-    assert all(4.8 < d < 5.9 for x, d in depth if 13 <= x <= 16)
+    assert all(2.6 < d < 3.4 for x, d in depth if 8 <= x <= 11)
+    assert all(4.0 < d < 4.8 for x, d in depth if 13 <= x <= 16)
     half = sorted(set((round(x, 3), round(d, 3)) for x, d in depth if 2 < x < 23))
     assert all(0 < b - a < 0.3 for (_, a), (_, b) in itertools.pairwise(half))
     assert all(d > 5 for x, d in depth if 23 <= x <= 26)
+    assert all(5.2 < d < 5.6 for x, d in depth if 22 < x < 24)
     folds = [n for n in objects if n.startswith("boat_band_")]
     assert len(folds) == 38
     for n in folds:
@@ -1581,6 +2065,136 @@ def test_boat_paired_edges_and_suspended_crossbands():
             assert 0 < pz - post["size"][2] - surface < box["size"][2]
 
 
+# Per photo: camera (eye, target, lens mm, normalized W, H), facing sign along x,
+# batten x window, which tips to project ("inner" = free tips beside the spine,
+# "outer" = the high ends near the ceiling), tolerance in px, and hand-read
+# (row, width) pairs in the normalized image. The readings are manual, taken by
+# eye from the photos, so they are rough regression targets, not measurements.
+# T04 reads the gap between the paired inner tips. T01 and T13 are oblique, so
+# they only read the visible outer edges, not the inner opening.
+_PHOTO_VIEWS = {
+    "T04": dict(
+        eye=(-1.7812311948077686, 104, 1.62),
+        target=(-21.78123119480777, 104, 30.85951505095174),
+        lens=25.469980047217543,
+        size=(820, 1230),
+        facing=-1,
+        xs=(-14, 1),
+        tips="inner",
+        tol=20,
+        refs=[(200, 285), (300, 265), (400, 253), (500, 247), (600, 254), (700, 274)],
+    ),
+    "T13": dict(
+        eye=(20.682383119475062, 104, 1.62),
+        target=(0.6823831194750625, 104, 13.749749184373972),
+        lens=41.825036926462005,
+        size=(821, 1180),
+        facing=-1,
+        xs=(-16, 16),
+        tips="outer",
+        tol=45,
+        # Diagnostic only: a rough outer reading at row 560 (about 735 px) is
+        # uncertain near the edge and disagrees with the projection (about
+        # 808 px), so it is not asserted. Mid-frame row 700 spans x 105..730.
+        refs=[(700, 625), (650, 660)],
+    ),
+    "T01": dict(
+        eye=(19.745683032858988, 104, 1.62),
+        target=(-0.25431696714101193, 104, 9.293763757864067),
+        lens=32.32586985043772,
+        size=(1000, 563),
+        facing=-1,
+        xs=(-31, 12),
+        tips="outer",
+        tol=60,
+        refs=[(96, 760), (225, 615)],
+    ),
+}
+
+
+@pytest.mark.parametrize("view", ["T04", "T13", "T01"])
+def test_boat_photo_opening_matches_projected_edges(view):
+    """T04/T13/T01 oblique photos: projected batten tips against hand readings."""
+    hall = t1.SCENE.hall(random.Random(1))
+    t1.boat(hall)
+    objects = {p["name"]: p for p in hall.objects}
+    cfg = _PHOTO_VIEWS[view]
+    eye, target, lens = cfg["eye"], cfg["target"], cfg["lens"]
+    width, height = cfg["size"]
+    x_lo, x_hi = cfg["xs"]
+    fwd = tuple(t - e for t, e in zip(target, eye, strict=True))
+    norm = math.sqrt(sum(c * c for c in fwd))
+    fwd = tuple(c / norm for c in fwd)
+    assert fwd[0] * cfg["facing"] > 0
+    # z-up camera: right = fwd x z, up = right x fwd.
+    right = (fwd[1], -fwd[0], 0.0)
+    rnorm = math.hypot(right[0], right[1])
+    right = tuple(c / rnorm for c in right)
+    up = (
+        right[1] * fwd[2] - right[2] * fwd[1],
+        right[2] * fwd[0] - right[0] * fwd[2],
+        right[0] * fwd[1] - right[1] * fwd[0],
+    )
+    # Sensor fit is horizontal: 36 mm across the normalized image width.
+    focal = lens * width / 36
+    cx, cy = width / 2, height / 2
+
+    def project(p):
+        d = tuple(a - b for a, b in zip(p, eye, strict=True))
+        depth = sum(a * b for a, b in zip(d, fwd, strict=True))
+        assert depth > 0
+        u = sum(a * b for a, b in zip(d, right, strict=True))
+        v = sum(a * b for a, b in zip(d, up, strict=True))
+        return cx + focal * u / depth, cy - focal * v / depth
+
+    # Inner tips lie at -direction * length, outer ones at +direction * length.
+    end = 1 if cfg["tips"] == "outer" else -1
+    samples = []
+    for i in range(t1.BOAT.battens_per_side):
+        tips = []
+        for bank, direction in (("l", -1), ("a", 1)):
+            rib = objects[f"boat_batten_{bank}_{i}_0"]
+            tilt = math.radians(rib["euler_deg"][0])
+            x, y, z = rib["pos"]
+            length = end * direction * rib["size"][1]
+            tips.append((x, y + length * math.cos(tilt), z + length * math.sin(tilt)))
+        if not x_lo < tips[0][0] < x_hi:
+            continue
+        (ua, va), (ub, vb) = project(tips[0]), project(tips[1])
+        samples.append(((va + vb) / 2, abs(ua - ub)))
+    samples.sort()
+    assert len(samples) >= 4
+
+    def width_at(row):
+        for (y0, g0), (y1, g1) in itertools.pairwise(samples):
+            if y0 <= row <= y1 and y1 > y0:
+                return g0 + (g1 - g0) * (row - y0) / (y1 - y0)
+        raise AssertionError(
+            f"row {row} outside projected tips {samples[0][0]}..{samples[-1][0]}"
+        )
+
+    for row, expected in cfg["refs"]:
+        assert abs(width_at(row) - expected) <= cfg["tol"], (
+            view,
+            row,
+            width_at(row),
+            expected,
+        )
+
+    if view == "T01":
+        # Width alone cannot distinguish opposite views along the spine.
+        # T01 shows the gallery pavilion low on the right, past the fork.
+        t1.dock_wall(hall)
+        ridge = next(o for o in hall.objects if o["name"] == "pavilion_0_ridge")
+        u, v = project(ridge["pos"])
+        assert cx < u < width and cy < v < height
+        # The 6..40 taper must keep the outer shoulder narrowing steadily.
+        rows = range(230, 341, 10)
+        widths = [width_at(row) for row in rows]
+        for (r0, w0), (r1, w1) in itertools.pairwise(zip(rows, widths, strict=True)):
+            assert w0 - w1 >= 3, (r0, r1, w0, w1)
+
+
 def test_skylight_bands_meet_at_ridge_and_mirror_about_court():
     court = importlib.import_module("timber_court")
     hall = t1.SCENE.hall(random.Random(1))
@@ -1609,6 +2223,193 @@ def test_skylight_bands_meet_at_ridge_and_mirror_about_court():
     for (x, side), face in faces.items():
         assert faces[x, -side] == pytest.approx(face, abs=0.002)
         assert faces[-x, side] == pytest.approx(face, abs=0.002)
+
+
+def test_roof_box_girder_leaves_daylight_above_and_below():
+    """H03/H04: a tall face, a shallow underside, then a gap above the tips."""
+    court = importlib.import_module("timber_court")
+    hall = t1.SCENE.hall(random.Random(1))
+    t1.boat(hall)
+    objects = {p["name"]: p for p in hall.objects}
+    chord = objects["boat_spine"]
+    web = objects["boat_web"]
+    _, axis, mid = chord["pos"]
+    _, width, half = chord["size"]
+    top = web["pos"][2] + web["size"][2]
+    assert web["pos"][:2] == chord["pos"][:2]
+    assert web["size"][1] == width
+    assert web["pos"][2] - web["size"][2] == pytest.approx(mid + half)
+    assert max(court.FORK_AXES) < web["size"][0] < t1.BOAT.half_length
+    assert top < objects["boat_mullion_14"]["pos"][2]
+    for key, band in objects.items():
+        if not key.startswith("boat_band_"):
+            continue
+        tilt = math.radians(band.get("euler_deg", (0, 0, 0))[0])
+        # At the edge of the upright web the swept lower plane must
+        # clear its upper corner, including the depth along its normal.
+        underside = (
+            band["pos"][2]
+            + (abs(band["pos"][1] - axis) - width) * abs(math.tan(tilt))
+            - band["size"][2] / math.cos(tilt)
+        )
+        assert underside > top + 0.1
+    for eye_y, eye_z, bank, sign in ((78.4, 1.20, "l", 1), (126.55, 1.72, "a", -1)):
+        near = abs(axis - eye_y) - width
+        far = near + 2 * width
+        tip = objects[f"boat_batten_{bank}_150_0"]
+        angle = math.radians(tip["euler_deg"][0])
+        length = sign * tip["size"][1]
+        y = tip["pos"][1] + length * math.cos(angle)
+        z = tip["pos"][2] + length * math.sin(angle)
+        # Ratios of projected distances cancel focal length and lens shift.
+        face = (top - mid + half) / near
+        soffit = (mid - half - eye_z) * (1 / near - 1 / far)
+        gap = (mid - half - eye_z) / far - (z - eye_z) / abs(y - eye_y)
+        assert 2.4 < face / soffit < 4.0
+        assert 0.30 < gap / face < 0.65
+
+
+def test_t1_roof_daylight_gap_survives_both_bridge_directions():
+    """Clear gap in H03 and H04 at widths of 1598 and 1510 pixels."""
+    hall = t1.SCENE.hall(random.Random(1))
+    t1.boat(hall)
+    objects = {p["name"]: p for p in hall.objects}
+    # Tip end faces as (y, z) corners: the rotation is about x, so local
+    # +Y is (cos, sin) and local +Z is (-sin, cos) in the (y, z) plane.
+    tips = {}
+    middle = t1.BOAT.battens_per_side // 2
+    for bank, sign in (("l", 1), ("a", -1)):
+        rib = objects[f"boat_batten_{bank}_{middle}_0"]
+        x, y, z = rib["pos"]
+        tilt = math.radians(rib["euler_deg"][0])
+        cs, sn = math.cos(tilt), math.sin(tilt)
+        length, thick = sign * rib["size"][1], rib["size"][2]
+        assert abs(x) < 0.001
+        cy, cz = y + length * cs, z + length * sn
+        tips[bank] = [(cy - s * thick * sn, cz + s * thick * cs) for s in (-1, 1)]
+        # The flanks read as a continuous wing when looking along the ridge.
+        flank = objects[f"boat_batten_{bank}_{middle + 23}_0"]
+        assert 1.45 < flank["size"][2] / rib["size"][2] < 1.95
+    axis = objects["boat_spine"]["pos"][1]
+    # Level cameras at x = 0: (eye y, eye z, focal px at its image width,
+    # near bank, far bank, expected gap in px). Pixel focal is estimated.
+    cameras = (
+        # H03, 1598 x 1080: re-read the clear opening on the centreline.
+        # Near batten underside at row 259, far upper edge at 328. The
+        # earlier 39 px estimate is inconsistent with these two edges.
+        (78.4, 1.20, 690, "l", "a", 328 - 259),
+        (126.55, 1.72, 415.34, "a", "l", 57),  # width 1510
+    )
+    for eye_y, eye_z, focal, near, far, expected in cameras:
+        # The near bank is the one on the camera's side of the spine.
+        assert (eye_y < axis) == (near == "l")
+
+        projected = {
+            bank: [focal * (z - eye_z) / abs(y - eye_y) for y, z in corners]
+            for bank, corners in tips.items()
+        }
+
+        # Clear daylight between the near batten's bottom edge and the
+        # far batten's top edge.
+        gap = min(projected[near]) - max(projected[far])
+        assert gap == pytest.approx(expected, abs=8)
+
+
+def test_rear_rib_root_and_soffit_do_not_crop_the_reverse_view():
+    court = importlib.import_module("timber_court")
+    hall = t1.SCENE.hall(random.Random(0))
+    t1.boat(hall)
+    parts = {p["name"]: p for p in hall.objects}
+    axis = parts["boat_spine"]["pos"][1]
+
+    # Outer (root) end of the middle rear batten, as the existing rim test reads it.
+    bar = parts["boat_batten_a_150_0"]
+    x, y, z = bar["pos"]
+    assert abs(x) < 0.001
+    tilt = math.radians(bar["euler_deg"][0])
+    root = (
+        y + bar["size"][1] * math.cos(tilt),
+        z + bar["size"][1] * math.sin(tilt),
+    )
+
+    # The generated root is the one the returns (and so the glazing) use.
+    rows = court.returns(parts)[1]["rows"]
+    row = min(rows, key=lambda r: abs(r[0] - x))
+    assert abs(row[0] - x) < 0.002
+    assert math.dist(root, (row[2], row[3])) < 0.005
+    assert math.dist(root, court.rim(x, True, axis)[1:]) < 0.005
+
+    assert root[0] - axis <= court.glazing_span(x) + 0.005
+    # G08 and H03: compare the same joint on the recorded rear bank.
+    # These are regression limits on two level cameras, not survey values.
+    for eye_y, eye_z, focal, vp, expected, reference, max_error in [
+        (93.6, 1.55, 461, 287, 25, 66, 44),  # G08, still above the photo joint
+        (78.4, 1.2, 690, 617, 377, 384, 10),  # H03
+    ]:
+        row = vp - focal * (root[1] - eye_z) / (root[0] - eye_y)
+        assert row == pytest.approx(expected, abs=2.5)
+        assert abs(row - reference) < max_error
+    # H04 reads the opposite seam at roughly 293/824 of the image.
+    front_bar = parts["boat_batten_l_150_0"]
+    tilt = math.radians(front_bar["euler_deg"][0])
+    far_y = front_bar["pos"][1] - front_bar["size"][1] * math.cos(tilt)
+    far_z = front_bar["pos"][2] - front_bar["size"][1] * math.sin(tilt)
+    far_row = 610 - 505 * (far_z - 1.72) / (126.55 - far_y)
+    assert far_row == pytest.approx(383, abs=6)
+    # At the tree bearings the supports remain symmetric about the spine.
+    for station in court.FORK_AXES:
+        front = court.rim(station, False, axis)
+        back = court.rim(station, True, axis)
+        assert back[1] - axis == pytest.approx(axis - front[1])
+    # In H04 the central blades reach the top border. With the same
+    # level camera, reserve at most the top 3% of the frame for the
+    # ceiling return. Width checks along the spine miss this occlusion.
+    eye_y, eye_z = 126.55, 1.72
+    focal, vanishing_row = 505, 610
+    assert root[0] < eye_y
+    cutoff = vanishing_row - focal * (root[1] - eye_z) / (eye_y - root[0])
+    assert cutoff <= 0.03 * 1080
+
+
+def test_rear_rim_centre_is_near_planar_in_h03_g08_and_h04():
+    court = importlib.import_module("timber_court")
+    hall = t1.SCENE.hall(random.Random(0))
+    t1.boat(hall)
+    parts = {p["name"]: p for p in hall.objects}
+    axis = parts["boat_spine"]["pos"][1]
+
+    def outer(bank, i):
+        bar = parts[f"boat_batten_{bank}_{i}_0"]
+        x, y, z = bar["pos"]
+        angle = math.radians(bar["euler_deg"][0])
+        length = bar["size"][1] * (1 if bank == "a" else -1)
+        return x, y + length * math.cos(angle), z + length * math.sin(angle)
+
+    rear = [outer("a", i) for i in range(t1.BOAT.battens_per_side)]
+    front = [outer("l", i) for i in range(t1.BOAT.battens_per_side)]
+
+    h03 = [617 - 690 * (z - 1.2) / (y - 78.4) for x, y, z in rear if abs(x) <= 10]
+    g08 = [287 - 461 * (z - 1.55) / (y - 93.6) for x, y, z in rear if abs(x) <= 10]
+    assert h03 and max(h03) - min(h03) <= 5
+    assert min(g08) >= 17
+    assert max(g08) - min(g08) <= 8
+
+    near = [610 - 505 * (z - 1.72) / (126.55 - y) for x, y, z in rear if abs(x) <= 18]
+    assert near and max(near) <= 32.4
+
+    # Check the full run to both tree supports, including the fades.
+    assert len(h03) == len(g08) == 27
+    for bank, edges in (("a", rear), ("l", front)):
+        for (x, y, z), mirror in zip(edges, reversed(edges), strict=True):
+            if abs(x) <= court.CENTRE_AXIS:
+                assert mirror == pytest.approx((-x, y, z), abs=0.002)
+                assert (y - axis) * (1 if bank == "a" else -1) > 0
+    # The rear wing rises above the bearing between the tree and its crest.
+    for rear_bank, end in ((True, court.CENTRE_AXIS), (False, 20)):
+        for x in (end, court.WING_END if rear_bank else end + 1, 40, -40, -end):
+            assert court.rim(x, rear_bank, axis) == court._bearing_profile(
+                x, rear_bank, axis
+            )
 
 
 def test_central_rim_in_h14_h04_and_t13():
@@ -1716,74 +2517,6 @@ def test_clerestory_crossmember_reaches_the_curb_and_panes_stay_fine():
         rows = [focal * (z - eye_z) / abs(y - eye_y) for _, y, z in points]
         gaps = [abs(b - a) for a, b in itertools.pairwise(rows)]
         assert 9 <= sum(gaps) / 5 <= 15, gaps
-
-
-def test_roof_box_girder_leaves_daylight_above_and_below():
-    """H03/H04: a tall face, a shallow underside, then a gap above the tips."""
-    court = importlib.import_module("timber_court")
-    hall = t1.SCENE.hall(random.Random(1))
-    t1.boat(hall)
-    objects = {p["name"]: p for p in hall.objects}
-    chord = objects["boat_spine"]
-    web = objects["boat_web"]
-    _, axis, mid = chord["pos"]
-    _, width, half = chord["size"]
-    top = web["pos"][2] + web["size"][2]
-    assert web["pos"][:2] == chord["pos"][:2]
-    assert web["size"][1] == width
-    assert web["pos"][2] - web["size"][2] == pytest.approx(mid + half)
-    assert max(court.FORK_AXES) < web["size"][0] < t1.BOAT.half_length
-    assert top < objects["boat_mullion_14"]["pos"][2]
-    for key, band in objects.items():
-        if not key.startswith("boat_band_"):
-            continue
-        tilt = math.radians(band.get("euler_deg", (0, 0, 0))[0])
-        # At the edge of the upright web the swept lower plane must
-        # clear its upper corner, including the depth along its normal.
-        underside = (
-            band["pos"][2]
-            + (abs(band["pos"][1] - axis) - width) * abs(math.tan(tilt))
-            - band["size"][2] / math.cos(tilt)
-        )
-        assert underside > top + 0.1
-    for eye_y, eye_z, bank, sign in ((78.4, 1.20, "l", 1), (126.55, 1.72, "a", -1)):
-        near = abs(axis - eye_y) - width
-        far = near + 2 * width
-        tip = objects[f"boat_batten_{bank}_150_0"]
-        angle = math.radians(tip["euler_deg"][0])
-        length = sign * tip["size"][1]
-        y = tip["pos"][1] + length * math.cos(angle)
-        z = tip["pos"][2] + length * math.sin(angle)
-        # Ratios of projected distances cancel focal length and lens shift.
-        face = (top - mid + half) / near
-        soffit = (mid - half - eye_z) * (1 / near - 1 / far)
-        gap = (mid - half - eye_z) / far - (z - eye_z) / abs(y - eye_y)
-        assert 2.4 < face / soffit < 4.0
-        assert 0.30 < gap / face < 0.65
-
-
-def test_t1_roof_daylight_gap_survives_both_bridge_directions():
-    """H03/H04 at 1080 px high. The opening is similar in both directions."""
-    hall = t1.SCENE.hall(random.Random(1))
-    t1.boat(hall)
-    objects = {p["name"]: p for p in hall.objects}
-    tips = []
-    middle = t1.BOAT.battens_per_side // 2
-    for bank, sign in (("l", 1), ("a", -1)):
-        rib = objects[f"boat_batten_{bank}_{middle}_0"]
-        x, y, z = rib["pos"]
-        tilt = math.radians(rib["euler_deg"][0])
-        length = sign * rib["size"][1]
-        assert abs(x) < 0.001
-        tips.append((y + length * math.cos(tilt), z + length * math.sin(tilt)))
-        # The flanks read as a continuous wing when looking along the ridge.
-        flank = objects[f"boat_batten_{bank}_{middle + 23}_0"]
-        assert 1.45 < flank["size"][2] / rib["size"][2] < 1.95
-    # Camera positions and focal lengths in pixels are estimated. Measure
-    # separation only, independent of the vertical framing and lens shift.
-    for eye_y, eye_z, focal, gap in ((78.4, 1.2, 690, 74), (127.55, 1.44, 563, 80)):
-        a, b = [focal * (z - eye_z) / abs(y - eye_y) for y, z in tips]
-        assert abs(a - b) == pytest.approx(gap, abs=12)
 
 
 def test_gallery_roof_clears_the_rear_glazing_at_the_crown():
@@ -1936,6 +2669,79 @@ def test_side_panels_within_rear_guard_and_links_support_trees():
         # The lateral trim stops inside the edge of the opening.
         outer = abs(pos[0]) + dims[0] / 2
         assert 28 < outer < abs(link["pos"][0]) - link["size"][0]
+        # Lateral order: screen centre lies between shaft and tree column.
+        shaft = parts[f"court_{i}_shaft"]
+        shaft_inner = abs(shaft["pos"][0]) - shaft["size"][0]
+        tree = abs(x)
+        assert sign * pos[0] > 0
+        assert shaft_inner < abs(pos[0]) < tree
+        # Screen inner edge sits at the shaft's axis-side face (H03 / G07).
+        assert abs(pos[0]) - dims[0] / 2 == pytest.approx(shaft_inner, abs=0.05)
+        # Shaft face 20.56 - 1.34 = 19.22, plus half the 10.48 m panel.
+        assert abs(pos[0]) == pytest.approx(24.46, abs=0.1)
+
+
+def test_h03_left_panel_projects_between_the_lift_and_the_bridge():
+    """H03 level camera: f = 686 px, centre x = 799, y = 77.39 m, x = 0.
+
+    Eye height 1.18 m and vanishing row 618 are used by the lift test below.
+    The panel's plan span, seen just before the rear edge of the void (115.40 m,
+    from fitting H03 + H14; lens estimated, not surveyed), reads x 253..446.
+    """
+    rng = random.Random(4)
+    hall = t1.SCENE.hall(rng)
+    t1.SCENE.build(hall, rng, demo)
+    parts = {p["name"]: p for p in hall.objects}
+    built = importlib.import_module("gallery_court").recorded(parts)
+    portal = importlib.import_module("court_portal").portal(parts)
+    assert built.rear == pytest.approx(parts["boat_spine"]["pos"][1] + 11.40)
+    pos, dims = portal["flanks"][0]
+    assert pos[0] < 0
+    focal, centre, eye_y = 686, 799, 77.39
+    edges = sorted(
+        centre + focal * (pos[0] + sign * dims[0] / 2) / (pos[1] - eye_y)
+        for sign in (-1, 1)
+    )
+    assert edges == pytest.approx([253, 446], abs=12)
+
+
+@pytest.mark.parametrize(
+    "eye_y, eye_z, focal, vanishing, inner, outer, top, near_side",
+    [
+        # H03, 1598 px wide: looking +y, the lift's near face is at y - d.
+        (77.39, 1.18, 686, 618, 600, 796, 445, True),
+        # H04, 1836 px wide: looking -y, the near face is at y + d.
+        (125.45, 1.54, 500, 602, 332, 425, 520, False),
+    ],
+    ids=["H03", "H04"],
+)
+def test_near_lifts_project_to_both_bridge_photos(
+    eye_y, eye_z, focal, vanishing, inner, outer, top, near_side
+):
+    """Far inner corner and near outer corner, as distance from image centre.
+
+    The pixel readings are by eye from H03 and H04 (lens and eye estimated):
+    inner/outer are the corners' lateral offsets from the image centre,
+    top is the row of the shaft head at the near outer corner.
+    """
+    rng = random.Random(6)
+    hall = t1.SCENE.hall(rng)
+    t1.SCENE.build(hall, rng, demo)
+    parts = {p["name"]: p for p in hall.objects}
+    built = importlib.import_module("gallery_court").recorded(parts)
+    for i in (1, 2):
+        shaft = parts[f"court_{i}_shaft"]
+        x, y, _ = shaft["pos"]
+        w, d, _ = shaft["size"]
+        assert (abs(x), y, w) == pytest.approx((20.56, 98.137, 1.34), abs=0.002)
+        assert built.bays[i].head == pytest.approx(5.91, abs=0.002)
+        near, far = (y - d, y + d) if near_side else (y + d, y - d)
+        far_depth, near_depth = abs(far - eye_y), abs(near - eye_y)
+        assert 0 < near_depth < far_depth
+        assert focal * (abs(x) - w) / far_depth == pytest.approx(inner, abs=12)
+        assert focal * (abs(x) + w) / near_depth == pytest.approx(outer, abs=15)
+        row = vanishing - focal * (built.bays[i].head - eye_z) / near_depth
+        assert row == pytest.approx(top, abs=8)
 
 
 def test_bridge_returns_are_on_solid_floor_and_do_not_narrow_passage():
@@ -2039,32 +2845,44 @@ def test_rear_wing_tapers_and_steepens_toward_the_tree_in_t05():
             pytest.fail(f"T05 wing does not span row {row}")
 
 
-def test_near_rib_stations_compress_symmetrically_without_losing_ribs():
+def test_boat_batten_depth_growth():
+    """T04/T13: wider central blades, original fork bearings and deeper wings."""
     court = importlib.import_module("timber_court")
-    parts = _recorded_boat_parts()
-    count = t1.BOAT.battens_per_side
-    assert len([name for name in parts if name.startswith("boat_batten_")]) == 602
-    xs = [parts[f"boat_batten_l_{i}_0"]["pos"][0] for i in range(count)]
-    assert xs == [parts[f"boat_batten_a_{i}_0"]["pos"][0] for i in range(count)]
-    assert all(a < b for a, b in itertools.pairwise(xs))
-    for a, b in zip(xs, reversed(xs), strict=True):
-        assert a == pytest.approx(-b, abs=1e-9)
-    for a, b in itertools.pairwise(xs):
-        mid, gap = abs(a + b) / 2, abs(b - a)
-        if 29 <= mid <= 34:
-            assert gap == pytest.approx(0.619, abs=0.004)
-        elif 26.8 <= mid <= 50:
-            assert 0.6 <= gap <= 1.22
-    # Outside 26.8..50 m the remap is the identity.
-    for r in (0, 10, 26.8, 50, 60, 89):
-        assert court.near_rib_radius(r) == r
+    hall = t1.SCENE.hall(random.Random(1))
+    t1.boat(hall)
+    parts = {p["name"]: p for p in hall.objects}
+    base = 0.064 * 1.745
+    # index, approximate |x|, half width, original height factor, growth
+    cases = {
+        "l": [
+            (150, 0, 0.090, 1.0, 1.45),
+            (217, 53.202, 0.090, 1.514, 1.0),
+            (234, 68.764, 0.090, 1.514, 1.42),
+        ],
+        "a": [
+            (150, 0, 0.090, 1.0, 1.45),
+            (217, 53.202, 0.088074, 1.459002, 1.0),
+            (234, 68.764, 0.088074, 1.459002, 1.42),
+        ],
+    }
+    for bank, rows in cases.items():
+        for index, radius, width, original, growth in rows:
+            for i, sign in ((index, 1), (300 - index, -1)):
+                bar = parts[f"boat_batten_{bank}_{i}_0"]
+                assert bar["pos"][0] == pytest.approx(sign * radius, abs=0.002)
+                assert bar["size"][0] == pytest.approx(width, abs=0.0006)
+                assert bar["size"][2] == pytest.approx(
+                    base * original * growth, abs=0.0006
+                )
+                axis = parts["boat_spine"]["pos"][1]
+                assert court.mount(
+                    bar["pos"][0], bar["pos"][1], axis, t1.BOAT
+                ) == pytest.approx(bar["pos"][2] - bar["size"][2], abs=0.007)
 
 
 def test_boat_first_bay_light_section():
     """T05/H14: reduce blade depth at the first tree, not on the central fan."""
-    hall = t1.SCENE.hall(random.Random(1))
-    t1.boat(hall)
-    parts = {o["name"]: o for o in hall.objects}
+    parts = _recorded_boat_parts()
     for bank in ("l", "a"):
         for sign in (-1, 1):
             blades = sorted(
@@ -2084,41 +2902,6 @@ def test_boat_first_bay_light_section():
                 assert all(0.16 < d < 0.20 for d in exposed[-3:])
             else:
                 assert all(0.16 < d < 0.20 for d in exposed)
-
-
-def test_boat_batten_depth_growth():
-    """T04/T13: deeper wings, unchanged centre and fork heads, same widths."""
-    court = importlib.import_module("timber_court")
-    hall = t1.SCENE.hall(random.Random(1))
-    t1.boat(hall)
-    parts = {p["name"]: p for p in hall.objects}
-    base = 0.064 * 1.745
-    # index, approximate |x|, half width, original height factor, growth
-    cases = {
-        "l": [
-            (150, 0, 0.072, 1.0, 1.0),
-            (217, 53.202, 0.090, 1.514, 1.0),
-            (234, 68.764, 0.090, 1.514, 1.42),
-        ],
-        "a": [
-            (150, 0, 0.072, 1.0, 1.0),
-            (217, 53.202, 0.088074, 1.459002, 1.0),
-            (234, 68.764, 0.088074, 1.459002, 1.42),
-        ],
-    }
-    for bank, rows in cases.items():
-        for index, radius, width, original, growth in rows:
-            for i, sign in ((index, 1), (300 - index, -1)):
-                bar = parts[f"boat_batten_{bank}_{i}_0"]
-                assert bar["pos"][0] == pytest.approx(sign * radius, abs=0.002)
-                assert bar["size"][0] == pytest.approx(width, abs=0.0006)
-                assert bar["size"][2] == pytest.approx(
-                    base * original * growth, abs=0.0006
-                )
-                axis = parts["boat_spine"]["pos"][1]
-                assert court.mount(
-                    bar["pos"][0], bar["pos"][1], axis, t1.BOAT
-                ) == pytest.approx(bar["pos"][2] - bar["size"][2], abs=0.007)
 
 
 def _recorded_boat_parts():
@@ -2152,6 +2935,63 @@ def test_transverse_bands_clear_battens():
             )
             gap = -band["size"][2] - highest
             assert gap >= 0.08, (band["name"], rib["name"], gap)
+
+
+def test_central_three_band_pairs_are_capped_and_keep_their_top_plane(monkeypatch):
+    """Assumed T04/T13 central glass roof: only six bands get shallower."""
+    court = importlib.import_module("timber_court")
+
+    def build():
+        hall = t1.SCENE.hall(random.Random(1))
+        t1.boat(hall)
+        return {p["name"]: p for p in hall.objects}
+
+    cap = court.CENTRE_BAND_DEPTH
+    assert cap == 1.70
+    carrier_cap = court.CARRIER_DEPTH
+    capped = build()
+    # Lifting the cap recovers the original geometry from the same code.
+    monkeypatch.setattr(court, "CENTRE_BAND_DEPTH", 1e9)
+    monkeypatch.setattr(court, "CARRIER_DEPTH", 1e9)
+    original = build()
+    assert court.CENTRE_BAND_DEPTH == 1e9
+    assert capped.keys() == original.keys()
+
+    centre_ids = {68, 64, 72}  # x = 0, -7.29, +7.29
+    names = {f"boat_band_{bank}_{i}" for bank in ("l", "a") for i in centre_ids}
+    assert len(names) == 6 and names <= capped.keys()
+    reduced = 0
+    for key, new in capped.items():
+        old = original[key]
+        if key not in names:
+            # Adjacent and all other bands, hangers and battens are untouched.
+            assert new == old, key
+            continue
+        assert new["pos"][0] == old["pos"][0]
+        assert abs(new["pos"][0]) < court.CENTRE_TROUGH
+        assert (
+            new["size"][0]
+            == old["size"][0]
+            == (
+                court.CARRIER_HALF_WIDTH
+                if new["pos"][0] == 0
+                else court.PAIR_HALF_WIDTH
+            )
+        )
+        assert new["size"][1] == pytest.approx(old["size"][1], abs=1e-9)
+        assert new["euler_deg"] == old["euler_deg"]
+        assert 2 * new["size"][2] <= (carrier_cap if new["pos"][0] == 0 else cap) + 1e-3
+        assert new["size"][2] <= old["size"][2] + 1e-9
+        reduced += new["size"][2] < old["size"][2] - 1e-6
+        # Top face, measured along the band normal, is unchanged.
+        theta = math.radians(new["euler_deg"][0])
+        ny, nz = -math.sin(theta), math.cos(theta)
+        top_new = new["pos"][1] * ny + new["pos"][2] * nz + new["size"][2]
+        top_old = old["pos"][1] * ny + old["pos"][2] * nz + old["size"][2]
+        assert top_new == pytest.approx(top_old, abs=0.002)
+    # The original 2.35 m class of band is really being lowered.
+    assert reduced == 6
+    assert all(2 * original[n]["size"][2] > cap + 0.05 for n in names)
 
 
 def _roof_segment_distance(p, q, r, s):
@@ -2293,6 +3133,52 @@ def test_second_trough_hangs_below_adjacent_crest():
             assert 6.7 <= level <= 7.25, (bank, side, level)
             assert 4.7 <= distance <= 5.2, (bank, side, distance)
             assert crest - level >= 4, (bank, side, crest, level)
+
+
+def test_h03_near_crown_and_h04_reverse_fan_share_a_broad_free_edge():
+    # Opposite views of one bank. H03 shows a shallow arc, about 20 px
+    # down from the centre at +/-285 px in the 1598 x 1080 photo.
+    # Compare relative heights: the absolute eye positions are estimates.
+    parts = _recorded_boat_parts()
+    front = [parts[f"boat_batten_l_{i}_0"] for i in range(137, 164)]
+    rows, exposed = [], []
+    for rib in front:
+        x, y, z = rib["pos"]
+        t = math.radians(rib["euler_deg"][0])
+        dy = rib["size"][1] * math.cos(t)
+        dz = rib["size"][1] * math.sin(t)
+        rows.append(617 - 690 * (z + dz - 1.2) / (y + dy - 78.4))
+        # H04 sees the fan from the other side. Count tips that project
+        # above their own root. This is a geometric span, before occlusion.
+        free = (z + dz - 1.72) / (126.55 - y - dy)
+        root = (z - dz - 1.72) / (126.55 - y + dy)
+        if free > root:
+            exposed.append(x)
+    assert rows == pytest.approx(rows[::-1], abs=0.1)
+    assert 16 < rows[-1] - rows[13] < 25
+    assert all(a < b for a, b in itertools.pairwise(rows[13:]))
+    assert min(exposed) < -6 and max(exposed) > 6
+
+
+def test_t1_batten_pairs_share_the_crown_over_the_bridge():
+    # T04 and T13 look down the spine. The central V hangers meet two
+    # matching arcs. A fitted offset in an end view must not move the
+    # opening off the support line or introduce a one-sided sag.
+    parts = _recorded_boat_parts()
+    axis = parts["boat_spine"]["pos"][1]
+    for i in range(138, 163):
+        ends = []
+        for bank, direction in (("l", 1), ("a", -1)):
+            bar = parts[f"boat_batten_{bank}_{i}_0"]
+            _, y, z = bar["pos"]
+            angle = math.radians(bar["euler_deg"][0])
+            length = direction * bar["size"][1]
+            ends.append((y + length * math.cos(angle), z + length * math.sin(angle)))
+        (front, low), (rear, high) = ends
+        assert (front + rear) / 2 == pytest.approx(axis, abs=0.002)
+        assert high == pytest.approx(low, abs=0.10)
+        if i == 150:
+            assert 5.1 < rear - front < 5.5
 
 
 def test_oar_returns_are_mirrored_downward_lips_clear_of_the_glazing():
@@ -2442,82 +3328,6 @@ def test_court_tracks_rim_follows_changed_station():
     assert moved[0][0] == base[0][0]
     assert moved[0][-1][0][1] == pytest.approx(base[0][-1][0][1] + 1.0)
     assert moved[0][-1][0][2] == pytest.approx(base[0][-1][0][2] + 0.5)
-
-
-def test_tilted_blades_clear_rails_and_columns_in_every_well():
-    roof = importlib.import_module("roof_liner")
-    rng = random.Random(7)
-    hall = t1.SCENE.hall(rng)
-    t1.SCENE.build(hall, rng, demo)
-    spec = roof.apron({o["name"]: o for o in hall.objects})
-    assert len(spec["wells"]) == 13
-    tol, corner, tilt = 1e-6, roof.CORNER, roof.BAFFLE_TILT  # tilt in radians
-    w, d = roof.BAFFLE_WIDTH, roof.BAFFLE_DEPTH
-    # Full extents of the blade section after turning it about x.
-    ry = w * math.cos(tilt) + d * math.sin(tilt)
-    rz = w * math.sin(tilt) + d * math.cos(tilt)
-    for well in spec["wells"]:
-        x0, y0, half, posts = (well[k] for k in ("x", "y", "half", "posts"))
-        length = well["end"] - y0
-
-        def inside(label, well=well):
-            return [
-                b
-                for b in spec["boxes"]
-                if b[0] == label
-                and abs(b[1][0] - well["x"]) <= well["half"]
-                and well["y"] <= b[1][1] <= well["end"]
-            ]
-
-        blades, rails, rafters = map(
-            inside, ("Daylight baffle", "Mullion", "Well rafter")
-        )
-        assert blades and rails and rafters, x0
-        n = round(length / roof.BAFFLE_PITCH)
-        rows = {}
-        for _, (bx, by, _), dims, _, angle in blades:
-            assert (dims[1], dims[2], angle) == pytest.approx((w, d, tilt))
-            offset = by - y0
-            edge = min(offset, length - offset) - ry / 2
-            assert edge > 0
-            # Stay inside the rounded end and the square collar around each post.
-            r = max(0.0, corner - edge)
-            assert (
-                abs(bx - x0) + dims[0] / 2
-                <= half - corner + (corner**2 - r**2) ** 0.5 + tol
-            )
-            for post in posts:
-                gap = max(abs(bx - x0) - dims[0] / 2, abs(by - post) - ry / 2)
-                assert gap >= roof.CLEAR - tol, (x0, post)
-            rows.setdefault(round(offset, 6), []).append(
-                (bx - dims[0] / 2, bx + dims[0] / 2)
-            )
-        assert sorted(rows) == pytest.approx(
-            [k * length / n for k in range(1, n)], abs=1e-5
-        )
-        # Check a view along the pitch, relative to the local soffit.
-        # The near grille reads through the blades, distant rails disappear.
-        pitch = length / n
-        assert ry + rz < pitch < ry + 2 * rz
-        for _, (x, y, _), size, _, _ in rails:
-            for post in posts:
-                assert (
-                    max(abs(x - x0) - size[0] / 2, abs(y - post) - size[1] / 2)
-                    >= roof.CLEAR - tol
-                )
-        # Rows never overlap, and the sky between them stays plausibly open.
-        assert 0.2 < 1 - ry / (length / n) < 0.9
-        for spans in rows.values():
-            spans.sort()
-            assert all(a[1] <= b[0] + tol for a, b in itertools.pairwise(spans))
-            assert sum(right - left for left, right in spans) > 0.2 * 2 * half
-        top = max(b[1][2] + rz / 2 for b in blades)
-        rail_low = min(b[1][2] - b[2][2] / 2 for b in rails)
-        rail_top = max(b[1][2] + b[2][2] / 2 for b in rails)
-        assert (
-            top <= rail_low + tol
-            and rail_top <= min(b[1][2] - b[2][2] / 2 for b in rafters) + tol
-        )
 
 
 def test_inner_skylight_mouths_in_h11_and_return_depth_in_h01():

@@ -61,11 +61,48 @@ def _pattern(node: ast.expr) -> str | None:
     return None
 
 
+COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)
+
+
+def _part_aliases(tree: ast.AST) -> set[ast.Name]:
+    """References to the key in a single-generator comprehension over parts."""
+    aliases = set()
+    for comp in ast.walk(tree):
+        if not isinstance(comp, COMPREHENSIONS) or len(comp.generators) != 1:
+            continue
+        gen = comp.generators[0]
+        match gen.iter, gen.target:
+            case ast.Name(id="parts"), ast.Name(id=key):
+                pass
+            case (
+                ast.Call(func=ast.Attribute(value=ast.Name(id="parts"), attr="items")),
+                ast.Tuple(elts=[ast.Name(id=key), _]),
+            ):
+                pass
+            case _:
+                continue
+        pending = list(gen.ifs)
+        if isinstance(comp, ast.DictComp):
+            pending.extend([comp.key, comp.value])
+        else:
+            pending.append(comp.elt)
+        while pending:
+            node = pending.pop()
+            if isinstance(node, ast.Name) and node.id == key:
+                aliases.add(node)
+            elif not isinstance(node, (ast.Lambda, *COMPREHENSIONS)):
+                pending.extend(ast.iter_child_nodes(node))
+    return aliases
+
+
 def references(source: str) -> tuple[dict[str, int], dict[str, int]]:
     """Exact names (parts["x"], by_name["x"]) and prefixes
-    (name.startswith("x")) in a module, each with its first line."""
+    (name.startswith("x"), or startswith on a comprehension variable
+    iterating parts) in a module, each with its first line."""
     exact, prefixes = {}, {}
-    for node in ast.walk(ast.parse(source)):
+    tree = ast.parse(source)
+    aliased = _part_aliases(tree)
+    for node in ast.walk(tree):
         if (
             isinstance(node, ast.Subscript)
             and isinstance(node.value, ast.Name)
@@ -77,7 +114,7 @@ def references(source: str) -> tuple[dict[str, int], dict[str, int]]:
             and isinstance(node.func, ast.Attribute)
             and node.func.attr == "startswith"
             and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "name"
+            and (node.func.value.id == "name" or node.func.value in aliased)
             and node.args
         ):
             first = node.args[0]
@@ -154,6 +191,27 @@ def test_the_check_reads_every_form_it_claims_to():
         "x.py:3: no part is named 'missing_part'",
         "x.py:4: no part name starts with 'no_such_'",
     ]
+
+
+def test_comprehension_aliases_of_parts_are_read():
+    _, prefixes = references(
+        'a = [o[n] for n in parts if n.startswith("bed_") and o[n] not in c]\n'
+        'b = any(n.startswith("boat_") for n in parts)\n'
+        'c = {n: v["pos"] for n, v in parts.items() if n.startswith("desk_")}\n'
+    )
+    assert set(prefixes) == {"bed_", "boat_", "desk_"}
+
+
+def test_other_aliases_are_not_read():
+    _, prefixes = references(
+        'a = [n for n in items if n.startswith("one_")]\n'
+        'b = n.startswith("two_")\n'
+        'c = [n for n in parts if (lambda: n.startswith("three_"))()]\n'
+        'd = [[n.startswith("four_") for n in other] for n in parts]\n'
+        'e = {n: 1 for n, v in other.items() if n.startswith("five_")}\n'
+        'f = [v for n, v in parts.items() if v.startswith("six_")]\n'
+    )
+    assert not prefixes
 
 
 def test_studio_f_is_actually_covered(names):

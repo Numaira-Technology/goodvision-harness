@@ -7,7 +7,7 @@ geometry. H01/H02, L04 and T10 constrain the view from below.
 
 import itertools
 from bisect import bisect_right
-from math import cos, pi, sin
+from math import cos, hypot, pi, sin
 
 HEIGHT = 13.54
 FRONT = 43.22
@@ -30,6 +30,11 @@ ALUMINIUM = (0.405, 0.412, 0.425)
 # H01, H02 and H04. Estimated drop of the suspended centre relative to the
 # outside check-in rows. Leave the outer envelope and F/E bays untouched.
 CENTRAL_DROP = 3.02
+
+# C05 (B) and C08 (E). The B/E wells (|x| = 54) open about 1.25 m beyond
+# their column_*_2 bearing. Estimated from the evidence, not surveyed.
+BE_WELL_AXIS = 54
+BE_WELL_SETBACK = 1.25
 
 # 02:27 glass-rail look-back. Estimated, not surveyed. Continuous
 # lateral daylight strip at the entrance, y range and half length in x.
@@ -77,6 +82,16 @@ def datum_cuts(section, transition=None):
         cuts.extend([(0, 1, -start), (0, 1, -end)])
         cuts.extend((side, k, -limit - k * start) for side in (-1, 1))
     return cuts
+
+
+def inward_planes(polygon):
+    """Normalized (a, b, c) per edge of a CCW polygon; inside has a*x + b*y + c >= 0."""
+    planes = []
+    for (x0, y0), (x1, y1) in zip(polygon, polygon[1:] + polygon[:1], strict=True):
+        length = hypot(x1 - x0, y1 - y0)
+        a, b = (y0 - y1) / length, (x1 - x0) / length
+        planes.append((a, b, -(a * x0 + b * y0)))
+    return planes
 
 
 def enquiry_support(parts):
@@ -433,6 +448,21 @@ def apron(parts):
         # Leave the throat beyond the first column at the entrance.
         if abs(x) == inner:
             y = max(y, parts["column_2_1"]["pos"][1] + 0.937)
+        if inner > 18 and abs(x) == BE_WELL_AXIS:
+            # The head sits under the taper. Keep the next bearing within
+            # the grille, using the recorded stations on each side.
+            row = 1 if x < 0 else 4
+            head = parts.get(f"column_{row}_2")
+            tail = parts.get(f"column_{row}_3")
+            if (
+                not head
+                or not tail
+                or any(abs(p["pos"][0] - x) >= 0.01 for p in (head, tail))
+            ):
+                return None
+            y = head["pos"][1] + BE_WELL_SETBACK
+            if not y + CLEAR < tail["pos"][1] < end - CLEAR:
+                return None
         shafts = {cy: r for (cx, cy), r in radii.items() if abs(cx - x) < 0.01}
         posts = posts_inside(shafts, x, y, end, support)
         sockets.extend(

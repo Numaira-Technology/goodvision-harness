@@ -1,4 +1,4 @@
-"""Level architectural cameras, anchored to the F-island core.
+"""Level architectural cameras, anchored to the F-island column.
 
 F01-F05 approximate the local survey contact sheet. Heights, yaw, focal
 length and sensor shifts are estimates from image landmarks. A shifted
@@ -9,8 +9,14 @@ import json
 import math
 
 
+def anchor_pos(parts):
+    """Keep camera paths on the column grid as the desk and core move."""
+    by_name = {p["name"]: p for p in parts}
+    return by_name.get("column_0_2", by_name["island_5_pod_wall"])["pos"]
+
+
 def cameras(parts):
-    fx, fy, _ = next(p["pos"] for p in parts if p["name"] == "island_5_pod_wall")
+    fx, fy, _ = anchor_pos(parts)
     result = {}
 
     def camera(name, x, y, z, yaw, focal, shift, aspect=9 / 16):
@@ -186,7 +192,7 @@ def inspection_paths(parts):
     The cross-aisle shot follows CNS DU3n3RYGOm4 from 8.50 to 12.50 s.
     The separate west path deliberately changes direction at 19 s.
     """
-    fx, fy, _ = next(p["pos"] for p in parts if p["name"] == "island_5_pod_wall")
+    fx, fy, _ = anchor_pos(parts)
     pan = []
     vertical_fov = math.degrees(2 * math.atan(360 / 910.6197385652572))
     tilt = 0.141

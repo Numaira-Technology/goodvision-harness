@@ -21,6 +21,7 @@ building.
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import math
 import random
@@ -93,7 +94,7 @@ COURT = gallery_court.plan(BOAT_AXIS_Y, F_X)
 # is a trial assumption, not a survey.
 # Ring head width is 13.3 m (measured). The rounded service desk projects into
 # the apron. Its return clears the first desk and the column passes through
-# its centre. Display, collision and the patrol share these dimensions.
+# the core. Display, collision and the patrol share these dimensions.
 ISLAND = assets.CheckinIsland(
     # Trial compact bays: 0.83 of the 2.2 m design along the row. Assumed.
     counter_pitch=1.826,
@@ -128,15 +129,25 @@ ISLAND = assets.CheckinIsland(
         rear_throw_m=2.5,
         z=(3.03, 3.68),
         letter_z_m=5.33,
+        # A-E blades, turned about their poles (was a studio_f.py transform).
+        letter_yaw_deg=math.degrees(-1.024),
         soffit_m=0.08,
         fascia_m=0.38,
         cables=0,
         downlight_pitch_m=1.28,
-        well_width_m=2.986,
+        # C02/C04/C05/F05/V20 trial: wider well, pier axes at +-3.391 (was
+        # 1.831). Assumed, not measured.
+        well_width_m=6.106,
+        # G04/G05/L07: the rear arc moves airside to leave a long level
+        # shoulder beside the glass, then a shorter ramp. The 3.2 m is an
+        # estimate, not a survey; the patrol follows, the structural grid stays put.
+        tail_extension_m=3.2,
     ),
     # F02/F05: carpet wraps the service desk, then ends inside the queue.
     # C01 is a D-island overhead. Shared outline and width are estimates.
-    carpet_half_width=6.85,
+    # Trial: 8.25 (was 6.85) with the deeper face and a 4.5 m queue (was 5.5).
+    carpet_half_width=8.25,
+    queue_depth=4.5,
     kiosk_pitch=1.13,
     service_fittings=True,
     # C04: open above the belt between the staggered supports. Height from
@@ -145,16 +156,52 @@ ISLAND = assets.CheckinIsland(
     # Spacing of the alternating east/west upper supports, matching the trial bays.
     pier_pitch_m=1.826,
     # C02/C05 and the F studio trial. One cross-section for both banks.
-    counter_face_m=4.19,
+    # Trial 5.75 (was 4.19), assumed.
+    counter_face_m=5.75,
+    # C02/C04/C05/F05/V20: continuous white shelf between the pier caps
+    # (spine_deck_*), T1 only; the generic islands keep it off.
+    spine_deck=True,
+    # Printed-glass screen round the rear arc, from the F studio (T1 only).
+    glazed_tail=True,
     low_intake=True,
     paired_intakes=True,
+)
+# F01-F05. Provisional offsets from the structural grid. Ring edges
+# constrain the counter head independently of the visible drum.
+F_ISLAND = dataclasses.replace(
+    ISLAND,
+    # F01/F02/F04: bring the lowered bay closer to the core. Keep the
+    # flared tips, ring and column fixed. The inferred setback leaves
+    # 1.49 m behind the slab. Its upper limit comes from chair clearance.
+    # The bay's face sits 0.49 m behind the counter edge, and the shoulders
+    # follow one cubic (shoulder_control) from the unchanged sectors to the tips.
+    pod=dataclasses.replace(
+        ISLAND.pod,
+        head_forward_m=0.55,
+        core_forward_m=1.55,
+        wing_m=0.93,
+        half_sweep_deg=96.2,
+        desk_setback_m=0.37,
+        bay_recess_m=0.49,
+        shoulder_control=0.84,
+    ),
+    # F only: a thinner blade (half depth 0.062, was 0.082) 0.049 m higher and
+    # turned -0.837 rad. The unrotated leading plane at 4.10 m with that depth
+    # keeps the carrier centre where the 4.12 m, 0.082 m blade had it.
+    ring=dataclasses.replace(
+        ISLAND.ring,
+        letter_face_from_pod_m=4.10,
+        letter_half_depth_m=0.062,
+        letter_z_m=5.33 + 0.049,
+        letter_yaw_deg=math.degrees(-0.837),
+    ),
 )
 ISLAND_LOOKS = assets.IslandLooks(queue_belt="0.038 0.135 0.445 1")
 COUNTER_PITCH_M = ISLAND.counter_pitch
 QUEUE_DEPTH_M = ISLAND.queue_depth
 AISLE_WIDTH_M = 8.5
 ISLAND_LENGTH_M = ISLAND.length
-# Anchor the ring and the column to the surveyed layout. A deeper service
+# Reference the islands to the structural grid. A deeper service
 # desk moves the counter rows airside, leaving the entrance and aisle fixed.
 POD_Y = 50.0  # ring front at ~43.35 m (landmarks.json, 47.5 +/- 5.5 m)
 ISLAND_Y0 = POD_Y - ISLAND.pod.y
@@ -178,9 +225,9 @@ COVE_DROP_M = 2.5
 # columns at each end and the patrol distance remain provisional.
 COURT_EDGE_DY = 15.0
 # H01/H02/G06: the two inner islands and central enclosure share the
-# rear row. Infer its station from the far arc, not a repeated aisle bay.
+# rear row. H04 constrains its depth independently of the glass return.
 COLUMN_YS = tuple(POD_Y + 18.0 * k for k in (-2, -1, 0, 1))
-INNER_TAIL_Y = ISLAND_Y0 + ISLAND.ring_ends()[2]
+INNER_TAIL_Y = 76.1  # fixed bearing line, measured from the facade
 
 
 def pillar_stations(x: float) -> tuple[float, ...]:
@@ -313,13 +360,14 @@ class XiangAnScene:
         boat(hall)
         oars(hall)
         for k, cx in enumerate(reversed(island_xs)):
+            letter = ISLAND_LETTERS[k]
             assets.checkin_island(
                 hall,
                 k,
                 assets.Pose(cx, ISLAND_Y0),
-                ISLAND,
+                F_ISLAND if letter == "F" else ISLAND,
                 ISLAND_LOOKS,
-                ISLAND_LETTERS[k],
+                letter,
             )
         import enquiry_design
 
@@ -343,17 +391,33 @@ class XiangAnScene:
             + 0.25,
         )
         east = hall.length / 2 - 6
+        # The wider islands leave the 27 m gaps tight: keep the foot lane
+        # at x-2.6..x-1.6 of the aisle centre, clear of the outer stanchion
+        # row. Other gaps keep the default lane; the centre passage below.
+        reach = ISLAND.counter_face_m + ISLAND.queue_depth
+        lanes = {}
+        for i, (a, b) in enumerate(itertools.pairwise(island_xs)):
+            if b - a <= INNER_BAY_M + 1e-6:
+                x = (a + b) / 2  # aisle_offsets is 0 for these gaps
+                lane = (x - 2.6, x - 1.6)
+                if not a + reach < lane[0] or not lane[1] < b - reach:
+                    raise ValueError("Walking lane meets the queue envelope")
+                lanes[i] = lane
+        lanes[2] = (centre + 5.35, centre + 6.75)  # central special passage
         return {
             "island_xs": island_xs,
             # The C/D service counter interrupts the middle aisle.
             "aisle_offsets": {2: -5.6},
             # Give foot traffic the opposite passage, clear of the D kiosks.
-            "walking_lanes": {2: (centre + 5.35, centre + 6.75)},
+            "walking_lanes": lanes,
             "island_y0": ISLAND_Y0,
             "y_main": Y_MAIN,
-            # Retain the patrol in the cross aisle by the island tails.
-            "y_far": BOAT_AXIS_Y - COURT_EDGE_DY - 5.0,
+            # Preserve the cross-aisle clearance when the island grows.
+            "y_far": BOAT_AXIS_Y - COURT_EDGE_DY - 5.0 + ISLAND.ring.tail_extension_m,
             "x_east": east,
+            # The longer island tail moves the far cross patrol to y=87.2;
+            # keep the east-end walkers clear of column_18_0 (x108, y89).
+            "far_walk_offsets": (3.0, 3.9),
             # The patrol keeps to the islands, half an aisle past the
             # outer ones: the hall's 300 m runs on past them with nothing to
             # see (2026-12-06: the walk's first and last half minute).
@@ -729,7 +793,10 @@ def oars(hall: Hall) -> None:
 
 def _under_island(x: float, y: float) -> bool:
     """Whether (x, y) is under an island's ring soffit."""
-    return any(ISLAND.under_soffit(x - cx, y - ISLAND_Y0) for cx in island_positions())
+    return any(
+        (F_ISLAND if cx == F_X else ISLAND).under_soffit(x - cx, y - ISLAND_Y0)
+        for cx in island_positions()
+    )
 
 
 def _apron_column(
@@ -787,7 +854,7 @@ def columns(hall: Hall, island_xs: list[float]) -> None:
             # The exposed forecourt rows are separate bearings.
             radius = 0.60 if y >= POD_Y else 0.50
             _apron_column(hall, i, j, x, y, radius)
-    lines =sorted(island_xs + [(a + b) / 2 for a, b in itertools.pairwise(island_xs)])
+    lines = sorted(island_xs + [(a + b) / 2 for a, b in itertools.pairwise(island_xs)])
     lines = [lines[0] - ISLAND_PITCH_M / 2, *lines, lines[-1] + ISLAND_PITCH_M / 2]
     first = len(island_xs) + len(lines)  # numbered after the gunwale's
     for i, (x, y) in enumerate(MEASURED_COLUMNS):
@@ -853,7 +920,7 @@ def f_tail_pier(hall: Hall, fx: float) -> None:
     """F's rear structural pier, once Blender-only. F02/F04/F08; the offsets
     from the island's far canopy arc centre are estimates, not surveyed."""
     x = fx + F_TAIL_PIER_DX
-    y = ISLAND_Y0 + ISLAND.ring_ends()[2] + F_TAIL_PIER_DY
+    y = ISLAND_Y0 + F_ISLAND.ring_ends()[2] + F_TAIL_PIER_DY
     top = roof_liner.HEIGHT + roof_liner.rise(x, y) + F_TAIL_PIER_ABOVE_LINER
     hall.cylinder(
         "f_tail_pier",

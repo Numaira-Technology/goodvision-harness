@@ -604,34 +604,65 @@ def soffit(samples=64):
     ]
 
 
-def centre_enclosure(hall, x, y, top):
+# V13 at 40.5 and 42.5 s, checked against H02. Approximate scale relative
+# to the four columns. Old recordings retain the prototype dimensions.
+CENTRE_CABINET_HEIGHT = 3.60
+CENTRE_CABINET_LEGACY_HEIGHT = 4.14
+CENTRE_CABINET_WIDTH = 8.0
+CENTRE_CABINET_LEGACY_WIDTH = 5.84
+CENTRE_PIER_OVERLAP = 0.03
+
+
+def centre_enclosure(
+    hall, x, y, top, *, height=CENTRE_CABINET_HEIGHT, width=CENTRE_CABINET_WIDTH
+):
     """V10/V13. The function is unknown. The inferred shell blocks the aisle.
     Keep the vent grille in the finish pass and use its bounding depth for
     the shared cabinet, including the protruding door handles.
+
+    `height` is the cap top. Vertical detail scales uniformly from z=0; the
+    pier top stays at `top` and its foot keeps overlapping the cap. `width`
+    scales X detail about the centre; depth and the pier stay absolute.
     """
+    if not CENTRE_PIER_OVERLAP < height < top:  # also rejects NaN
+        raise ValueError(
+            f"cabinet height must be finite, in ({CENTRE_PIER_OVERLAP}, {top}): "
+            f"{height!r}"
+        )
+    if not 0 < width < float("inf"):  # also rejects NaN
+        raise ValueError(f"cabinet width must be positive and finite: {width!r}")
+    k = height / CENTRE_CABINET_LEGACY_HEIGHT
+    kx = width / CENTRE_CABINET_LEGACY_WIDTH
     hall.box(
         "centre_cabinet",
-        (x, y, 1.956),
-        (2.92, 0.64, 1.89),
+        (x, y, 1.956 * k),
+        (2.92 * kx, 0.64, 1.89 * k),
         "panel",
         ".75 .75 .72 1",
         cls="partition",
     )
+    foot = height - CENTRE_PIER_OVERLAP
     hall.cylinder(
-        "centre_pier", x, y, 0.486, top - 4.11, "plaster", z0=4.11, cls="column"
+        "centre_pier", x, y, 0.486, top - foot, "plaster", z0=foot, cls="column"
     )
     for tag, z, w, d, h, look in [
         ("base", 0.135, 2.831, 0.642, 0.106, INOX),
         ("slot", 3.935, 2.842, 0.603, 0.089, DARK),
         ("cap", 4.082, 2.92, 0.651, 0.058, ("panel", ".75 .75 .72 1")),
     ]:
-        hall.box("centre_cabinet_" + tag, (x, y, z), (w, d, h), *look, cls="partition")
+        hall.box(
+            "centre_cabinet_" + tag,
+            (x, y, z * k),
+            (w * kx, d, h * k),
+            *look,
+            cls="partition",
+        )
     for side, dy in enumerate((-0.643, 0.643)):
         for i in range(6):
             hall.box(
                 f"centre_cabinet_grille_{side}_{i}",
-                (x + (i - 2.5) * 0.943, y + dy, 1.426),
-                (0.461, 0.003, 0.858),
+                (x + (i - 2.5) * 0.943 * kx, y + dy, 1.426 * k),
+                (0.461 * kx, 0.003, 0.858 * k),
                 *DARK,
                 cls="partition",
             )

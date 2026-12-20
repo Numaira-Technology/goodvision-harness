@@ -64,7 +64,9 @@ def arrange(hall, letters, rows):
             groups.setdefault((letters[int(m[1])], int(m[2])), []).append(o)
 
     def anchor(k):
-        return objects[f"island_{letters.index(k)}_pod_wall"]["pos"]
+        stem = f"island_{letters.index(k)}_"
+        column = f"column_{len(letters) - 1 - letters.index(k)}_2"
+        return objects.get(column, objects[stem + "pod_wall"])["pos"]
 
     def row(members, cx, cy, pitch, yaw):
         angle = math.radians(yaw)

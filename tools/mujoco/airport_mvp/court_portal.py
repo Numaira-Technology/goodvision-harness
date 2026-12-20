@@ -64,6 +64,12 @@ def _upper_lifts(block, edge, floor):
             for z in (2.25, 3.03):
                 add("rail", a, 0, z, (0.12, 2 * half, 0.12))
                 add("rail", 0, a, z, (2 * half, 0.12, 0.12))
+        # Paired car guide rails at the rear, tied by a crossbar. Each rail
+        # butts the rear rail line and rises from the floor to the cap.
+        rail_h = height - 0.065
+        for a in (-0.45, 0.45):
+            add("guide rail", a, half - 0.12, rail_h / 2, (0.08, 0.12, rail_h))
+        add("guide crossbar", 0, half - 0.12, 2.64, (0.82, 0.12, 0.08))
         add("cap", 0, 0, height, (2.78, 2.78, 0.13))
         add("door", 0, -half, 1.08, (1.30, 0.08, 2.16), "Graphite metal")
 
@@ -106,8 +112,18 @@ def portal(parts, *, rear=None):
         # Only the new staggered landing brings the panels forward.
         extended = f"court_{index}_landing_nose" in parts
         width, trim = (10.48, 0.96) if extended else (9.183, 0.38)
+        shaft = parts.get(f"court_{index}_shaft")
         if rail:
-            px = rail["pos"][0] + side * (rail["size"][0] - trim - width / 2)
+            # Furthest centre that keeps the trim inside the rail span.
+            reach = rail["size"][0] - trim - width / 2
+            px = rail["pos"][0] + side * reach
+            if extended and shaft:
+                # Screen inner edge follows the near glass shaft's axis-side
+                # face, not the far rail end; stay within the rail span.
+                inner = shaft["pos"][0] - side * shaft["size"][0]
+                px = inner + side * width / 2
+                lo, hi = sorted((rail["pos"][0] - reach, rail["pos"][0] + reach))
+                px = min(max(px, lo), hi)
         flanks.append(((px, rear - 0.332, 0.468), (width, 0.164, 3.345)))
     out = {
         "banner": (
@@ -283,10 +299,11 @@ def portal(parts, *, rear=None):
     # The exposed edge rises toward the centre. All parts are overhead.
     count = 55
     span = 2 * clear / count
-    crown = out["banner"][0][2] - screen_h / 2 - 0.16
+    # H03/G08/S02 show a stone strip between banner and lintel.
+    crown = 2.78
     for i in range(count):
         dx = (i + 0.5) * span - clear
-        low = crown - 0.27 * (dx / clear) ** 2
+        low = crown - 0.15 * (dx / clear) ** 2
         block(
             "Quay arch",
             (dx, face + 0.35, (4.0 + low) / 2),
@@ -428,6 +445,34 @@ def portal(parts, *, rear=None):
                 (0.341, 0.383, 4.202),
                 "Silver edge",
             )
+
+    # Overhead wayfinding bulkhead (no text or lamps) on the last row of
+    # passage piers and cross-member, well beyond the stop. Posts and hangers
+    # rise to the cross-member soffit; glass stays visible around the headers.
+    y0 = dock + 2.49 + 6.592 * 3
+    top = height - 0.198 - 0.391 / 2
+    block("Wayfinding header", (0, y0, 2.7075), (7.08, 0.34, 0.635), "Graphite metal")
+    for side in (-1, 1):
+        block(
+            "Wayfinding post",
+            (side * 3.66, y0, (2.39 + top) / 2),
+            (0.24, 0.34, top - 2.39),
+            "Silver edge",
+        )
+        # Set-back bay header, from the post to the pier inner face.
+        block(
+            "Wayfinding bay header",
+            (side * 4.661, y0 + 0.095, 2.68),
+            (1.76, 0.15, 0.46),
+            "Graphite metal",
+        )
+    for hx in (-1.77, 0, 1.77):
+        block(
+            "Wayfinding hanger",
+            (hx, y0, (3.025 + top) / 2),
+            (0.08, 0.08, top - 3.025),
+            "Silver edge",
+        )
     for side in (-1, 1):
         for i in range(9):
             y = dock + 1.674 + i * 3.149
