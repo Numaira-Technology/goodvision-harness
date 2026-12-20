@@ -464,8 +464,10 @@ def liner():
             (0.81, 0.926, 1),
         )
 
+    return roof
 
-liner()
+
+apron_spec = liner()
 
 
 shaft_radii = roof_liner.column_radii(parts)
@@ -516,7 +518,17 @@ for (x, y), radius in shaft_radii.items():
 island_axes = [parts[f"column_{i}_0"]["pos"][0] for i in range(6)]
 for x in island_axes:
     run = track_end(x)
-    block("Recess", (x, run / 2, low - 0.011), (0.104, run, 0.026), "Pearl")
+    entrance = apron_spec.get("entrance")
+    spans = [(0, entrance[0]), (entrance[1], run)] if entrance else [(0, run)]
+    for start, stop in spans:
+        if start < run and start < stop:
+            stop = min(stop, run)
+            block(
+                "Recess",
+                (x, (start + stop) / 2, low - 0.011),
+                (0.104, stop - start, 0.026),
+                "Pearl",
+            )
     for y in (4, 22, 40, 47.5):
         if y + 0.45 >= run:
             continue
@@ -4686,9 +4698,9 @@ def roof_folds():
     # Parallel oars in plan. The soffit rises toward the central timber light.
     # Fold heights are a model hypothesis from the F02/F04 and long-aisle views.
     front = apron_start
-    candidates, bounds_planes, cuts = roof_liner.fold_planes()
-    section = roof_liner.datum(parts)
-    cuts.extend(roof_liner.datum_cuts(section))
+    candidates, bounds_planes, _ = roof_liner.fold_planes()
+    section = apron_spec["datum"]
+    cuts = apron_spec["cuts"]
 
     def surface(pos):
         def value(plane):
@@ -4699,7 +4711,9 @@ def roof_folds():
 
     def rise(pos):
         a, b, c = surface(pos)
-        return max(0, a * pos.x + b * pos.y + c) + roof_liner.offset(pos.x, section)
+        return max(0, a * pos.x + b * pos.y + c) + roof_liner.offset(
+            pos.x, section, pos.y, apron_spec.get("transition")
+        )
 
     def liner_normals(mesh, matrix):
         # F07 at 224.5 s. The hip in the folded substrate showed up as a

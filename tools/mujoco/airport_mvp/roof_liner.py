@@ -5,6 +5,7 @@ hypothesis constrained by the same axes and columns. Keep it out of collision
 geometry. H01/H02, L04 and T10 constrain the view from below.
 """
 
+import itertools
 from math import cos, pi, sin
 
 HEIGHT = 13.54
@@ -25,6 +26,12 @@ ALUMINIUM = (0.405, 0.412, 0.425)
 # outside check-in rows. Leave the outer envelope and F/E bays untouched.
 CENTRAL_DROP = 2.18
 
+# 02:27 glass-rail look-back. Estimated, not surveyed. Continuous
+# lateral daylight strip at the entrance, y range and half length in x.
+ENTRANCE_START = 14.8
+ENTRANCE_END = 19.8
+ENTRANCE_HALF_SPAN = 108
+
 
 def datum(parts):
     """Return flat half-width, shoulder limit and drop for the recorded roof."""
@@ -42,17 +49,29 @@ def datum(parts):
     return (flat, limit, CENTRAL_DROP) if flat < limit else None
 
 
-def offset(x, section):
+def offset(x, section, y=None, transition=None):
     if section is None:
         return 0.0
     flat, limit, drop = section
-    return -drop * max(0.0, min(1.0, (limit - abs(x)) / (limit - flat)))
+    fraction = (limit - abs(x)) / (limit - flat)
+    if transition is not None:
+        start, end = transition
+        fraction = min(fraction, (y - start) / (end - start))
+    return -drop * max(0.0, min(1.0, fraction))
 
 
-def datum_cuts(section):
+def datum_cuts(section, transition=None):
     if not section:
         return []
-    return [(1, 0, side * x) for x in section[:2] for side in (-1, 1)]
+    cuts = [(1, 0, side * x) for x in section[:2] for side in (-1, 1)]
+    if transition is not None:
+        # Split where the crossfall and the slope towards check-in meet.
+        flat, limit, _ = section
+        start, end = transition
+        k = (limit - flat) / (end - start)
+        cuts.extend([(0, 1, -start), (0, 1, -end)])
+        cuts.extend((side, k, -limit - k * start) for side in (-1, 1))
+    return cuts
 
 
 def enquiry_support(parts):
@@ -128,11 +147,34 @@ def between_posts(start, end, posts):
     yield start, end
 
 
+def entrance_axes(parts, section):
+    """Curtain-wall mullion axes across the entrance, or None to keep the old roof."""
+    if not section:
+        return None
+    span = ENTRANCE_HALF_SPAN
+    axes = sorted(
+        {
+            p["pos"][0]
+            for name, p in parts.items()
+            if name.startswith("facade_mullion_")
+            and p["size"][2] > p["size"][0]
+            and abs(p["pos"][0]) <= span
+        }
+    )
+    return axes if axes and axes[0] == -span and axes[-1] == span else None
+
+
 def apron(parts):
     """Build only for the complete T1 check-in block. Older USDs keep their roof."""
     required = ["island_5_pod_wall", "column_0_3", "column_2_1", "island_5_carpet_tail"]
     if not all(key in parts for key in required):
         return None
+    section = datum(parts)
+    axes = entrance_axes(parts, section)
+    # The straight edge seen along the facade should stay level. Reach
+    # the lower central soffit before the first flared well.
+    transition = (ENTRANCE_END, 28.0) if axes else None
+    hole = (-ENTRANCE_HALF_SPAN, ENTRANCE_HALF_SPAN, ENTRANCE_START, ENTRANCE_END)
     fx = parts["island_5_pod_wall"]["pos"][0]
     second_y = parts["column_0_3"]["pos"][1]
     rear_y = parts["island_5_carpet_tail"]["pos"][1] - 0.345
@@ -203,6 +245,18 @@ def apron(parts):
         wells.append(dict(x=x, y=y, end=end, half=width, posts=posts))
     if len(wells) != 13:
         return None
+    if axes:
+        for w in wells:
+            if (
+                w["x"] - w["half"] < hole[1]
+                and w["x"] + w["half"] > hole[0]
+                and w["y"] < hole[3]
+                and w["end"] > hole[2]
+            ):
+                raise ValueError(
+                    f"Well at x={w['x']} overlaps the entrance strip "
+                    f"y {ENTRANCE_START}..{ENTRANCE_END}"
+                )
     boxes = []
 
     def block(label, pos, dims, finish, tilt=0.0):
@@ -214,13 +268,26 @@ def apron(parts):
     low = HEIGHT
     corner = CORNER
 
+    def slab(left, right, bottom, top):
+        if right - left > 1e-9 and top - bottom > 1e-9:
+            block(
+                "Apron liner",
+                ((left + right) / 2, (bottom + top) / 2, low + 0.1),
+                (right - left, top - bottom, 0.2),
+                "ceiling",
+            )
+
     def panel(left, right, bottom, top):
-        block(
-            "Apron liner",
-            ((left + right) / 2, (bottom + top) / 2, low + 0.1),
-            (right - left, top - bottom, 0.2),
-            "ceiling",
-        )
+        hx0, hx1, hy0, hy1 = hole
+        ix0, ix1 = max(left, hx0), min(right, hx1)
+        iy0, iy1 = max(bottom, hy0), min(top, hy1)
+        if not axes or ix0 >= ix1 or iy0 >= iy1:
+            slab(left, right, bottom, top)
+            return
+        slab(left, ix0, bottom, top)
+        slab(ix1, right, bottom, top)
+        slab(ix0, ix1, bottom, iy0)
+        slab(ix0, ix1, iy1, top)
 
     for well in wells:
         x, y, end, width, posts = (well[k] for k in ("x", "y", "end", "half", "posts"))
@@ -339,7 +406,47 @@ def apron(parts):
             )
 
     panel(cursor, 149.95, 0, DEPTH)
-    section = datum(parts)
+    if axes:
+        inner_start = ENTRANCE_START + 0.16
+        inner_end = ENTRANCE_END - 0.16
+        mid_y = (inner_start + inner_end) / 2
+        length_y = inner_end - inner_start
+        for side in (-1, 1):
+            block(
+                "Entrance curb",
+                (
+                    0,
+                    ENTRANCE_START + 0.08 if side < 0 else ENTRANCE_END - 0.08,
+                    low + 0.31,
+                ),
+                (2 * ENTRANCE_HALF_SPAN, 0.16, 0.62),
+                "ceiling",
+            )
+        # Joist x intervals. An end axis on the opening edge keeps its inward half.
+        spans = []
+        for x in axes:
+            left, right = x - 0.09, x + 0.09
+            spans.append(
+                (max(left, -ENTRANCE_HALF_SPAN), min(right, ENTRANCE_HALF_SPAN))
+            )
+        for (_, a_right), (b_left, _) in itertools.pairwise(spans):
+            if b_left < a_right - 1e-9:
+                raise ValueError("Entrance joists overlap; mullion axes too close")
+        for left, right in spans:
+            block(
+                "Entrance joist",
+                ((left + right) / 2, mid_y, low + 0.23),
+                (right - left, length_y, 0.46),
+                "ceiling",
+            )
+        for (_, left), (right, _) in itertools.pairwise(spans):
+            if right - left > 1e-9:
+                block(
+                    "Entrance glazing",
+                    ((left + right) / 2, mid_y, low + 0.46 - 0.012),
+                    (right - left, length_y, 0.024),
+                    "skylight_glass",
+                )
     return dict(
         sockets=sockets,
         height=HEIGHT,
@@ -351,8 +458,10 @@ def apron(parts):
         centre=CENTRE_FRACTION,
         ridges=RIDGES,
         limits=LIMITS,
-        cuts=CUTS + datum_cuts(section),
+        cuts=CUTS + datum_cuts(section, transition),
+        transition=transition,
         datum=section,
+        entrance=(ENTRANCE_START, ENTRANCE_END) if axes else None,
     )
 
 

@@ -380,6 +380,59 @@ def test_through_column_sockets_follow_column_radius_on_all_islands():
         roof.socket_rings(-54, 68, None, roof.CLEAR)
 
 
+def test_entrance_strip_joins_the_curtain_wall_grid():
+    roof = importlib.import_module("roof_liner")
+    rng = random.Random(7)
+    h = t1.SCENE.hall(rng)
+    t1.SCENE.build(h, rng, demo)
+    parts = {o["name"]: o for o in h.objects}
+    spec = roof.apron(parts)
+    start, end = spec["entrance"]
+    assert (start, end) == (14.8, 19.8)
+
+    def bounds(box):
+        _, (x, y, _), (w, d, _), _, _ = box
+        return x - w / 2, x + w / 2, y - d / 2, y + d / 2
+
+    strip = [b for b in spec["boxes"] if b[0].startswith("Entrance ")]
+    beams = sorted(bounds(b) for b in strip if b[0] == "Entrance joist")
+    axes = [beams[0][0], *((a + b) / 2 for a, b, _, _ in beams[1:-1]), beams[-1][1]]
+    posts = sorted(
+        p["pos"][0]
+        for k, p in parts.items()
+        if k.startswith("facade_mullion_")
+        and p["size"][2] > p["size"][0]
+        and abs(p["pos"][0]) <= 108
+    )
+    assert axes == pytest.approx(posts)
+    assert len(beams) == 73
+    assert sum(b[0] == "Entrance glazing" for b in strip) == 72
+    rects = [bounds(b) for b in strip]
+    for a, b, c, d in rects:
+        assert -108.00001 <= a < b <= 108.00001 and start - 1e-6 <= c < d <= end + 1e-6
+    for a, b in itertools.combinations(rects, 2):
+        assert (
+            min(a[1], b[1]) <= max(a[0], b[0]) + 1e-6
+            or min(a[3], b[3]) <= max(a[2], b[2]) + 1e-6
+        )
+    assert sum((b - a) * (d - c) for a, b, c, d in rects) == pytest.approx(
+        216 * (end - start)
+    )
+    for i in range(6):
+        _, y, _ = parts[f"column_{i}_0"]["pos"]
+        assert y + roof.CLEAR < start
+    for x in (0, 27, 40.5, 54, 90):
+        assert roof.offset(x, spec["datum"], end, spec["transition"]) == 0
+        assert roof.offset(x, spec["datum"], 28, spec["transition"]) == roof.offset(
+            x, spec["datum"]
+        )
+    old = roof.apron(
+        {k: v for k, v in parts.items() if not k.startswith("facade_mullion_")}
+    )
+    assert old["entrance"] is old["transition"] is None
+    assert not any(b[0].startswith("Entrance ") for b in old["boxes"])
+
+
 def test_inner_roof_on_recorded_axes():
     roof = importlib.import_module("roof_liner")
     assert roof.apron({}) is None
@@ -494,7 +547,7 @@ def test_inner_roof_on_recorded_axes():
             assert min(a - w / 2 for a, w, _ in panes) == pytest.approx(x - dims[0] / 2)
             assert max(a + w / 2 for a, w, _ in panes) == pytest.approx(x + dims[0] / 2)
     holes = sum(2 * w["half"] * (w["end"] - w["y"]) for w in spec["wells"])
-    assert coverage + holes == pytest.approx(299.9 * spec["depth"])
+    assert coverage + holes + 216 * 5 == pytest.approx(299.9 * spec["depth"])
     del parts["column_0_3"]
     assert roof.apron(parts) is None
 

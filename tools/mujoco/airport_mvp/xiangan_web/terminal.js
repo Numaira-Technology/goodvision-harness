@@ -66,7 +66,7 @@ function interiorRoof(source,liner){
     'Well cheek':[.21,.228,.243],'Shadow line':[.075,.075,.072],'Shadow reveal':[.091,.092,.097],
     'Pearl':[.621,.588,.56],ceiling:[.856,.826,.791]};
   liner.boxes.forEach(([label,pos,dims,finish,tilt],i)=>{
-    const panel=label==='Apron liner',pane=label==='Clerestory glass';
+    const panel=label==='Apron liner',pane=label==='Clerestory glass'||label==='Entrance glazing';
     const well=panel?null:liner.wells.find(w=>abs(w.x-pos[0])<=w.half+.01);
     const material='liner_'+finish;
     layout.materials[material]??={rgb:tones[finish]??[1,1,1],opacity:pane ? .2 : 1,
@@ -1091,8 +1091,10 @@ function foldedRoof(liner){
   const {ridges,limits,cuts}=liner;
   const plane=(q,p)=>q[0]*p.x+q[1]*p.y+q[2];
   const [flat,limit,drop]=liner.datum||[0,1,0];
+  const slope=liner.transition;
+  const fall=y=>slope?(y-slope[0])/(slope[1]-slope[0]):1;
   const rise=p=>max(0,min(max(...ridges.map(q=>plane(q,p))),...limits.map(q=>plane(q,p))))
-    -drop*max(0,min(1,(limit-abs(p.x))/(limit-flat)));
+    -drop*max(0,min(1,fall(p.y),(limit-abs(p.x))/(limit-flat)));
   // Ring strips share Blender's square curb, circular opening and roof fold.
   for(const rings of liner.sockets||[]){
     const n=rings[0].length;
