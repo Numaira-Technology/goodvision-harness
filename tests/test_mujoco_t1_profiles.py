@@ -607,6 +607,22 @@ def test_inward_planes_bound_a_translated_convex_pentagon():
         assert any(a * x + b * y + c < 0 for a, b, c in planes)
 
 
+def test_outer_wells_reject_inconsistent_recorded_bearings():
+    roof = importlib.import_module("roof_liner")
+    parts = _t1_parts()
+    spec = roof.apron(parts)
+    for row, axis in ((1, -54), (4, 54)):
+        tail = f"column_{row}_3"
+        missing = parts.copy()
+        del missing[tail]
+        assert roof.apron(missing) is None
+        x, y, z = parts[tail]["pos"]
+        end = _well(spec, axis)["end"]
+        for shifted in ([x + 0.1, y, z], [x, end, z]):
+            moved = parts | {tail: parts[tail] | {"pos": shifted}}
+            assert roof.apron(moved) is None
+
+
 @pytest.mark.parametrize("column,x", [("column_1_2", -54), ("column_4_2", 54)])
 def test_outer_check_in_mouths_follow_their_own_row(column, x):
     roof = importlib.import_module("roof_liner")

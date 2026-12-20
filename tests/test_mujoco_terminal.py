@@ -284,7 +284,10 @@ def test_max_seconds_cuts_the_route_where_the_robot_is_then(tmp_path: Path) -> N
 @pytest.mark.parametrize("seed", SEEDS)
 def test_patrol_route_keeps_clear_of_obstacles(tmp_path: Path, seed: str) -> None:
     geoms, route, _ = generate(tmp_path, seed)
-    obstacles = ObstacleIndex(departure_level(geoms))
+    _assert_patrol_clear(ObstacleIndex(departure_level(geoms)), route, seed)
+
+
+def _assert_patrol_clear(obstacles: ObstacleIndex, route: dict, seed: str) -> None:
     for a, b in itertools.pairwise(route["waypoints"]):
         steps = max(1, int(math.hypot(b["x"] - a["x"], b["y"] - a["y"]) / 0.1))
         for k in range(steps + 1):
@@ -301,7 +304,32 @@ def test_patrol_route_keeps_clear_of_obstacles(tmp_path: Path, seed: str) -> Non
 @pytest.mark.parametrize("seed", SEEDS)
 def test_people_stand_and_walk_clear_of_obstacles(tmp_path: Path, seed: str) -> None:
     geoms, _, actors = generate(tmp_path, seed)
-    obstacles = ObstacleIndex(departure_level(geoms))
+    _assert_people_clear(ObstacleIndex(departure_level(geoms)), actors, seed)
+
+
+def test_reviewed_departure_profile_clearance(tmp_path: Path) -> None:
+    # The default T1 cases lack the extra aisle piers, kiosks and bridge barriers.
+    profile = TOOL / "profiles" / "xiangan_departure.json"
+    scenario.generate(
+        tmp_path, seed=0, scene=xiangan.SCENE, events=(), t1_profile=profile
+    )
+    layout = json.loads((tmp_path / "layout.json").read_text(encoding="utf-8"))
+    route = json.loads((tmp_path / "route.json").read_text(encoding="utf-8"))
+    actors = json.loads((tmp_path / "people.json").read_text(encoding="utf-8"))[
+        "actors"
+    ]
+    names = {o["name"] for o in layout["objects"]}
+    assert {"aisle_support_AB", "aisle_support_EF"} <= names
+    assert layout["t1_profile"]["bridge_barriers"]
+    assert len(route["waypoints"]) > 1 and actors
+    obstacles = ObstacleIndex(departure_level(layout["objects"]))
+    _assert_patrol_clear(obstacles, route, profile.stem)
+    _assert_people_clear(obstacles, actors, profile.stem)
+
+
+def _assert_people_clear(
+    obstacles: ObstacleIndex, actors: list[dict], seed: str
+) -> None:
     checked_loops = set()
     for actor in actors:
         if actor["kind"] == "stand":

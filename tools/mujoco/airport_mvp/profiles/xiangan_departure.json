@@ -1,0 +1,56 @@
+{
+  "kiosk_rows": {
+    "EF": {
+      "dx_m": -1.003,
+      "dy_m": -3.129,
+      "yaw_deg": -84.869,
+      "pitch_m": 1.28
+    },
+    "AB": {
+      "dx_m": -1.003,
+      "dy_m": -3.129,
+      "yaw_deg": -84.869,
+      "pitch_m": 1.28
+    }
+  },
+  "enquiry_program": "blue",
+  "direct": 0.17,
+  "skylight_diffuse": 1,
+  "daylight": 1,
+  "polish": 1.4,
+  "stone_seed": 47,
+  "horizon_fill": 1.0,
+  "pane_transmission": 0.85,
+  "stone_tone": 1.0,
+  "stone_body": 0.57,
+  "stone_ior": 1.55,
+  "shaft_haze": 0.018,
+  "sun_elevation_deg": 64.004,
+  "sun_azimuth_deg": 208.142,
+  "roof_neutrality": 0.84,
+  "stone_contrast": 0.42,
+  "stone_relief": 0.42,
+  "soffit_paint": 0.87,
+  "daylight_return": 0.68,
+  "bridge_garden_seed": 43,
+  "bridge_barriers": [
+    {
+      "x_m": -9.68,
+      "setback_m": 2.95,
+      "yaw_deg": 90,
+      "count": 1
+    },
+    {
+      "x_m": -7.47,
+      "setback_m": 2.91,
+      "yaw_deg": -3,
+      "count": 2
+    },
+    {
+      "x_m": -6.91,
+      "setback_m": 3.62,
+      "yaw_deg": 87,
+      "count": 1
+    }
+  ]
+}
