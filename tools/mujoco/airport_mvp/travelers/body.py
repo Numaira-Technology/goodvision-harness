@@ -70,6 +70,16 @@ def assign(actors: list[dict], file: Path, seed: int = 0):
             ):
                 raise ValueError(f"{name}: invalid action fields")
             actor["activity"] = action
+        if "fall_style" in role:
+            if (
+                not actor.get("event")
+                or role.pop("fall_style") != "side"
+                or "fall_capture" in role
+            ):
+                raise ValueError(
+                    f"{name}: side fall requires a staged fall without a capture"
+                )
+            actor["event"] = dict(actor["event"], fall_style="side", duration_s=6.6)
         if "fall_capture" in role:
             from .capture import FPS, load
 
@@ -281,7 +291,7 @@ class TravelerBody(people.CapsuleBody):
 
 def fit_contacts(prim, event):
     """Fit the recorded pose to the surface of the specific outfit in rig space."""
-    if not event or event["type"] not in {"fall", "kneel"}:
+    if not event or event["type"] not in {"fall", "kneel", "kneeling_laces"}:
         return
     import world
 
@@ -322,21 +332,31 @@ def fit_contacts(prim, event):
     keys = move.GetTimeSamples()
     attr = skeleton.GetPrim().GetChild("Motion").GetAttribute("rotations")
     scale = size.Get()[0]
-    if "capture" in event:
-        # During the slip the feet can both leave the ground. Retain the
-        # captured height, lifting only to keep the dressed mesh above ground.
-        prim.SetCustomDataByKey("goodvision:motionSource", "CMU 90_18")
+    captured = "capture" in event
+    if (
+        captured
+        or event.get("fall_style") == "side"
+        or event["type"] == "kneeling_laces"
+    ):
+        # The scripted poses keep a point of support. Only the captured
+        # slip has airborne frames, so preserve its height above the floor.
+        if captured:
+            prim.SetCustomDataByKey("goodvision:motionSource", "CMU 90_18")
         resting = False
         for t in keys:
             elapsed = world.seconds(t) - event["start_s"]
-            if elapsed <= 0:
+            if elapsed <= 0 or (
+                event["type"] == "kneeling_laces" and elapsed >= event["duration_s"]
+            ):
                 continue
             if not resting:
                 transforms = rig.ComputeSkinningTransforms(t)
                 floor = -scale * min(float(a[:, 2].min()) for a in points(transforms))
                 resting = elapsed >= event["duration_s"]
             x, y, z = move.Get(t)
-            move.Set(Gf.Vec3d(x, y, floor if resting else max(z, floor)), t)
+            move.Set(
+                Gf.Vec3d(x, y, max(z, floor) if captured and not resting else floor), t
+            )
         return
     if event["type"] == "kneel":
         # Match the trailing shoe, knee and fingertips to this outfit.

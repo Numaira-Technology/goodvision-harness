@@ -466,12 +466,18 @@ For example, give a free-standing actor this value:
 The new body adds ankles, wrists and a head joint. MuJoCo draws native skins
 and labels use separate ray proxies. Walkers keep their paths. A staged fall
 keeps its label. Unassigned roles and other events keep the default body.
-Optional actions (`wave`, `watch`, `squat`, `kneel`, `laces`, `stumble`, `directions`)
+Optional actions (`wave`, `watch`, `squat`, `kneel`, `laces`, `kneeling_laces`, `stumble`, `directions`)
 carry no event label. Use `directions` for a five-second open-hand gesture and
 `mirror: true` for the opposite side. Recheck clearance after changing size or path.
 Add a gesture to `travelers/motion.py` in `ACTIONS`. The USDZ carries one
 animated UsdSkel, textures and license, Z up in metres at 50 Hz. Reference
 it in a USD stage such as Isaac Sim and play the timeline.
+
+For a scripted side fall, use `"fall_style": "side"` on a staged fall.
+Pair it with `"action": {"type": "kneeling_laces", "start_s": 8}` on a
+standing actor without an event. With `"walk_in_s": 1.6` both walk four
+steps before the action. Allow 6.6 s after onset to see the recovery.
+The two actions follow video references and use no BVH file.
 
 For a captured backward slip, put `"fall_capture": "90_18"` on a textured
 actor with a staged fall in the cast JSON. Before recording, fetch the

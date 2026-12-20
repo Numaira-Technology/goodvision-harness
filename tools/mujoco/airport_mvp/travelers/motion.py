@@ -114,17 +114,27 @@ def _bend(q, hip):
         q[child] = _relative(q["pelvis"], q[child])
 
 
-def _approach(q, u):
-    """Three steps from 84 cm behind the mark. End in the original stance."""
-    p = 3.0 * min(1.0, max(0.0, u))
-    x = 0.84 * _ease(p, 0.0, 3.0)
-    left = 0.39 * _ease(p, 0.0, 1.0) + 0.45 * _ease(p, 2.0, 3.0)
-    right = 0.84 * _ease(p, 1.0, 2.0)
+def _approach(q, u, *, full_stride=False):
+    """Approach the mark in four full steps or three short ones."""
+    u = min(1.0, max(0.0, u))
+    if full_stride:
+        p = 4 * u
+        distance = 1.74
+        # Accelerate over the first step and decelerate on the last.
+        x = 0.58 * (p - 0.5 + 0.5 * (max(0, 1 - p) ** 2 - max(0, p - 3) ** 2))
+        left = 0.58 * _ease(p, 0, 1) + 1.16 * _ease(p, 2, 3)
+        right = 1.16 * _ease(p, 1, 2) + 0.58 * _ease(p, 3, 4)
+    else:
+        p = 3 * u
+        distance = 0.84
+        x = distance * _ease(p, 0, 3)
+        left = 0.39 * _ease(p, 0, 1) + 0.45 * _ease(p, 2, 3)
+        right = distance * _ease(p, 1, 2)
     # Account for the longest supporting leg before solving the knees.
     spread = max(abs(left - x), abs(right - x))
-    drop = 0.83 - sqrt(0.83**2 - spread**2) + 0.02 * sin(p * pi / 3) ** 2
+    drop = 0.83 - sqrt(0.83**2 - spread**2) + 0.02 * sin(u * pi) ** 2
     phase = p % 1
-    weight = sin(p * pi / 3) ** 2
+    weight = sin(u * pi) ** 2
     sway = -0.023 * sin(pi * p)
     q["chest"] = people._mul(q["chest"], _q(0.056 * weight, sway))
     for i, (s, sign) in enumerate(SIDES):
@@ -139,7 +149,7 @@ def _approach(q, u):
         q["upperarm_" + s] = people._mul(
             q["upperarm_" + s], _q(-0.27 * sign * cos(pi * p) * weight)
         )
-    return x - 0.84, -drop
+    return x - distance, -drop
 
 
 def _fall(q, t, palm_z=0.0, sole_z=0.0):
@@ -181,6 +191,77 @@ def _fall(q, t, palm_z=0.0, sole_z=0.0):
     return x, height - 0.92
 
 
+def _side_fall(q, t):
+    """Miss a step, sit hard, brace on the right and roll before sitting up."""
+    step = _ease(t, 0, 0.38)
+    dip = _ease(t, 0.07, 0.59)
+    sit = _ease(t, 0.56, 1.07)
+    catch = _ease(t, 0.85, 1.43)
+    roll = _ease(t, 1.29, 1.97)
+    lift = _ease(t, 2.15, 3.39) * (1 - _ease(t, 4.82, 5.49))
+    prop = _ease(t, 5.7, 6.6)
+    open_leg = _ease(t, 1.26, 2.03)
+    settle = _ease(t, 2.05, 3.34)
+    x = 0.29 * step - 0.17 * sit - 0.07 * roll
+    h = 0.92 - 0.075 * step - 0.425 * dip - 0.27 * sit
+    pitch = (
+        0.65 * dip - 0.49 * sit - 0.92 * catch - 0.83 * roll + 0.56 * lift + 0.84 * prop
+    )
+    turn = 0.62 * sit - 0.52 * settle + 0.54 * prop
+    q["chest"] = people._mul(_q(pitch), _q(yaw=-turn))
+    q["head"] = _q(0.16 * dip + 0.10 * roll + 0.17 * lift, yaw=-0.24 * catch)
+    for s, sign in SIDES:
+        near = s == "r"
+        # The tucked lower leg opens to the side, the other foot lifts late.
+        spread = 1.14 * open_leg - 0.80 * settle if near else 0.18 * sit
+        planted = (0.27 * dip + 0.11 * sit if near else 0.44 * step) - x
+        extend = _ease(t, 0.94 if near else 1.13, 1.96)
+        reach = (0.56 if near else 0.663) + (0.223 if near else 0.101) * settle
+        reach += 0.049 * _ease(t, 4.6, 5.36) - 0.17 * prop
+        ankle = 0.09 + (0.102 * dip * (1 - sit) if near else 0.25 * step * (1 - step))
+        if not near:
+            ankle += 0.19 * (open_leg - settle) + 0.09 * prop
+        _foot(
+            q,
+            s,
+            planted * (1 - extend) + reach * extend,
+            h - ankle,
+            (0.92 * dip * (1 - sit) if near else 0) - 1.25 * extend,
+        )
+        q["thigh_" + s] = people._mul(_q(yaw=sign * spread), q["thigh_" + s])
+
+    # Follow a different path with each arm. The right elbow takes the weight.
+    sweep = _ease(t, 0.04, 0.51) * (1 - _ease(t, 0.51, 1.05))
+    shoulder = h + 0.47 * cos(pitch)
+    for s, sign in SIDES:
+        near = s == "r"
+        down = shoulder + 0.2 * sin(turn) * sin(pitch) - 0.08
+        brace = _ease(t, 0.75, 1.33)
+        across = _ease(t, 1.26, 1.95)
+        goal = np.array(
+            [0.03 + 0.25 * dip + 0.1 * lift, sign * 0.08, -0.51 + 0.42 * dip]
+        )
+        if near:
+            goal = (1 - brace) * goal + brace * np.array(
+                [-0.30 + 0.72 * across - 0.14 * lift - 0.55 * prop, -0.23, -down]
+            )
+            goal += sweep * np.array([-0.12, -0.11, 0.54])
+        else:
+            goal += np.array([0.11 * dip, -0.21 * sit, 0.12 * sweep])
+            goal = (1 - across) * goal + across * np.array(
+                [0.39, -0.19, -0.05 - 0.14 * lift - 0.07 * prop]
+            )
+        _reach(
+            q,
+            s,
+            goal,
+            [-0.48, sign, -0.47 + 0.64 * across + 0.60 * sweep],
+            [0.6 * dip, -sign * 0.2, -1 + 0.91 * dip],
+        )
+    _bend(q, 0.27 * dip - 0.66 * sit - 0.55 * roll + 0.17 * lift)
+    return x, h - 0.92
+
+
 def _stumble(q, t):
     # One long catch step. Each foot holds its position until it lifts.
     lead = _ease(t, 0.14, 0.63)
@@ -202,6 +283,47 @@ def _stumble(q, t):
         q["wrist_" + s] = _q(-0.18 * rise)
     _bend(q, 0.47 * dip)
     return x, height - 0.92
+
+
+def _kneeling_laces(q, t):
+    """Step forward, drop one knee, work both hands at the shoe and glance up."""
+    step = _ease(t, 0.0, 0.45) * (1 - _ease(t, 5.97, 6.48))
+    dip = _ease(t, 0.18, 0.98) * (1 - _ease(t, 5.52, 6.14))
+    bend = _ease(t, 0.32, 1.14) * (1 - _ease(t, 5.52, 6.12))
+    look = _ease(t, 3.89, 4.47) * (1 - _ease(t, 5.5, 6.12))
+    tie = _ease(t, 1.05, 1.37) * (1 - _ease(t, 5.18, 5.47))
+    x = 0.18 * step - 0.15 * dip
+    h = 0.92 - 0.058 * step - 0.383 * dip
+    _foot(q, "r", 0.40 * step - x, h - 0.09 - 0.24 * step * (1 - step))
+    tilt = 1.31 * dip
+    rear = 0.09 * cos(tilt) + 0.19 * sin(tilt) + 0.23 * dip * (1 - dip)
+    _foot(q, "l", -0.36 * dip - x, h - rear, tilt, 0.108 * dip)
+    pitch = 0.02 + 1.30 * bend - 0.24 * look
+    q["chest"] = _q(pitch, 0.09 * bend)
+    q["head"] = _q(0.19 * bend - 1.04 * look, yaw=-0.12 * look)
+    for s, sign in SIDES:
+        pull = (0.5 + 0.5 * sin(9 * t + 0.81 * sin(4 * t) + sign * 0.24)) * tie
+        tip = [
+            0.487 + 0.01 * sign,
+            -0.09 + sign * (0.024 + 0.05 * pull),
+            0.095 + 0.035 * pull,
+        ]
+        finger = np.array([0.21, -sign * 0.57, -0.79])
+        shoulder = [
+            x + (0.47 + sign * 0.018 * bend) * sin(pitch),
+            sign * 0.2 - 0.04 * bend,
+            h + (0.47 + sign * 0.018 * bend) * cos(pitch),
+        ]
+        rest = np.array([0.05, sign * 0.064, -0.51])
+        _reach(
+            q,
+            s,
+            rest + (tip - 0.157 * finger - shoulder - rest) * bend,
+            [-1, sign, -0.2],
+            [0.21, -sign * 0.57 * bend, -1 + 0.21 * bend],
+        )
+    _bend(q, 0.6 * bend)
+    return x, h - 0.92
 
 
 def _laces(q, t):
@@ -375,6 +497,7 @@ ACTIONS = {
     "kneel": (_kneel, 4.2),
     "squat": (_squat, 3.4),
     "laces": (_laces, 3.9),
+    "kneeling_laces": (_kneeling_laces, 6.5),
     "wave": (_wave, 2.9),
     "directions": (_directions, 5.0),
     "stumble": (_stumble, 2.0),
@@ -464,13 +587,20 @@ class TravelerMotion(people.ScriptedMotion):
         dx = dy = dz = 0.0
         walk_in = script.get("walk_in_s", 0.0)
         if elapsed < 0 and walk_in:
-            dx, dz = _approach(q, 1.0 + elapsed / walk_in)
+            dx, dz = _approach(
+                q,
+                1.0 + elapsed / walk_in,
+                full_stride=act.get("fall_style") == "side"
+                or act["type"] == "kneeling_laces",
+            )
         elif elapsed > 0:
             u = elapsed / act["duration_s"]
             if "capture" in act:
                 from .capture import sample
 
                 dx, dy, dz = sample(act["capture"], elapsed, q)
+            elif act.get("fall_style") == "side":
+                dx, dz = _side_fall(q, elapsed)
             elif act["type"] == "fall":
                 dx, dz = _fall(q, u)
             else:

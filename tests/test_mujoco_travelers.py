@@ -141,6 +141,26 @@ def test_activities_are_optional_and_cannot_relabel_an_event(tmp_path):
         actors.assign([dict(actor, event={"type": "fall"})], path)
 
 
+def test_side_fall_and_kneeling_share_walk_in_only(tmp_path):
+    actor = dict(name="a", kind="stand", x=0.0, y=0.0, yaw_deg=0.0, scale=1.0)
+    event = dict(type="fall", start_s=1.6, duration_s=1.0)
+    role = dict(model="Male_Adult_10", walk_in_s=1.6)
+    path = tmp_path / "roles.json"
+    path.write_text(json.dumps({"a": dict(role, fall_style="side")}))
+    with pytest.raises(ValueError, match="staged fall"):
+        actors.assign([actor], path)
+    (fall,) = actors.assign([dict(actor, event=event)], path)
+    role["action"] = dict(type="kneeling_laces", start_s=1.6)
+    path.write_text(json.dumps({"a": role}))
+    (shoe,) = actors.assign([actor], path)
+    state = motion.TravelerMotion().state
+    assert "event" not in shoe and event["duration_s"] == 1.0
+    for t in (0.0, 0.5, 1.2, 1.6):
+        assert state(fall, t) == state(shoe, t)
+    assert state(fall, 3.6)["z"] < state(shoe, 3.6)["z"] < -0.35
+    assert state(fall, 8.4)["z"] < -0.7 and state(shoe, 8.4)["z"] == 0
+
+
 def test_captured_fall_keeps_source_time_and_rotates_displacement():
     poses = np.tile([1.0, 0.0, 0.0, 0.0], (61, 15, 1))
     path = np.linspace([0.0, 0.0, 0.0], [1.0, 0.2, -0.8], len(poses))
