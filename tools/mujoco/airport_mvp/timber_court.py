@@ -257,6 +257,13 @@ def section(x, rear, axis, inner, lower, length=125.0):
     # F02/F04: the outer crest clears the F canopy on both banks.
     # Keep the second trough at the fork and ease out before the end.
     z += 2.10 * smooth((radius - 54) / 18) * (1 - smooth((radius - 90) / 20))
+    if 54 < radius < 79:
+        # F02/F04/F08: the free tips slump into the fork too early, so hold a
+        # broad 17.30 m crown on both banks, then rejoin the profile by 79 m.
+        crown = (
+            6.95 + 10.35 * smooth((radius - 54) / 11) - 0.45 * smooth((radius - 65) / 9)
+        )
+        z += (crown - z) * (1 - smooth((radius - 74) / 5))
     z = min(z, root[2] - 0.43, RIDGE - 0.68)
     # Delayed return on both banks: the tips descend to the trough later.
     z += (

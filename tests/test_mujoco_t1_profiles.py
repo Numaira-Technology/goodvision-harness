@@ -2841,3 +2841,50 @@ def test_f_island_outer_crest_in_departure_views():
             for x, y, z in tips
         )
         assert crest == pytest.approx(row, abs=tolerance)
+
+
+def test_mezzanine_lifts_flank_the_screen_in_h03():
+    # H03, 1598 x 1080. At this bearing the side of each cap
+    # contributes almost as much to its silhouette as the front.
+    rng = random.Random(6)
+    hall = t1.SCENE.hall(rng)
+    t1.SCENE.build(hall, rng, demo)
+    portal = importlib.import_module("court_portal").portal(
+        {p["name"]: p for p in hall.objects}
+    )
+    focal, eye_y = 686, 77.39
+    bounds = []
+    for name, (x, y, _), (w, d, _), _ in portal["boxes"]:
+        if name != "Mezzanine lift cap":
+            continue
+        xs = [
+            799 + focal * (x + i * w / 2) / (y + j * d / 2 - eye_y)
+            for i, j in itertools.product((-1, 1), repeat=2)
+        ]
+        bounds.append((min(xs), max(xs)))
+    left, right = sorted(bounds)
+    assert left == pytest.approx((273, 325), abs=5)
+    assert right == pytest.approx((1270, 1322), abs=5)
+
+
+def test_outer_battens_keep_a_broad_crest_over_the_check_in_island():
+    # F02 and F04 show exposed tips across the island, even well past
+    # the high point. A narrow peak alone misses this part of the arc.
+    parts = _recorded_boat_parts()
+    for bank, direction in (("l", 1), ("a", -1)):
+        heights = []
+        for name, rib in parts.items():
+            if not name.startswith(f"boat_batten_{bank}_"):
+                continue
+            x, _, z = rib["pos"]
+            if -80 < x < -54:
+                tilt = math.radians(rib["euler_deg"][0])
+                heights.append((-x, z + direction * rib["size"][1] * math.sin(tilt)))
+        heights.sort()
+        peak = max(range(len(heights)), key=lambda i: heights[i][1])
+        assert all(
+            (b - a if i < peak else a - b) >= -0.005
+            for i, ((_, a), (_, b)) in enumerate(itertools.pairwise(heights))
+        )
+        high = [x for x, z in heights if z >= heights[peak][1] - 0.6]
+        assert max(high) - min(high) >= 10

@@ -48,7 +48,9 @@ def _upper_lifts(block, edge, floor):
     """
     half, height = 1.30, 3.52
     y = edge + 4.0
-    for x in (-45.85, 45.85):
+    # H03: the upper lifts sit about 1.68 central pier spacings off axis
+    # in projection. Keep the inferred terrace depth shared with G09.
+    for x in (-46.95, 46.95):
 
         def add(label, dx, dy, z, dims, finish="Silver edge", *, cx=x):
             block("Mezzanine lift " + label, (cx + dx, y + dy, floor + z), dims, finish)
