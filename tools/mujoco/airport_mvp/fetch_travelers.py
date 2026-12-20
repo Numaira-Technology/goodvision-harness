@@ -80,7 +80,11 @@ def _extract(file: Path):
 def fetch(cast: Path, source: Path | None = None):
     def read(name):
         if source is not None:
-            return (source / name).read_bytes()
+            # render_island.py keeps the same pinned subset in a flat cache.
+            path = source / name
+            if not path.is_file():
+                path = source / Path(name).name
+            return path.read_bytes()
         with urllib.request.urlopen(SOURCE + name, timeout=90) as reply:
             return reply.read()
 

@@ -70,6 +70,20 @@ def assign(actors: list[dict], file: Path, seed: int = 0):
             ):
                 raise ValueError(f"{name}: invalid action fields")
             actor["activity"] = action
+        if "fall_capture" in role:
+            from .capture import FPS, load
+
+            event = actor.get("event")
+            if (
+                not event
+                or event["type"] != "fall"
+                or role.pop("fall_capture") != "90_18"
+            ):
+                raise ValueError(f"{name}: CMU 90_18 requires a staged fall")
+            capture = load(file.parent / "avatars" / "90_18.bvh")
+            actor["event"] = dict(
+                event, capture=capture, duration_s=(len(capture[0]) - 1) / FPS
+            )
         if "walk_in_s" in role:
             lead = role.pop("walk_in_s")
             act = actor.get("activity") or actor.get("event")
@@ -308,6 +322,22 @@ def fit_contacts(prim, event):
     keys = move.GetTimeSamples()
     attr = skeleton.GetPrim().GetChild("Motion").GetAttribute("rotations")
     scale = size.Get()[0]
+    if "capture" in event:
+        # During the slip the feet can both leave the ground. Retain the
+        # captured height, lifting only to keep the dressed mesh above ground.
+        prim.SetCustomDataByKey("goodvision:motionSource", "CMU 90_18")
+        resting = False
+        for t in keys:
+            elapsed = world.seconds(t) - event["start_s"]
+            if elapsed <= 0:
+                continue
+            if not resting:
+                transforms = rig.ComputeSkinningTransforms(t)
+                floor = -scale * min(float(a[:, 2].min()) for a in points(transforms))
+                resting = elapsed >= event["duration_s"]
+            x, y, z = move.Get(t)
+            move.Set(Gf.Vec3d(x, y, floor if resting else max(z, floor)), t)
+        return
     if event["type"] == "kneel":
         # Match the trailing shoe, knee and fingertips to this outfit.
         turn = event.get("mirror")

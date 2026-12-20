@@ -461,13 +461,17 @@ class TravelerMotion(people.ScriptedMotion):
         elapsed = t - act["start_s"]
         rest = _idle(t, script.get("sway_seed", 0.0))
         q = rest.copy()
-        dx = dz = 0.0
+        dx = dy = dz = 0.0
         walk_in = script.get("walk_in_s", 0.0)
         if elapsed < 0 and walk_in:
             dx, dz = _approach(q, 1.0 + elapsed / walk_in)
         elif elapsed > 0:
             u = elapsed / act["duration_s"]
-            if act["type"] == "fall":
+            if "capture" in act:
+                from .capture import sample
+
+                dx, dy, dz = sample(act["capture"], elapsed, q)
+            elif act["type"] == "fall":
                 dx, dz = _fall(q, u)
             else:
                 fn, length = ACTIONS[act["type"]]
@@ -476,14 +480,14 @@ class TravelerMotion(people.ScriptedMotion):
                     q = _mirror(q)
                 if u > 0.92:
                     q = _blend(rest, q, 1 - _ease(u, 0.92, 1.0))
-            if elapsed < 0.16:
+            if elapsed < 0.16 and "capture" not in act:
                 q = _blend(rest, q, _ease(elapsed, 0, 0.16))
         angle = script["yaw_deg"] * pi / 180
-        dx *= script["scale"]
+        scale = script["scale"]
         return {
-            "x": script["x"] + dx * cos(angle),
-            "y": script["y"] + dx * sin(angle),
-            "z": dz * script["scale"],
+            "x": script["x"] + scale * (dx * cos(angle) - dy * sin(angle)),
+            "y": script["y"] + scale * (dx * sin(angle) + dy * cos(angle)),
+            "z": dz * scale,
             "yaw_deg": script["yaw_deg"],
             "pitch_deg": 0.0,
             "rotations": list(q.values()),

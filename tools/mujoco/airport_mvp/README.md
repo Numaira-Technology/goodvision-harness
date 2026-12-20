@@ -471,8 +471,21 @@ carry no event label. Use `directions` for a five-second open-hand gesture and
 `mirror: true` for the opposite side. Recheck clearance after changing size or path.
 Add a gesture to `travelers/motion.py` in `ACTIONS`. The USDZ carries one
 animated UsdSkel, textures and license, Z up in metres at 50 Hz. Reference
-it in a USD stage such as Isaac Sim and play the timeline. Poses are
-scripted, with no dynamic character controller.
+it in a USD stage such as Isaac Sim and play the timeline.
+
+For a captured backward slip, put `"fall_capture": "90_18"` on a textured
+actor with a staged fall in the cast JSON. Before recording, fetch the
+[CMU](https://mocap.cs.cmu.edu/) BVH next to the prepared skins.
+
+```sh
+curl -fL https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/090/90_18.bvh -o "$T/avatars/90_18.bvh"
+```
+
+The recorder maps the 120 Hz take from sample 48 onto the 50 Hz rig at
+original speed, blends in for 0.10 s and holds the final pose. The cast
+keeps the scenario's fall onset. Other actions, including tying shoes,
+remain scripted. For models already in the studio cache, `fetch_travelers.py`
+also accepts `--source outputs/mujoco/assets/rocketbox` for an offline bake.
 
 Walkers loop beside the patrol corridors; others stand at counters or in
 queue mazes. Each event gets its own straight stretch of the patrol, sits

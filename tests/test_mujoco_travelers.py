@@ -139,3 +139,16 @@ def test_activities_are_optional_and_cannot_relabel_an_event(tmp_path):
             )
     with pytest.raises(ValueError, match="free standing"):
         actors.assign([dict(actor, event={"type": "fall"})], path)
+
+
+def test_captured_fall_keeps_source_time_and_rotates_displacement():
+    poses = np.tile([1.0, 0.0, 0.0, 0.0], (61, 15, 1))
+    path = np.linspace([0.0, 0.0, 0.0], [1.0, 0.2, -0.8], len(poses))
+    event = dict(type="fall", start_s=1.0, duration_s=0.5, capture=(path, poses))
+    actor = dict(x=0.0, y=0.0, yaw_deg=90, scale=1.0, event=event)
+    for t, fraction in ((0.9, 0.0), (1.25, 0.5), (3.0, 1.0)):
+        result = motion.TravelerMotion().state(actor, t)
+        np.testing.assert_allclose(
+            [result["x"], result["y"], result["z"]],
+            fraction * np.array([-0.2, 1.0, -0.8]),
+        )
