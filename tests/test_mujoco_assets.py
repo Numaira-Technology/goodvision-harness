@@ -170,15 +170,30 @@ def test_lift_balustrade_meets_the_shaft_at_both_ends():
     hall = hall_mod.Hall(**xiangan_t1.HALL)
     xiangan_t1.entrance_zone(hall)
     west, _, y0, y1 = xiangan_t1.ENTRANCE_LIFT
+    north = xiangan_t1.ENTRANCE_VOID[3]
+    mullion = next(p for p in hall.objects if p["name"] == "lift_90_post_side_0")
+    mid = mullion["pos"][0]
     posts = [p for p in hall.objects if p["name"].startswith("lift_void_post_")]
-    assert posts[0]["pos"][:2] == pytest.approx((west, y1))
+    assert posts[0]["pos"][:2] == pytest.approx((mid, y1))
     assert posts[-1]["pos"][:2] == pytest.approx((west, y0))
     for a, b in itertools.pairwise(posts):
         assert 0 < math.dist(a["pos"], b["pos"]) <= 1.402
-    assert max(p["pos"][1] for p in posts) < y1 + 2.0
+    assert north > y1
+    run = [p["pos"][1] for p in posts if abs(p["pos"][0] - mid) < 0.002]
+    assert run[0] == pytest.approx(y1, abs=0.002)
+    assert max(run) == pytest.approx(north + 0.52 - 1.32, abs=0.002)
+    assert max(p["pos"][1] for p in posts) == pytest.approx(28.72, abs=0.002)
     assert any(
         p["name"] == "lift_void_landing" and p["pos"][2] < 0 for p in hall.objects
     )
+
+
+@pytest.mark.parametrize("lift_depth", [0, -1.0, 8.01, math.nan])
+def test_lightwell_rejects_a_lift_depth_outside_the_opening(lift_depth):
+    hall = hall_mod.Hall()
+    with pytest.raises(ValueError, match="lift_depth"):
+        assets.lightwell(hall, assets.Pose(0.0, 0.0), 21, 8, 4, lift_depth=lift_depth)
+    assert not hall.objects
 
 
 def test_door_four_has_its_own_schedule_and_glazed_gallery():

@@ -1061,9 +1061,9 @@ ENTRANCE_FIDS = (F_X - 20, 29.5)
 # 4.9 m where the frame cuts it. The wider shot at 02:14.7 shows one
 # clear bay above the first beam. Its head height is estimated.
 ENTRANCE_LIFT = (F_X - 7, F_X - 3, 17.0, 25.0)
-# Film at 02:19, 02:26 and 02:29. The opening runs towards E beside
-# the lift. Estimate its length from the next bay. Depth follows the lift.
-ENTRANCE_VOID = (ENTRANCE_LIFT[1], F_X + 21, *ENTRANCE_LIFT[2:])
+# At 02:26-02:29 the top of the glass projects near y=28.7. Allow
+# about half a metre for the ledge. The next bay suggests the length.
+ENTRANCE_VOID = (ENTRANCE_LIFT[1], F_X + 21, ENTRANCE_LIFT[2], 28.2)
 # Its front (7 m left of F) seen from 0059: two landing
 # doors at y 21.1-23.6 and 17.0-19.5 (local 1.4-3.9 and 5.5-8.0 from y 25),
 # their header signs 2.5-3.1 m up, the first box beam 3.4-4.0 m (heights
@@ -1175,7 +1175,14 @@ def entrance_zone(hall: Hall) -> None:
         doors=ENTRANCE_LIFT_DOORS,
     )
     vx0, vx1, vy0, vy1 = ENTRANCE_VOID
-    assets.lightwell(hall, assets.Pose(vx0, vy0), vx1 - vx0, vy1 - vy0, lx1 - lx0)
+    assets.lightwell(
+        hall,
+        assets.Pose(vx0, vy0),
+        vx1 - vx0,
+        vy1 - vy0,
+        lx1 - lx0,
+        lift_depth=ly1 - ly0,
+    )
     sx, sy = ENTRANCE_SIGN
     top = 5.0
     for row, label in enumerate(("departures", "lounges")):

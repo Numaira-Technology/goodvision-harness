@@ -18,9 +18,23 @@ TRIM = ("panel", ".82 .80 .76 1")
 
 
 def lightwell(
-    hall: Hall, at: Pose, length: float, depth: float, lift_width: float
+    hall: Hall,
+    at: Pose,
+    length: float,
+    depth: float,
+    lift_width: float,
+    *,
+    lift_depth: float | None = None,
 ) -> None:
-    """Finish the cut slab. The lift occupies the west side of the well."""
+    """Finish the cut slab. The lift occupies the west side of the well.
+
+    lift_depth is the lift's extent along y, from the near edge; the west
+    rail starts there and runs on to the well's far edge. Default: depth.
+    """
+    if lift_depth is None:
+        lift_depth = depth
+    if not 0 < lift_depth <= depth:
+        raise ValueError(f"lift_depth must be in (0, {depth}], got {lift_depth}")
     kit = Builder(hall, "lift_void", at)
     for side in (0, 1):
         x = side * length
@@ -60,12 +74,14 @@ def lightwell(
         cls="floor",
     )
 
-    # Round both west corners out past the lift, then return along the
-    # opposite end. Straight runs use one pane per bay. Each rounded pane
-    # has several chords and a pair of uprights at its ends.
+    # The glass on the check-in side sits on a narrow ledge (02:29).
+    # Return to the mullion halfway across the lift, clear of the aisle.
     radius = 1.32
     x0, x1 = -lift_width, length + radius
-    points = [(x0, depth, True)]
+    inset = min(radius - 0.52, depth - lift_depth)
+    tangent = depth - inset
+    start_x = x0 / 2 if lift_depth < depth else x0
+    points = [(start_x, lift_depth, True)]
 
     def turn(cx, cy, start):
         for i in range(1, 13):
@@ -80,9 +96,11 @@ def lightwell(
         for j in range(1, bays + 1):
             points.append((a + (x - a) * j / bays, b + (y - b) * j / bays, True))
 
-    turn(x0 + radius, depth, math.pi)
-    line(length, depth + radius)
-    turn(length, depth, math.pi / 2)
+    if lift_depth < tangent:
+        line(start_x, tangent)
+    turn(start_x + radius, tangent, math.pi)
+    line(length, tangent + radius)
+    turn(length, tangent, math.pi / 2)
     line(x1, 0.0)
     turn(length, 0, 0)
     line(x0 + radius, -radius)
