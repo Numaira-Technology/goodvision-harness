@@ -83,7 +83,8 @@ def segment_points(a: tuple, b: tuple, step: float) -> list[tuple[float, float]]
 
 def obstacle_distance(obj: dict, x: float, y: float) -> float | None:
     """Horizontal distance from (x, y) to an object a 1.2 m robot could hit."""
-    if obj["name"] == "floor":
+    # Match layout_bridge.parts for walkable finishes, including the island carpet.
+    if obj["class"] in {"ground", "floor"}:
         return None
     px, py, pz = obj["pos"]
     size = obj["size"]
@@ -104,6 +105,20 @@ def obstacle_distance(obj: dict, x: float, y: float) -> float | None:
     if pz - half_height > ROBOT_HEIGHT_M:
         return None
     return max(math.hypot(x - px, y - py) - radius, 0.0)
+
+
+def departure_level(objects: list[dict]) -> list[dict]:
+    """Drop geometry wholly below the departure floor: the robot cannot reach it."""
+    kept = []
+    for obj in objects:
+        z = obj["pos"][2]
+        if z + math.hypot(*obj["size"]) <= 0:
+            continue
+        # A long wall's bounding sphere can reach through other levels.
+        if not obj.get("euler_deg") and z + obj["size"][-1] <= 0:
+            continue
+        kept.append(obj)
+    return kept
 
 
 def nearest_obstacle(objects: list[dict], x: float, y: float) -> tuple[float, str]:
@@ -180,6 +195,7 @@ def test_obstacle_index_matches_scalar_on_generic_shapes() -> None:
             objects.append(
                 {
                     "name": f"shape-{i}",
+                    "class": "fixture",
                     "shape": shape,
                     "pos": [
                         rng.uniform(-10, 10) * scale,
@@ -192,12 +208,14 @@ def test_obstacle_index_matches_scalar_on_generic_shapes() -> None:
         objects += [
             {
                 "name": "floor",
+                "class": "floor",
                 "shape": "box",
                 "pos": [0, 0, 0],
                 "size": [100, 100, 0.1],
             },
             {
                 "name": "overhead",
+                "class": "fixture",
                 "shape": "box",
                 "pos": [0, 0, 10],
                 "size": [100, 100, 1],
@@ -211,7 +229,13 @@ def test_obstacle_index_matches_scalar_on_generic_shapes() -> None:
 
 def test_obstacle_index_keeps_scalar_tie_breaking_and_validation() -> None:
     objects = [
-        {"name": name, "shape": "box", "pos": [0, 0, 0], "size": [1, 1, 1]}
+        {
+            "name": name,
+            "class": "fixture",
+            "shape": "box",
+            "pos": [0, 0, 0],
+            "size": [1, 1, 1],
+        }
         for name in ("z", "a")
     ]
     index = ObstacleIndex(objects)
@@ -221,7 +245,15 @@ def test_obstacle_index_keeps_scalar_tie_breaking_and_validation() -> None:
         ObstacleIndex([])
     with pytest.raises(ValueError, match="obstacle_distance"):
         ObstacleIndex(
-            [{"name": "unknown", "shape": "unknown", "pos": [0, 0, 0], "size": [1]}]
+            [
+                {
+                    "name": "unknown",
+                    "class": "fixture",
+                    "shape": "unknown",
+                    "pos": [0, 0, 0],
+                    "size": [1],
+                }
+            ]
         )
 
 
@@ -252,7 +284,7 @@ def test_max_seconds_cuts_the_route_where_the_robot_is_then(tmp_path: Path) -> N
 @pytest.mark.parametrize("seed", SEEDS)
 def test_patrol_route_keeps_clear_of_obstacles(tmp_path: Path, seed: str) -> None:
     geoms, route, _ = generate(tmp_path, seed)
-    obstacles = ObstacleIndex(geoms)
+    obstacles = ObstacleIndex(departure_level(geoms))
     for a, b in itertools.pairwise(route["waypoints"]):
         steps = max(1, int(math.hypot(b["x"] - a["x"], b["y"] - a["y"]) / 0.1))
         for k in range(steps + 1):
@@ -269,7 +301,7 @@ def test_patrol_route_keeps_clear_of_obstacles(tmp_path: Path, seed: str) -> Non
 @pytest.mark.parametrize("seed", SEEDS)
 def test_people_stand_and_walk_clear_of_obstacles(tmp_path: Path, seed: str) -> None:
     geoms, _, actors = generate(tmp_path, seed)
-    obstacles = ObstacleIndex(geoms)
+    obstacles = ObstacleIndex(departure_level(geoms))
     checked_loops = set()
     for actor in actors:
         if actor["kind"] == "stand":
@@ -342,7 +374,7 @@ def test_every_event_is_staged_ahead_of_the_robot(tmp_path: Path, seed: str) -> 
 def test_fallen_body_lies_clear(tmp_path: Path, seed: str) -> None:
     """The whole lying body, not just the feet, keeps clear of obstacles."""
     geoms, route, actors = generate(tmp_path, seed)
-    obstacles = ObstacleIndex(geoms)
+    obstacles = ObstacleIndex(departure_level(geoms))
     for actor in actors:
         if actor.get("event", {}).get("type") != "fall":
             continue
@@ -394,11 +426,61 @@ def test_route_time_is_monotonic(tmp_path: Path) -> None:
     assert times == sorted(times) and len(set(times)) == len(times)
 
 
+def _assert_paired_bank(by_name: dict, k: int, side: int, pitches: list[float]) -> None:
+    """Xiang'an's desks mirror in pairs: desk, belt, belt, desk, at a trial 1.826 m."""
+    spec = xiangan.ISLAND
+    assert spec.paired_intakes and spec.compact_bays
+    assert spec.counter_pitch == spec.pier_pitch_m == pytest.approx(1.826)
+    assert spec.counter_face_m == 4.19
+    s = hall.SIDE[side]
+    count = 11 if side < 0 else 12
+    prefix = f"island_{k}_desk_{s}_"
+    assert {n for n in by_name if n.startswith(prefix)} == {
+        f"{prefix}{n}" for n in range(count)
+    }
+    desks = [by_name[f"{prefix}{n}"]["pos"][1] for n in range(count)]
+    lanes = [by_name[f"island_{k}_scale_{s}_{n}"]["pos"][1] for n in range(count)]
+    row = spec.row(side)
+    assert desks == pytest.approx([xiangan.ISLAND_Y0 + y for y in row], abs=2e-3)
+    assert desks[0] == pytest.approx(53.84, abs=2e-3)
+    expected = [53.84 + 1.826 * n + 0.8466 * (n % 2) for n in range(count)]
+    assert desks == pytest.approx(expected, abs=2e-3)
+    gaps = [2.6726 if n % 2 == 0 else 0.9794 for n in range(count - 1)]
+    assert pitches == pytest.approx(gaps, abs=4e-3)
+    # Sliding pairs, so the last gap (to the single desk 10 in the west) counts.
+    assert all(1.8 <= (a + b) / 2 <= 2.5 for a, b in itertools.pairwise(pitches))
+    assert lanes == pytest.approx(
+        [y + (-0.913 if n % 2 else 0.913) for n, y in enumerate(desks)], abs=2e-3
+    )
+    for n in range(count):
+        for kind, centre, half in (
+            ("desk", desks[n], 0.4565),
+            ("worktop", desks[n], 0.4814),
+            ("scale", lanes[n], 0.332),
+        ):
+            part = by_name[f"island_{k}_{kind}_{s}_{n}"]
+            y, hy = part["pos"][1], part["size"][1]
+            assert (y - hy, y + hy) == pytest.approx(
+                (centre - half, centre + half), abs=2e-3
+            ), part["name"]
+    for even in range(0, count - 1, 2):
+        low, high = desks[even], desks[even + 1]
+        assert low + 0.4814 < lanes[even] < lanes[even + 1] < high - 0.4814
+    if count % 2:
+        assert lanes[-1] > desks[-1] + 0.4814
+    if side > 0:
+        top = by_name[f"island_{k}_worktop_{s}_{count - 1}"]
+        end = top["pos"][1] + top["size"][1]
+        assert end == pytest.approx(75.254, abs=2e-3)
+        assert end - xiangan.ISLAND_Y0 == pytest.approx(21.904, abs=2e-3)
+
+
 @pytest.mark.parametrize("seed", SEEDS)
 def test_islands_have_the_photographed_dimensions(tmp_path: Path, seed: str) -> None:
     """Counter pitch and queue depth stay within terminal-survey-20261204.md."""
     objects, _, _ = generate(tmp_path, seed)
     by_name = {o["name"]: o for o in objects}
+    paired = _case(seed)[1] is xiangan.SCENE
     fronts = {}
     for k in itertools.count():
         if f"island_{k}_belt" not in by_name:
@@ -411,10 +493,13 @@ def test_islands_have_the_photographed_dimensions(tmp_path: Path, seed: str) -> 
             ]
             ys = sorted(o["pos"][1] for o in desks)
             pitches = [b - a for a, b in itertools.pairwise(ys)]
-            assert pitches and all(1.8 <= p <= 2.5 for p in pitches), (
-                f"seed {seed}: island {k} counters {pitches} m apart; the "
-                "photographed halls have 1.8-2.5 m (Hall.counter_pitch)"
-            )
+            if paired:
+                _assert_paired_bank(by_name, k, side, pitches)
+            else:
+                assert pitches and all(1.8 <= p <= 2.5 for p in pitches), (
+                    f"seed {seed}: island {k} counters {pitches} m apart; the "
+                    "photographed halls have 1.8-2.5 m (Hall.counter_pitch)"
+                )
             face = desks[0]["pos"][0] + side * desks[0]["size"][0]
             front = by_name[f"island_{k}_post_{hall.SIDE[side]}_0_0"]["pos"][0]
             depth = abs(front - face)
@@ -423,11 +508,14 @@ def test_islands_have_the_photographed_dimensions(tmp_path: Path, seed: str) -> 
                 "and the photos give 4.5-7.6 m (Hall.queue_depth)"
             )
             fronts[k, side] = front
-    for k in range(len(fronts) // 2 - 1):
-        aisle = fronts[k + 1, -1] - fronts[k, 1]
+    # Island IDs follow the letters. The F03 approach sees F, E, D
+    # left to right, so adjacency must come from the physical positions.
+    ordered = sorted(range(len(fronts) // 2), key=lambda k: fronts[k, -1])
+    for left, right in itertools.pairwise(ordered):
+        aisle = fronts[right, -1] - fronts[left, 1]
         assert aisle >= 3.7, (
-            f"seed {seed}: {aisle:.2f} m between the queues of islands {k} and "
-            f"{k + 1}; ACRP 25 asks at least 3.7 m of cross-circulation"
+            f"seed {seed}: {aisle:.2f} m between the queues of islands {left} and "
+            f"{right}; ACRP 25 asks at least 3.7 m of cross-circulation"
         )
 
 

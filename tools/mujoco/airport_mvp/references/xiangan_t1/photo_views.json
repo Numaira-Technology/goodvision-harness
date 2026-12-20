@@ -35,7 +35,7 @@
       "photo": "330",
       "note": "6afb04450000000018026a6a",
       "image": "07",
-      "pose": {"x": 80.0, "y": 28.0, "z": 1.6, "heading_deg": 15.0, "pitch_deg": 14.0, "fovy_deg": 75.0},
+      "pose": {"x": -100.0, "y": 28.0, "z": 1.6, "heading_deg": 15.0, "pitch_deg": 14.0, "fovy_deg": 75.0},
       "size": [720, 960],
       "checks": "Island F's landside head: the LED ring and its height, the counters, the ceiling and oars above.",
       "date": "2026-12-06"

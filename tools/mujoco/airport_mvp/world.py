@@ -9,7 +9,11 @@ Layout of a world stage (Z up, metres, 50 time codes per second):
     /World                  default prim
       /Looks/<material>     UsdPreviewSurface materials
       /Lights/<light>       UsdLux lights with GoodvisionPhotometricAPI
-      /Layout/<object>      static gprims: class label, instance id, material
+      /Layout/<object>      static gprims: class label, instance id, material;
+                            UsdPhysics CollisionAPI when the gprim is its own
+                            collision shape
+      /Colliders/<name>     collision-only gprims (purpose guide) with
+                            GoodvisionColliderAPI naming their Layout entity
       /Motions/<clip>       shared SkelAnimation clips (walk, stand)
       /People/<name>        UsdSkel.Root per person: xform over time, skeleton,
                             animation (a clip referenced with a time offset, or
@@ -19,7 +23,7 @@ Layout of a world stage (Z up, metres, 50 time codes per second):
       /Events/<event>       GoodvisionEvent prims
 
 Our own schemas (instance id, provenance, lens, photometric intensity, MuJoCo
-material hints, events) are codeless and live in usd_schema/; they must be
+material hints, colliders, events) are codeless and live in usd_schema/; they must be
 registered before pxr builds its schema registry, so import this module before
 any other use of pxr.
 """
@@ -50,16 +54,21 @@ from pxr import (  # noqa: E402
     Sdf,
     UsdGeom,
     UsdLux,
+    UsdPhysics,
     UsdSemantics,
     UsdShade,
     UsdSkel,
     Vt,
 )
 
-WORLD_SCHEMA_VERSION = 1
+WORLD_SCHEMA_VERSION = 2  # 2: what collides is recorded (/World/Colliders)
+# Shared points of every ellipsoid's collision hull. A class prim: composed
+# into each hull by reference, never traversed as a prim of its own.
+UNIT_BALL = "/_class_UnitBall"
 TIME_CODES_PER_SECOND = 50  # the Go1 policy's control rate
 EVENT_TYPES = ("fall", "fight", "weapon")
 LENS_MODELS = ("pinhole", "opencv", "kannala_brandt")
+COLLIDER_ENTITY = "goodvision:collider:entity"
 # UsdPreviewSurface's emissiveColor is radiance in units of 683 cd/m2: a white
 # emissiveColor of 1 is 683 cd/m2 (1 W/sr/m2 at the luminous efficacy of 555
 # nm light). WorldWriter writes it and read_look reads it back in cd/m2.
@@ -114,7 +123,15 @@ class WorldWriter:
         stage.SetEndTimeCode(code(duration_s))
         root = UsdGeom.Xform.Define(stage, "/World").GetPrim()
         stage.SetDefaultPrim(root)
-        for scope in ("Looks", "Lights", "Layout", "Motions", "People", "Events"):
+        for scope in (
+            "Looks",
+            "Lights",
+            "Layout",
+            "Colliders",
+            "Motions",
+            "People",
+            "Events",
+        ):
             UsdGeom.Scope.Define(stage, f"/World/{scope}")
         layer_data = {"goodvision:worldSchemaVersion": WORLD_SCHEMA_VERSION, **metadata}
         stage.GetRootLayer().customLayerData = layer_data
@@ -382,6 +399,70 @@ class WorldWriter:
         sph.AddTranslateOp().Set(Gf.Vec3d(*(float(v) for v in centre)))
         return sph
 
+    # -- collision ---------------------------------------------------------
+    def solid(self, gprim: Usd.Prim) -> Usd.Prim:
+        """Record that a Layout gprim collides; returns the colliding prim.
+
+        UsdPhysics has no ellipsoid, and its validator and PhysX both refuse
+        an unevenly scaled Sphere. An ellipsoid therefore keeps its Sphere for
+        rendering and gets a convex hull under /World/Colliders.
+        """
+        ops = UsdGeom.Xformable(gprim).GetOrderedXformOps()
+        scale = next(
+            (op.Get() for op in ops if op.GetOpType() == UsdGeom.XformOp.TypeScale),
+            None,
+        )
+        if not gprim.IsA(UsdGeom.Sphere) or scale is None or len(set(scale)) == 1:
+            UsdPhysics.CollisionAPI.Apply(gprim)
+            return gprim
+        if UsdGeom.Sphere(gprim).GetRadiusAttr().Get() != 1.0:
+            raise ValueError(
+                f"{gprim.GetPath()}: a scaled Sphere must have radius 1 "
+                "(WorldWriter.ellipsoid) for its hull to match"
+            )
+        hull = self._collider(gprim.GetName(), "Mesh", gprim)
+        hull.GetReferences().AddInternalReference(self._unit_ball())
+        UsdPhysics.MeshCollisionAPI.Apply(hull).CreateApproximationAttr(
+            UsdPhysics.Tokens.convexHull
+        )
+        placed = UsdGeom.Xformable(hull)
+        for op in ops:
+            placed.AddXformOp(op.GetOpType(), op.GetPrecision()).Set(op.Get())
+        return hull
+
+    def contact(self, name: str, entity: Usd.Prim, centre, half) -> Usd.Prim:
+        """An axis-aligned collision box that entity has besides its own shape.
+
+        A contact with it reports the entity's instance id.
+        """
+        box = UsdGeom.Cube(self._collider(name, "Cube", entity))
+        box.CreateSizeAttr(2.0)
+        double = UsdGeom.XformOp.PrecisionDouble
+        box.AddTranslateOp().Set(Gf.Vec3d(*(float(v) for v in centre)))
+        # Double: the Go1 walks against exactly the size the hall computed.
+        box.AddScaleOp(double).Set(Gf.Vec3d(*(float(v) for v in half)))
+        return box.GetPrim()
+
+    def _collider(self, name: str, kind: str, entity: Usd.Prim) -> Usd.Prim:
+        prim = self.stage.DefinePrim(f"/World/Colliders/{name}", kind)
+        UsdGeom.Imageable(prim).CreatePurposeAttr(UsdGeom.Tokens.guide)
+        UsdPhysics.CollisionAPI.Apply(prim)
+        prim.ApplyAPI("GoodvisionColliderAPI")
+        prim.CreateRelationship(COLLIDER_ENTITY).SetTargets([entity.GetPath()])
+        return prim
+
+    def _unit_ball(self) -> str:
+        if not self.stage.GetPrimAtPath(UNIT_BALL):
+            points, faces = _icosphere(2)
+            self.stage.CreateClassPrim(UNIT_BALL).SetTypeName("Mesh")
+            ball = UsdGeom.Mesh(self.stage.GetPrimAtPath(UNIT_BALL))
+            ball.CreatePointsAttr([Gf.Vec3f(*p) for p in points])
+            ball.CreateFaceVertexCountsAttr([3] * len(faces))
+            ball.CreateFaceVertexIndicesAttr([i for face in faces for i in face])
+            ball.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
+            ball.CreateExtentAttr([(-1, -1, -1), (1, 1, 1)])
+        return UNIT_BALL
+
     @staticmethod
     def bind(prim: Usd.Prim, material: UsdShade.Material) -> None:
         UsdShade.MaterialBindingAPI.Apply(prim).Bind(material)
@@ -589,6 +670,12 @@ def open_world(path: Path) -> Usd.Stage:
     return stage
 
 
+def collider_entity(prim: Usd.Prim) -> Sdf.Path | None:
+    """The Layout entity a /World/Colliders prim belongs to."""
+    targets = prim.GetRelationship(COLLIDER_ENTITY).GetTargets()
+    return targets[0] if targets else None
+
+
 def metadata(stage: Usd.Stage) -> dict:
     return dict(stage.GetRootLayer().customLayerData)
 
@@ -669,6 +756,21 @@ def validate(stage: Usd.Stage) -> list[str]:
             )
         else:
             seen[iid] = path
+    for prim in stage.GetPrimAtPath("/World/Colliders").GetChildren():
+        entity = collider_entity(prim)
+        if entity is None or not stage.GetPrimAtPath(entity):
+            problems.append(
+                f"{prim.GetPath()} names no recorded entity; create it with "
+                "WorldWriter.solid or WorldWriter.contact"
+            )
+        if (
+            not prim.HasAPI(UsdPhysics.CollisionAPI)
+            or UsdGeom.Imageable(prim).GetPurposeAttr().Get() != UsdGeom.Tokens.guide
+        ):
+            problems.append(
+                f"{prim.GetPath()} must be a guide-purpose collider; create it "
+                "with WorldWriter.solid or WorldWriter.contact"
+            )
     for prim in stage.GetPrimAtPath("/World/Events").GetChildren():
         event = prim.GetAttribute("goodvision:eventType").Get()
         if event not in EVENT_TYPES:
@@ -918,6 +1020,46 @@ def _write_animation(anim: UsdSkel.Animation, joints, translations, samples) -> 
             moved.Set(Vt.Vec3fArray(frame), time_code)
     if static:
         moved.Set(Vt.Vec3fArray(base))
+
+
+def _icosphere(level: int) -> tuple[list[tuple], list[tuple]]:
+    """Unit-sphere points and triangles. Level 2: 162 points, and their hull
+    reaches at least 0.982 of the radius everywhere."""
+    t = (1 + 5**0.5) / 2
+    points = [
+        np.array(p) / math.hypot(1, t)
+        for p in (
+            (-1, t, 0), (1, t, 0), (-1, -t, 0), (1, -t, 0),
+            (0, -1, t), (0, 1, t), (0, -1, -t), (0, 1, -t),
+            (t, 0, -1), (t, 0, 1), (-t, 0, -1), (-t, 0, 1),
+        )
+    ]  # fmt: skip
+    faces = [
+        (0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11),
+        (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8),
+        (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9),
+        (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1),
+    ]  # fmt: skip
+    for _ in range(level):
+        middle: dict[tuple[int, int], int] = {}
+        split = []
+        for a, b, c in faces:
+            ab, bc, ca = (
+                _midpoint(points, middle, i, j) for i, j in ((a, b), (b, c), (c, a))
+            )
+            split += [(a, ab, ca), (b, bc, ab), (c, ca, bc), (ab, bc, ca)]
+        faces = split
+    return [tuple(float(v) for v in p) for p in points], faces
+
+
+def _midpoint(points: list, middle: dict, a: int, b: int) -> int:
+    """Index of the unit point halfway along an edge, added on first use."""
+    key = (min(a, b), max(a, b))
+    if key not in middle:
+        point = points[a] + points[b]
+        points.append(point / np.linalg.norm(point))
+        middle[key] = len(points) - 1
+    return middle[key]
 
 
 def _place(xformable: UsdGeom.Xformable, centre, euler_deg) -> None:

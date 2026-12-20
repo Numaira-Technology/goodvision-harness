@@ -89,7 +89,9 @@ dev = [
   "docker>=7.1,<8",
   "jsonschema>=4.23,<5",
   "pytest>=8,<9",
-  "ruff>=0.9,<1",
+  # Exact: a newer ruff adds rules and restyles, failing changes that touched
+  # neither. tools/check_sim_style.py and its CI step use this one.
+  "ruff==0.17.4",
 ]
 face = [
   "insightface==1.0.1",

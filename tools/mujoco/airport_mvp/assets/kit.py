@@ -120,7 +120,15 @@ class Builder:
         )
 
     def ellipsoid(
-        self, part: str, centre, radii, look: Look, *, cls: str, yaw_deg: float = 0.0
+        self,
+        part: str,
+        centre,
+        radii,
+        look: Look,
+        *,
+        cls: str,
+        yaw_deg: float = 0.0,
+        pitch_deg: float = 0.0,
     ) -> None:
         """Semi-axes radii along the local x, y and z, turned yaw_deg."""
         heading = self.pose.heading_deg
@@ -131,6 +139,7 @@ class Builder:
             *look,
             yaw_deg + heading if heading else yaw_deg,
             cls=cls,
+            pitch_deg=pitch_deg,
         )
 
     def strut(

@@ -1,0 +1,206 @@
+<!doctype html><html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>厦门翔安 · 机场三维图册</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#162f40;background:#d9e2e6}
+#canvas,#markers{position:fixed;inset:0;width:100%;height:100%;touch-action:none}#canvas{cursor:grab}#canvas:active{cursor:grabbing}
+#markers{pointer-events:none;overflow:hidden}.pin{position:absolute;transform:translate(-50%,-100%);border-radius:6px;background:#163344e8;color:white;white-space:nowrap;padding:4px 9px;font-size:12px;font-weight:600;box-shadow:0 4px 12px #14395525}.pin:after{content:"";position:absolute;width:1px;top:100%;height:10px;left:50%;background:#163344}.pin.guess{background:#955321}
+header,footer,.stack,nav,.box,.status{position:fixed;display:flex;align-items:center;gap:8px}
+header{left:25px;top:20px;gap:13px}.logo{background:#113e4c;color:#d4fae8;border-radius:11px;padding:11px 13px;letter-spacing:2px;font-size:19px;font-weight:700}
+h1{margin:0;font-size:20px;letter-spacing:.5px}small{font-size:11px;letter-spacing:1px;font-weight:600;color:#41616e}
+nav,.box,button,a.link{background:#ffffffed;border:1px solid #ffffffd1;box-shadow:0 4px 24px #1f3d4e11;border-radius:10px}
+button,a.link{display:inline-flex;align-items:center;justify-content:center;min-height:37px;font:inherit;color:inherit;cursor:pointer;padding:8px 13px;white-space:nowrap;text-decoration:none}
+button:hover,a.link:hover{background:#f4fffc}button[aria-pressed=true],.link.strong{background:#115d62;color:#fff;border-color:transparent}
+nav{left:50%;top:22px;transform:translateX(-50%);padding:4px;gap:1px}
+nav button{box-shadow:none;background:none;border:none;font-weight:550;border-radius:7px}
+.stack{right:26px;top:22px}.box{left:25px;bottom:40px;align-items:stretch;flex-direction:column;width:280px;padding:16px 18px;gap:9px;backdrop-filter:blur(12px)}
+h2{font-weight:650;margin:0;font-size:18px}.box p{margin:0;font-size:13px;color:#486371}#notes{color:#8a4b19;font-size:12px}
+label{display:flex;gap:6px;align-items:center;cursor:pointer;font-size:13px}input{accent-color:#117572;margin:0}input[type=range]{width:100%;cursor:pointer}.opts{display:flex;gap:10px;flex-wrap:wrap}#elev{display:flex;justify-content:space-between}
+.status{bottom:45px;right:25px;gap:5px}.status button{font-size:16px;min-width:38px}
+footer{bottom:9px;right:24px;left:24px;justify-content:space-between;font-size:11px;color:#395563}a{color:inherit}
+#loading{position:fixed;top:44%;left:50%;transform:translate(-50%,-50%);padding:18px 30px;border-radius:14px;background:white}
+@media(max-width:1150px){nav{top:84px}.box{width:248px;bottom:36px}}
+@media(max-width:700px){header{left:12px;top:12px;gap:8px}h1{font-size:15px}.logo{font-size:14px;padding:9px}small{font-size:9px}.stack{right:12px;top:12px}.stack a:first-child{display:none}.stack a{font-size:11px;padding:6px 9px}nav{top:66px;max-width:98vw}nav button{padding:6px 9px;font-size:13px}.box{left:10px;right:10px;bottom:30px;width:auto;gap:5px;padding:10px 14px}.box p,#notes{font-size:11px}h2{font-size:14px}.status{top:120px;bottom:auto;right:10px;flex-direction:column}.status button{min-height:31px;font-size:13px;padding:4px}.hint{display:none}footer{left:10px;right:10px}.pin{font-size:10px;padding:3px 5px}}
+
+#spots{display:none;gap:4px}#spots button{padding:6px 10px;font-size:13px;box-shadow:none;background:#edf3f4}#spots button[aria-pressed=true]{background:#115d62}
+.near #spots{display:flex}.near .opts,.near #spread,.near #elev,.near #markers,.near .hint{display:none!important}
+.near header{background:#fffffff0;padding:5px 13px 5px 5px;border-radius:14px}
+.near footer{color:#132633;justify-content:end}.near footer span{border-radius:5px;background:#ffffffd9;padding:3px 6px}
+.near .box{width:292px;background:#ffffffeb}.near #notes{font-size:11px}
+@media(max-width:1280px){nav{top:89px}}@media(max-width:700px){nav{top:71px;overflow-x:auto;max-width:96vw}nav button{padding:6px;font-size:12px}.near .box{width:auto}.near #desc{display:none}.near header{padding-right:6px}}
+#source{display:none}.near #source{display:block;color:#10675e;font-size:12px;text-decoration:none}
+#pad{display:none}.near #pad button{touch-action:none;width:36px;padding:0;min-height:35px}
+@media(pointer:coarse){.near #pad{display:grid;grid-template-columns:repeat(3,36px);gap:4px;position:fixed;right:16px;bottom:228px}
+.near .status{top:121px;bottom:auto}.near #pad button:first-child{grid-column:2/3}.near #pad button:nth-child(2){grid-column:1/2}}
+@media(max-width:700px){#spots button{font-size:12px;padding:4px 6px}.near .box{width:auto}}
+@media(max-height:540px){.near .box{padding:8px 10px;bottom:12px;width:268px}.near #desc,.near #notes,.near footer{display:none}.near #pad{bottom:16px;right:16px}.near .status{top:60px;right:9px}.near #spots button{padding:4px 6px}nav{top:63px}}
+</style>
+<canvas id="canvas" aria-label="翔安机场三维模型"></canvas><div id="markers"></div>
+<header><div class="logo">XMN</div><div><h1>厦门翔安国际机场</h1><small>三维研究模型　/　未实测</small></div></header>
+<nav><button data-id="site">全场</button><button data-id="t1">航站楼</button><button data-id="split">拆层</button><button data-id="gtc">换乘</button><button data-id="hall">值机大厅</button><button data-id="curb">出发高架</button><button data-id="pier">B 指廊</button></nav>
+<div class="stack"><a class="link" id="cad" href="cad/index.html">CAD 图册 ↗</a><a class="link strong" href="xiangan.glb" download>下载 GLB ↓</a></div>
+<div class="box">
+<h2 id="title"></h2><p id="desc"></p><div id="notes"></div>
+<div id="spots"></div><a id="source" target="_blank" rel="noopener noreferrer"></a><label id="elev" for="spread">楼层展开 <span id="rate"></span></label><input id="spread" type="range" min="0" max="100" value="0">
+<a class="link strong" target="_blank" rel="noopener" href="hall.html" id="tour">进入三层大厅漫游 ↗</a><div class="opts"><label><input type="checkbox" id="tags" checked>标注</label><label><input type="checkbox" id="lid" checked>屋顶</label><label><input type="checkbox" id="gt" checked>换乘区</label><label><input type="checkbox" id="bridge" checked>连廊</label></div>
+</div>
+<div class="status"><button id="in" aria-label="放大">＋</button><button id="out" aria-label="缩小">−</button><button id="home">复位</button></div>
+<footer><span class="hint">拖动旋转 · 右键平移 · 滚轮缩放 · 双击聚焦</span><span>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>　/　ODbL</span></footer>
+<div id="pad"><button data-move="w" aria-label="前进">↑</button><button data-move="a" aria-label="向左">←</button><button data-move="s" aria-label="后退">↓</button><button data-move="d" aria-label="向右">→</button></div>
+<div id="loading">正在载入三维模型…</div>
+<script>
+const THREE={};
+@@THREE@@
+</script><script>
+const $=id=>document.getElementById(id),T=THREE,V=(...p)=>new T.Vector3(...p);
+window.addEventListener('error',()=>{$('loading').hidden=false;$('loading').textContent='模型载入失败，请使用支持 WebGL 2 的浏览器或下载 GLB。'});
+const [cx,front,z]=@@OFFSET@@;
+const canvas=$('canvas'),renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:"high-performance"});
+renderer.setPixelRatio(Math.min(2,devicePixelRatio));renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
+const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.1,32000);
+scene.background=new T.Color(0xdce6ea);
+const ambient=new T.HemisphereLight(0xf8fcff,0xb3b2a4,1.52),sun=new T.DirectionalLight(0xfff7e7,1.96);
+scene.add(ambient,sun,sun.target);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.00012;
+const vec=(x,y,h)=>V(x,h,-y),objs=[],labels=[];
+const ground=new T.Mesh(new T.PlaneGeometry(30000,30000),new T.MeshStandardMaterial({color:0xc2d1dc,roughness:1}));
+ground.rotation.x=-Math.PI/2;ground.position.y=-1.6;ground.receiveShadow=true;scene.add(ground);
+const bytes=Uint8Array.from(atob('@@DATA@@'),v=>v.charCodeAt(0));
+const n=new DataView(bytes.buffer).getUint32(12,true),doc=JSON.parse(new TextDecoder().decode(bytes.subarray(20,20+n)));
+for(const node of doc.nodes){
+ const p=doc.meshes[node.mesh].primitives[0],acc=doc.accessors[p.attributes.POSITION],v=doc.bufferViews[acc.bufferView];
+ const mat=doc.materials[p.material],geo=new T.BufferGeometry();
+ geo.setAttribute('position',new T.BufferAttribute(new Float32Array(bytes.buffer,28+n+v.byteOffset,acc.count*3),3));geo.computeVertexNormals();
+ const color=new T.Color().fromArray(mat.pbrMetallicRoughness.baseColorFactor);
+ const obj=new T.Mesh(geo,new T.MeshStandardMaterial({color,roughness:.76,side:T.DoubleSide,metalness:.055}));
+ obj.name=node.name;obj.userData=node.extras;obj.castShadow=node.extras.layer!=='Context';obj.receiveShadow=true;objs.push(obj);scene.add(obj);
+}
+@@WALKJS@@
+const views={
+ curb:['出发高架 · 3 号门','拖动环顾，WASD 移动。点下方机位查看门楣和张拉雨棚。','依据 01:30–01:36 实拍推算，门位和尺寸待核。',[cx,front,z],55,0,0,0,true],
+ pier:['B 指廊 · 候机样段','拖动环顾，WASD 移动。点击机位切换自动步道、候机区和商业街。','家具与登机口位置为示意，镜头不做碰撞检测。',[0,0,0],65,0,0,0,true],
+ site:['机场建设范围','工地范围内保留 T1、两条跑道轴线和地图上已有的建筑。','跑道宽度和附属建筑高度为示意。',[-830,-360,0],8150,.02,1.29,0,true],
+ t1:['T1 · 六条指廊','从陆侧望向航站楼。龙舟天窗沿正立面展开，左右各有 13 条采光带。','施工期轮廓。屋面、进深与层高为推算值。',[cx-38,-55,4],1760,-.13,.75,0,true],
+ split:['分层观察','拖动滑块分离屋顶、值机大厅、候机层与到达层。蓝色地下板属于换乘区。','展开间隔只为方便观察，不代表真实层高。',[cx,-107,30],1330,-.52,.37,76,true],
+ gtc:['交通中心 · 候选位置','由下而上是轨道交通、出租车、公交和换乘层。橙色框架为连廊示意体，不能用于寻路。','连廊端点设计标高为 +8.0 和 +7.8 米，长度、坡度和落点待核。',[cx,-350,15],824,.51,.48,48,false],
+ hall:['三层 · 环形值机岛','从当前 USD 读取柜台、环屏、自助机和排队设施。双击值机岛可聚焦查看。','简化俯视模型。大厅暂按出发高架标高放置，未实测配准。',[cx,front+70,z],403,-.18,.92,0,false]
+};
+let mode,target,span,yaw,pitch,spread,dirty=true;
+function pin(text,x,y,h,group,guess=false){
+ const el=document.createElement('span');el.className='pin'+(guess?' guess':'');el.textContent=text;$('markers').append(el);
+ labels.push({p:vec(x,y,h),group,el});
+}
+function markers(){
+ labels.length=0;$('markers').replaceChildren();
+ if(mode==='site')pin('T1',cx,0,50,'Roof');
+ if(mode==='t1'){
+  for(const [i,x,y] of [['A',355,-493],['B',628,-224],['C',416,409],['D',-337,407],['E',-587,-230],['F',-301,-491]])pin(i,x,y,25,'Concourse');
+  pin('T1',cx,-6,45,'Roof');pin('交通中心  ·  推定',cx,-417,18,'Transfer',true);
+ }
+ if(mode==='gtc'){
+  pin('T1 · 二层',cx+125,-188,13,'Concourse');
+  pin('换乘层  +8.0',cx+115,-400,10,'Transfer',true);
+  pin('连廊 · 推定',cx,-247,14,'Link',true);
+  pin('B2  −10.0',cx-83,-525,-9,'Rail',true);
+ }
+ if(mode==='split'){
+  pin('龙舟天窗',cx,front+100,43,'Roof');pin('值机大厅',cx+88,front+48,z+5,'Hall');
+  pin('候机层',cx+210,-109,15,'Concourse');pin('到达层',cx+165,-183,4,'Arrivals');
+ }
+ if(mode==='hall'){
+   const led=objs.find(o=>o.name==='Hall_blue'),a=led.geometry.attributes.position.array;
+   const xs=[];for(let i=0;i<a.length;i+=3)xs.push(a[i]);xs.sort((a,b)=>a-b);
+   let start=xs[0],idx=0;
+   for(let i=1;i<=xs.length;i++)if(i===xs.length||xs[i]-xs[i-1]>8){
+     pin('I0'+(++idx),(start+xs[i-1])/2,front+85,z+4,'Hall');start=xs[i];
+   }
+ }
+}
+const transit=['Rail','Taxi','Bus','Transfer','TransitRoof','Link'],roofs=['Canopy','Roof','TransitRoof','Baffles'];
+function layers(){
+ if(near)return nearLayers();
+ const v=+$('spread').value;spread=v*(mode==='gtc'?.42:1.09);$('rate').textContent=v+'%';
+ const hideRoof=!$('lid').checked;
+ for(const o of objs){
+  const k=o.userData.layer;
+  o.position.y=spread*o.userData.level;
+  o.visible=!(mode==='hall'&&k!=='Hall'||mode!=='site'&&k==='Context'||mode==='site'&&k==='Ground'||
+    (hideRoof&&roofs.includes(k))||(!$('bridge').checked&&k==='Link')||(!$('gt').checked&&transit.includes(k))||
+    (mode==='gtc'&&['Curb','Dropoff','Hall','Facade'].includes(k))||
+    (mode==='split'&&['Curb','Dropoff','Facade'].includes(k))||
+    (mode==='t1'&&hideRoof&&k==='Facade'));
+ }
+ ground.position.y=mode==='hall'?z-1.7+2*spread:mode==='site'?-1.6:v||mode==='gtc'?-13-2*spread:-1;
+ $('bridge').disabled=!$('gt').checked; $('markers').hidden=!$('tags').checked;
+ shadow();dirty=true;
+}
+function shadow(){
+ const rad=mode==='hall'?190:mode==='gtc'?425:mode==='site'?4200:935;
+ const sc=sun.shadow.camera;Object.assign(sc,{left:-rad,right:rad,top:rad,bottom:-rad,near:1,far:rad*7});
+ sc.updateProjectionMatrix();sun.shadow.normalBias=rad*.00048;
+ sun.target.position.copy(target);sun.position.copy(target).add(V(-1.4,2.7,1.4).multiplyScalar(rad));
+ renderer.shadowMap.needsUpdate=true;
+}
+function pick(id){
+ $('tour').style.display=['hall','t1','split'].includes(id)?'flex':'none';
+ mode=id;setNear();const [title,desc,notes,center,size,a,b,d,roof]=views[id];
+ $('title').textContent=title;$('desc').textContent=desc;$('notes').textContent=notes;
+ document.querySelectorAll('[data-id]').forEach(el=>el.setAttribute('aria-pressed',el.dataset.id===id));
+ $('spread').value=d;$('lid').checked=roof;$('gt').checked=true;$('bridge').checked=true;$('bridge').parentElement.style.display=mode==='hall'?'none':'flex';
+ $('gt').parentElement.style.display=mode==='hall'?'none':'flex';
+ $('lid').parentElement.style.display=mode==='hall'?'none':'flex';
+ for(const key of ['elev','spread'])$(key).style.display=['site','hall'].includes(mode)?'none':'';
+ target=vec(...center);span=size;yaw=a;pitch=b;
+ markers();layers()
+}
+function update(){
+ if(near)return drawNear();
+ const w=innerWidth,h=innerHeight,ratio=w/h;
+ const vertical=span*Math.max(1/ratio,mode==='site'?1:mode==='hall'?.51:.63);
+ const x=vertical*ratio/2,y=vertical/2,dy=ratio<.85?-.10*y:0;
+ Object.assign(camera,{left:-x,right:x,top:y+dy,bottom:-y+dy});
+ camera.position.copy(target).add(V(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).multiplyScalar(11000));
+ camera.lookAt(target);camera.updateProjectionMatrix();camera.updateMatrixWorld();
+ renderer.render(scene,camera);
+ for(const {p,group,el} of labels){
+   const obj=objs.find(o=>o.userData.layer===group);
+   if(!obj||!obj.visible){el.hidden=true;continue}
+   const q=p.clone().add(obj.position).project(camera);
+   el.hidden=Math.abs(q.x)>.98||Math.abs(q.y)>.95;
+   el.style.left=(q.x+1)*w/2+'px';el.style.top=(1-q.y)*h/2-10+'px';
+ }
+ dirty=false;
+}
+function frame(){step();if(dirty)update();requestAnimationFrame(frame)}
+function resize(){renderer.setSize(innerWidth,innerHeight,false);dirty=true}
+function zoom(f){if(near){eye.fov=clamp(eye.fov*f,32,90);dirty=true;return}span=Math.max(35,Math.min(14000,span*f));dirty=true}
+const fingers=new Map();
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);fingers.set(e.pointerId,[e.clientX,e.clientY])};
+canvas.onlostpointercapture=e=>fingers.delete(e.pointerId);
+canvas.oncontextmenu=e=>e.preventDefault();
+canvas.onpointermove=e=>{
+ const prev=fingers.get(e.pointerId);if(!prev)return;
+ const dx=e.clientX-prev[0],dy=e.clientY-prev[1];
+ if(fingers.size===2){
+  const pt=[...fingers.values()].find(p=>p!==prev);
+  zoom(Math.hypot(pt[0]-prev[0],pt[1]-prev[1])/Math.max(1,Math.hypot(pt[0]-e.clientX,pt[1]-e.clientY)));
+ }else if(near){turn+=dx*.0037;tilt=clamp(tilt+dy*.0037,-1.28,1.28)
+ }else if(e.buttons===2||e.shiftKey){
+  const s=(camera.right-camera.left)/innerWidth;
+  target.addScaledVector(V(1,0,0).applyQuaternion(camera.quaternion),-dx*s);
+  target.addScaledVector(V(0,1,0).applyQuaternion(camera.quaternion),dy*s);
+ }else{yaw-=dx*.006;pitch=Math.min(1.565,Math.max(.055,pitch+dy*.005))}
+ fingers.set(e.pointerId,[e.clientX,e.clientY]);dirty=true;
+};
+canvas.ondblclick=e=>{
+ if(near)return;
+ const r=new T.Raycaster();r.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},camera);
+ const hit=r.intersectObjects(objs.filter(o=>o.visible),false)[0];if(hit){target.copy(hit.point);zoom(.48);shadow()}
+};
+canvas.onwheel=e=>{e.preventDefault();zoom(Math.exp(Math.min(.3,Math.max(-.3,e.deltaY*.0015))))};
+$('in').onclick=()=>zoom(.75);$('out').onclick=()=>zoom(1.333);$('home').onclick=()=>pick(mode);
+for(const id of ['tags','spread','gt','lid','bridge'])$(id).oninput=layers;
+for(const b of document.querySelectorAll('[data-id]'))b.onclick=()=>location.hash=b.dataset.id;
+window.onhashchange=()=>pick(Object.hasOwn(views,location.hash.slice(1))?location.hash.slice(1):'t1');
+window.onresize=resize;resize();window.onhashchange();frame();$('loading').hidden=true;
+</script></html>

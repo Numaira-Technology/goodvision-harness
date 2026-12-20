@@ -1,0 +1,116 @@
+"""Inferred daylight lining over the central bay (H03/04, T04, T13).
+
+A visual detail derived from recorded roof edges and bearings. Dimensions
+are estimates in metres. No artificial light or walkable surfaces here.
+"""
+
+from bisect import bisect_left
+from itertools import pairwise
+
+PITCH = 1.5
+HALF_BAYS = 24
+STEPS = 8
+
+
+def fit(panel, axis, deck, heads, *, datum=None):
+    """Form a low sill and a bank of lights. Return the original panel
+    for older, shallower roof voids that cannot fit the inner truss.
+    """
+    rows = panel["rows"]
+    half = HALF_BAYS * PITCH
+    crown = deck - 2.35
+    if any(z + 1.6 > crown for x, _, _, z, _ in rows if abs(x) <= half):
+        return panel
+    sill = []
+    for x, h, y, z, lip in rows:
+        t = max(0, min(1, (half + 14 - abs(x)) / 14))
+        # H03 and H04 show a continuous white curb just behind the
+        # far tips. Estimate its central top from the box soffit and
+        # return to the existing shoulder as the opening narrows.
+        top = z + 0.62
+        if datum is not None:
+            u = max(0, min(1, (half - abs(x)) / 9))
+            top += max(0, min(datum, crown - 1.0) - top) * u * u * (3 - 2 * u)
+        sill.append((x, h, y, z, lip + (top - lip) * t * t * (3 - 2 * t)))
+
+    def point(x, t):
+        i = bisect_left(sill, (x,))
+        a, b = sill[i - 1], sill[i]
+        f = (x - a[0]) / (b[0] - a[0])
+        edge = a[2] + f * (b[2] - a[2])
+        base = a[4] + f * (b[4] - a[4])
+        y = axis + (edge - axis) * (0.990 - 0.52 * t)
+        z = base + (crown - base) * (1.46 * t - 0.46 * t * t)
+        return (x, y, z)
+
+    def drop(p, dz):
+        return (p[0], p[1], p[2] - dz)
+
+    frames = []
+    panes = []
+    # Split around the actual column crossheads. Keep the jambs just
+    # outside each bearing instead of running the panes through concrete.
+    spans = []
+    left = -half
+    for x, w in sorted(heads):
+        if x + w <= -half or x - w >= half:
+            continue
+        # At a tree column two intervals can overlap. Never resume
+        # the glass inside the wider of the two supports.
+        if left < x - w - 0.09:
+            spans.append((left, x - w - 0.09))
+        left = max(left, x + w + 0.09)
+    spans.append((left, half))
+    for start, end in spans:
+        if end - start < 0.4:
+            continue
+        stations = (
+            [start]
+            + [
+                i * PITCH
+                for i in range(-HALF_BAYS, HALF_BAYS + 1)
+                if start + 0.4 < i * PITCH < end - 0.4
+            ]
+            + [end]
+        )
+        for i, x in enumerate(stations):
+            major = abs(x - round(x / (5 * PITCH)) * 5 * PITCH) < 0.001
+            width = 0.34 if major else 0.083
+            strip = [point(x, j / STEPS) for j in range(STEPS + 1)]
+            for j, (p, q) in enumerate(pairwise(strip)):
+                frames.append((p, q, width, 1.6 * width))
+                if major:
+                    frames.append((drop(p, 1.02), drop(q, 1.02), 0.225, 0.276))
+                    frames.append(
+                        (
+                            drop(p, 1.02 * (j % 2 == 0)),
+                            drop(q, 1.02 * (j % 2 == 1)),
+                            0.069,
+                            0.092,
+                        )
+                    )
+            if major:
+                top = strip[-1]
+                frames.append((top, (x, top[1], deck - 0.12), 0.105, 0.105))
+            if i == 0:
+                continue
+            previous = stations[i - 1]
+            for j, p in enumerate(strip):
+                q = point(previous, j / STEPS)
+                # T04: two deeper transverse members behind the fine grid.
+                # Use course indices so these remain continuous over the
+                # undulating sill, with the same sections on both banks.
+                w = 0.245 if j in (0, STEPS) else 0.17 if j in (2, 5) else 0.112
+                frames.append((q, p, w, w * 1.35))
+                if j < STEPS:
+                    panes.append((q, p, strip[j + 1], point(previous, (j + 1) / STEPS)))
+            # The bearing rails below the glass read separately from
+            # the mullions even looking obliquely up the long axis.
+            for t in (0.12, 0.48, 0.82):
+                p = point(x, t)
+                frames.append(
+                    (drop(point(previous, t), 0.55), drop(p, 0.55), 0.08, 0.102)
+                )
+                if not major:
+                    frames.append((drop(p, 0.55), p, 0.047, 0.047))
+    return dict(panel, rows=sill, clerestory=dict(frames=frames, panes=panes))

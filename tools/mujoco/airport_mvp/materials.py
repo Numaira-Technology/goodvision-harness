@@ -41,6 +41,8 @@ MATERIALS: dict[str, Material] = {
     # camera's feet and reads as a see-through column (2026-12-06, robot
     # walk). 0.12 keeps the polish and softens that; Blender is unaffected.
     "stone_floor": Material("1 1 1 1", 1.0, reflectance=0.12),
+    # Blue-grey woven floor near the desks. F02 shows a sharp end to reflections.
+    "island_carpet": Material("0.31 0.34 0.41 1", 0.96),
     "ceiling": Material("0.92 0.92 0.90 1", 0.8),
     # Glazing is described as glass, never as a light: how bright it looks
     # from inside is the daylight through it, which a renderer that draws
@@ -63,6 +65,10 @@ MATERIALS: dict[str, Material] = {
     # luminance is 0.62, so white would be 3200).
     "linear_led": Material("1 0.55 0.25 1", 0.5, glow_nits=3200.0),
     "plaster": Material("0.85 0.85 0.83 1", 0.45),
+    # F01 and C09: satin white solid surface over a champagne-coloured toe kick.
+    # Optical properties are estimates; the photos do not establish the alloy.
+    "solid_surface": Material("0.90 0.918 0.925 1", 0.265),
+    "champagne": Material("0.78 0.61 0.38 1", 0.39, metallic=0.73),
     "laminate": Material("0.88 0.86 0.80 1", 0.35),
     "panel": Material("0.5 0.5 0.5 1", 0.4),
     "sign": Material("0.9 0.9 0.9 1", 0.3),
