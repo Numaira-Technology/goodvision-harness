@@ -524,6 +524,15 @@ def recorded_fork(parts, index=11):
     return spring, 2 * abs(a[0] - x), 2 * abs(b[1] - y), 2 * b[2] - spring
 
 
+def _axis_yz(part):
+    """Project local Y onto the hall section in layout and USD coordinates."""
+    if "quat" in part:
+        w, i, j, k = part["quat"]
+        return 1 - 2 * (i * i + k * k), 2 * (j * k + w * i)
+    tilt = radians(part["euler_deg"][0])
+    return cos(tilt), sin(tilt)
+
+
 def recorded_rim(parts, rear):
     """Interpolate the actual outer batten ends, including older USDs."""
     axis = parts["boat_spine"]["pos"][1]
@@ -534,12 +543,7 @@ def recorded_rim(parts, rear):
             if not name.startswith(prefix):
                 continue
             x, y, z = bar["pos"]
-            if "quat" in bar:
-                w, i, j, k = bar["quat"]
-                dy, dz = 1 - 2 * (i * i + k * k), 2 * (j * k + w * i)
-            else:
-                tilt = radians(bar["euler_deg"][0])
-                dy, dz = cos(tilt), sin(tilt)
+            dy, dz = _axis_yz(bar)
             half = bar["size"][1] * (1 if rear else -1)
             ends[x] = (y + half * dy, z + half * dz)
     xs = sorted(ends)
@@ -613,8 +617,17 @@ def returns(parts, *, legacy=False):
         datum = None
         if seats and "boat_web" in parts:
             datum = chord["pos"][2] - chord["size"][2]
-        return [
-            clerestory.fit(panel, axis, deck, heads + seats, datum=datum)
-            for panel in panels
-        ]
+
+        def finish(panel, bank):
+            band = parts.get(f"boat_band_{bank}_68") if datum is not None else None
+            return clerestory.fit(
+                panel,
+                axis,
+                deck,
+                heads + seats,
+                datum=datum,
+                band=(band, _axis_yz(band)) if band else None,
+            )
+
+        return [finish(panel, bank) for panel, bank in zip(panels, "la", strict=True)]
     return panels

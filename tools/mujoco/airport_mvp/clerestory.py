@@ -9,12 +9,19 @@ from itertools import pairwise
 
 PITCH = 1.5
 HALF_BAYS = 24
-STEPS = 8
+TRUSS_STEPS = 8
+# H03/H04 show about two glass courses per truss panel at the crown.
+STEPS = 2 * TRUSS_STEPS
+# Deep transverse members at 1/4 and 5/8 of the height.
+DEEP = (STEPS // 4, STEPS * 5 // 8)
+CROSSMEMBER_DEPTH = 0.35
 
 
-def fit(panel, axis, deck, heads, *, datum=None):
+def fit(panel, axis, deck, heads, *, datum=None, band=None):
     """Form a low sill and a bank of lights. Return the original panel
     for older, shallower roof voids that cannot fit the inner truss.
+
+    band is the recorded central tilted band of this bank, if any.
     """
     rows = panel["rows"]
     half = HALF_BAYS * PITCH
@@ -33,12 +40,16 @@ def fit(panel, axis, deck, heads, *, datum=None):
             top += max(0, min(datum, crown - 1.0) - top) * u * u * (3 - 2 * u)
         sill.append((x, h, y, z, lip + (top - lip) * t * t * (3 - 2 * t)))
 
-    def point(x, t):
+    def sill_at(x):
         i = bisect_left(sill, (x,))
         a, b = sill[i - 1], sill[i]
         f = (x - a[0]) / (b[0] - a[0])
         edge = a[2] + f * (b[2] - a[2])
         base = a[4] + f * (b[4] - a[4])
+        return x, edge, base
+
+    def point(x, t):
+        _, edge, base = sill_at(x)
         y = axis + (edge - axis) * (0.990 - 0.52 * t)
         z = base + (crown - base) * (1.46 * t - 0.46 * t * t)
         return (x, y, z)
@@ -77,9 +88,12 @@ def fit(panel, axis, deck, heads, *, datum=None):
             major = abs(x - round(x / (5 * PITCH)) * 5 * PITCH) < 0.001
             width = 0.34 if major else 0.083
             strip = [point(x, j / STEPS) for j in range(STEPS + 1)]
-            for j, (p, q) in enumerate(pairwise(strip)):
+            for p, q in pairwise(strip):
                 frames.append((p, q, width, 1.6 * width))
-                if major:
+            if major:
+                # Finer panes must not multiply the truss: the lower chord
+                # and diagonals stay on every STEPS // TRUSS_STEPS-th point.
+                for j, (p, q) in enumerate(pairwise(strip[:: STEPS // TRUSS_STEPS])):
                     frames.append((drop(p, 1.02), drop(q, 1.02), 0.225, 0.276))
                     frames.append(
                         (
@@ -100,7 +114,7 @@ def fit(panel, axis, deck, heads, *, datum=None):
                 # T04: two deeper transverse members behind the fine grid.
                 # Use course indices so these remain continuous over the
                 # undulating sill, with the same sections on both banks.
-                w = 0.245 if j in (0, STEPS) else 0.17 if j in (2, 5) else 0.112
+                w = 0.245 if j in (0, STEPS) else 0.17 if j in DEEP else 0.112
                 frames.append((q, p, w, w * 1.35))
                 if j < STEPS:
                     panes.append((q, p, strip[j + 1], point(previous, (j + 1) / STEPS)))
@@ -113,4 +127,40 @@ def fit(panel, axis, deck, heads, *, datum=None):
                 )
                 if not major:
                     frames.append((drop(p, 0.55), p, 0.047, 0.047))
+    strut = _crossmember(band, point, sill_at(0)) if band is not None else None
+    if strut is not None:
+        frames.append(strut)
     return dict(panel, rows=sill, clerestory=dict(frames=frames, panes=panes))
+
+
+def _crossmember(band, point, start):
+    """Continue the central transverse beam from the curb up to its band.
+
+    Render lining only, derived from the recorded band: a sloping member at
+    x=0 from the sill lip to where the band's centreline meets the glazing.
+    Return None when they never meet inside the band's real length.
+    """
+    band, (dy, dz) = band
+    x, cy, cz = band["pos"]
+    if abs(x) > 0.001 or abs(dy) < 1e-6:
+        return None
+    slope = dz / dy
+
+    def gap(t):
+        _, y, z = point(0, t)
+        return z - (cz + slope * (y - cy))
+
+    lo, hi = 0.0, 1.0
+    if gap(lo) * gap(hi) > 0:
+        return None
+    # Bracket the intersection on the curved glazing to sub-millimetre precision.
+    for _ in range(32):
+        mid = (lo + hi) / 2
+        if gap(lo) * gap(mid) <= 0:
+            hi = mid
+        else:
+            lo = mid
+    top = point(0, hi)
+    if abs(top[1] - cy) > band["size"][1] * abs(dy):
+        return None
+    return (start, top, 2 * band["size"][0], CROSSMEMBER_DEPTH)

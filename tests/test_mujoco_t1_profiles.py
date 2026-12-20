@@ -1434,6 +1434,68 @@ def test_skylight_bands_meet_at_ridge_and_mirror_about_court():
         assert faces[-x, side] == pytest.approx(face, abs=0.002)
 
 
+def test_clerestory_crossmember_reaches_the_curb_and_panes_stay_fine():
+    """H03/H04: the x=0 beam continues to the curb; finer, same-truss panes."""
+    court = importlib.import_module("timber_court")
+    rng = random.Random(0)
+    hall = t1.SCENE.hall(rng)
+    t1.SCENE.build(hall, rng, demo)
+    parts = {p["name"]: p for p in hall.objects}
+    panels = court.returns(parts)
+    for panel, bank in zip(panels, "la", strict=True):
+        band = parts[f"boat_band_{bank}_68"]
+        frames = panel["clerestory"]["frames"]
+        # One truss clear of the bands. Doubling panes must not double its webs.
+        diagonals = [a for a, b, w, d in frames if a[0] == b[0] == 7.5 and w == 0.069]
+        assert len(diagonals) == 8
+        _, cy, cz = band["pos"]
+        tilt = math.radians(band["euler_deg"][0])
+        [(start, top, width, depth)] = [f for f in frames if f[0][0] == f[1][0] == 0]
+        sill = next(r for r in panel["rows"] if r[0] == 0)
+        assert start == pytest.approx((0, sill[2], sill[4]))  # actual edge, lip
+        assert width == pytest.approx(2 * band["size"][0])
+        assert depth == pytest.approx(0.35)
+        assert top[0] == 0
+        assert top[2] == pytest.approx(cz + math.tan(tilt) * (top[1] - cy), abs=1e-6)
+        assert abs(top[1] - cy) <= band["size"][1] * math.cos(tilt)
+        # The central seat still leaves no pane across x=0.
+        for pane in panel["clerestory"]["panes"]:
+            xs = [c[0] for c in pane]
+            assert max(xs) <= 0 or min(xs) >= 0
+
+    # Both renderers receive quaternions, the layout uses Euler angles.
+    recorded = parts.copy()
+    for bank in "la":
+        key = f"boat_band_{bank}_68"
+        beam = dict(parts[key])
+        t = math.radians(beam.pop("euler_deg")[0]) / 2
+        beam["quat"] = (math.cos(t), math.sin(t), 0, 0)
+        recorded[key] = beam
+    assert court.returns(recorded) == panels
+    # A missing central band must not borrow another bay's support.
+    partial = parts.copy()
+    del partial["boat_band_l_68"]
+    front = court.returns(partial)[0]["clerestory"]["frames"]
+    assert not any(a[0] == b[0] == 0 for a, b, _, _ in front)
+    # First five courses just right of x=0 land 9-15 px apart from both
+    # camera positions (H03 and H04 at their full image widths).
+    for eye_y, eye_z, focal in ((77.39, 1.18, 686), (125.45, 1.54, 500)):
+        far = max(
+            panels,
+            key=lambda p: abs(next(r for r in p["rows"] if r[0] == 0)[2] - eye_y),
+        )
+        panes = far["clerestory"]["panes"]
+        x = min(pane[1][0] for pane in panes if pane[1][0] > 0)
+        column = sorted(
+            (pane for pane in panes if pane[1][0] == x), key=lambda p: p[1][2]
+        )
+        assert len(column) == 16
+        points = [pane[1] for pane in column[:5]] + [column[4][2]]
+        rows = [focal * (z - eye_z) / abs(y - eye_y) for _, y, z in points]
+        gaps = [abs(b - a) for a, b in itertools.pairwise(rows)]
+        assert 9 <= sum(gaps) / 5 <= 15, gaps
+
+
 def test_roof_box_girder_leaves_daylight_above_and_below():
     """H03/H04: a tall face, a shallow underside, then a gap above the tips."""
     court = importlib.import_module("timber_court")
