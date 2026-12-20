@@ -1814,6 +1814,101 @@ def test_gallery_landing_clear_of_adjacent_shopfronts():
             assert sign * x - a >= limit or sign * x + a < limit - 2.0, name
 
 
+def test_rear_wing_tapers_and_steepens_toward_the_tree_in_t05():
+    court = importlib.import_module("timber_court")
+    hall = t1.SCENE.hall(random.Random(1))
+    t1.boat(hall)
+    parts = {o["name"]: o for o in hall.objects}
+    axis = parts["boat_spine"]["pos"][1]
+    for sign in (-1, 1):
+        for radius in (court.CENTRE_AXIS, court.WING_END, 40):
+            x = radius * sign
+            assert court.rim(x, True, axis) == court._bearing_profile(x, True, axis)
+
+    # Approximate T05 camera. The line on each blade gives its direction
+    # independently of its width. Compare at the row of the inner end.
+    def project(x, y, z):
+        dx, dy = 44.80749 - x, 110.78098 - y
+        forward = 0.96007 * dx + 0.27976 * dy
+        right = 0.27976 * dx - 0.96007 * dy
+        return 996 * right / forward, 1094.86 - 996 * (z - 1.62) / forward
+
+    samples = []
+    for name, bar in parts.items():
+        x, y, z = bar["pos"]
+        if not name.startswith("boat_batten_a_") or not 27 < x < 35:
+            continue
+        tilt = math.radians(bar["euler_deg"][0])
+        half = bar["size"][1]
+        dy, dz = half * math.cos(tilt), half * math.sin(tilt)
+        u, v = project(x, y - dy, z - dz)
+        a, b = project(x, y + dy, z + dz)
+        samples.append((v, math.degrees(math.atan2(v - b, a - u))))
+    samples.sort()
+    for row, slope in [
+        (229, 0.75),
+        (340, 0.81),
+        (438, 0.90),
+        (520, 0.98),
+        (621, 1.10),
+        (675, 1.19),
+    ]:
+        for (y0, a0), (y1, a1) in itertools.pairwise(samples):
+            if y0 <= row <= y1:
+                angle = a0 + (row - y0) * (a1 - a0) / (y1 - y0)
+                assert angle == pytest.approx(math.degrees(math.atan(slope)), abs=2)
+                break
+        else:
+            pytest.fail(f"T05 wing does not span row {row}")
+
+
+def test_near_rib_stations_compress_symmetrically_without_losing_ribs():
+    court = importlib.import_module("timber_court")
+    parts = _recorded_boat_parts()
+    count = t1.BOAT.battens_per_side
+    assert len([name for name in parts if name.startswith("boat_batten_")]) == 602
+    xs = [parts[f"boat_batten_l_{i}_0"]["pos"][0] for i in range(count)]
+    assert xs == [parts[f"boat_batten_a_{i}_0"]["pos"][0] for i in range(count)]
+    assert all(a < b for a, b in itertools.pairwise(xs))
+    for a, b in zip(xs, reversed(xs), strict=True):
+        assert a == pytest.approx(-b, abs=1e-9)
+    for a, b in itertools.pairwise(xs):
+        mid, gap = abs(a + b) / 2, abs(b - a)
+        if 29 <= mid <= 34:
+            assert gap == pytest.approx(0.619, abs=0.004)
+        elif 26.8 <= mid <= 50:
+            assert 0.6 <= gap <= 1.22
+    # Outside 26.8..50 m the remap is the identity.
+    for r in (0, 10, 26.8, 50, 60, 89):
+        assert court.near_rib_radius(r) == r
+
+
+def test_boat_first_bay_light_section():
+    """T05/H14: reduce blade depth at the first tree, not on the central fan."""
+    hall = t1.SCENE.hall(random.Random(1))
+    t1.boat(hall)
+    parts = {o["name"]: o for o in hall.objects}
+    for bank in ("l", "a"):
+        for sign in (-1, 1):
+            blades = sorted(
+                (sign * p["pos"][0], 2 * p["size"][2])
+                for name, p in parts.items()
+                if name.startswith(f"boat_batten_{bank}_")
+                and 21 < sign * p["pos"][0] < 52
+            )
+            assert blades[0][1] > 0.38 and blades[-1][1] > 0.33
+            # A smooth run, without a step on either side of the thin section.
+            assert max(abs(a[1] - b[1]) for a, b in itertools.pairwise(blades)) < 0.05
+            exposed = [depth for x, depth in blades if 30 <= x <= 37]
+            assert len(exposed) >= 7
+            if bank == "a":
+                assert 0.25 < exposed[0] < 0.28
+                assert all(a >= b for a, b in itertools.pairwise(exposed))
+                assert all(0.16 < d < 0.20 for d in exposed[-3:])
+            else:
+                assert all(0.16 < d < 0.20 for d in exposed)
+
+
 def test_boat_batten_depth_growth():
     """T04/T13: deeper wings, unchanged centre and fork heads, same widths."""
     court = importlib.import_module("timber_court")
@@ -1989,8 +2084,8 @@ def test_centre_throat_draws_rib_tips_inward():
             tilt = math.radians(rib.get("euler_deg", (0,))[0])
             reach = rib["size"][1] * math.cos(tilt)
             half_width = min(abs(y + end * reach - axis) for end in (-1, 1))
-            # The old 6.38 m half-opening leaves too much empty sky in T04/T13.
-            assert half_width == pytest.approx(5.70, abs=0.01), (bank, index)
+            # T01, T04 and T13 constrain the opening on the descent to the fork.
+            assert half_width == pytest.approx(5.18, abs=0.01), (bank, index)
 
 
 def test_second_trough_hangs_below_adjacent_crest():

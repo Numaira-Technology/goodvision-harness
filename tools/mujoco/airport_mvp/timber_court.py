@@ -88,7 +88,16 @@ FORK_AXES = (-90.0, -54.0, -CENTRE_AXIS, CENTRE_AXIS, 54.0, 90.0)
 
 def wave_station(x):
     """Fit the central troughs independently of the structural bearings."""
+    x0 = 22.6  # station that reads the trough at CENTRE_TROUGH
+    dip_start, dip_end = 13, 33
+    # Local warp of the central dip: the effective radius moves at 0.57
+    # around x0 (flatter, rounder bottom) and returns to |x| outside
+    # dip_start..dip_end, C1 throughout.
     radius = abs(x)
+    w = smooth((radius - dip_start) / (x0 - dip_start)) * (
+        1 - smooth((radius - x0) / (dip_end - x0))
+    )
+    radius += w * ((CENTRE_TROUGH - x0) - 0.43 * (radius - x0))
     if radius <= CENTRE_TROUGH:
         return 18 * radius / CENTRE_TROUGH
     if radius < 54:
@@ -106,6 +115,7 @@ def centre_weight(x):
 
 
 GLAZING_HALF_WIDTH = 14.635
+WING_END = 34.8
 
 
 def glazing_span(x, length=125.0):
@@ -118,6 +128,13 @@ def rim(x, rear, axis, length=125.0):
     bearing = _bearing_profile(x, rear, axis, length)
     ax = abs(x)
     fade = smooth((ax - 11) / (CENTRE_AXIS - 11)) if rear else smooth((ax - 6) / 14)
+    if rear and CENTRE_AXIS < ax < WING_END:
+        # T05: the blades steepen beyond the column, then flatten
+        # towards the crest. Only the rear sill rises, not the bearing.
+        peak = 28.75
+        rise = smooth((ax - CENTRE_AXIS) / (peak - CENTRE_AXIS))
+        fall = smooth((WING_END - ax) / (WING_END - peak))
+        return x, bearing[1], bearing[2] + 1.85 * rise * fall
     if fade >= 1.0:
         return bearing
     ramp = smooth(ax / 6)
@@ -223,13 +240,29 @@ def section(x, rear, axis, inner, lower, length=125.0):
     # Tighten the slot at the 38 m crest and open it at the bearing.
     pinch = smooth((radius - CENTRE_AXIS) / (38 - CENTRE_AXIS))
     pinch *= 1 - smooth((radius - 38) / 16)
-    depth += (1.95 - depth) * pinch + (4.95 - depth) * hang
+    depth += (2.45 - depth) * pinch + (4.95 - depth) * hang
+    # T05 and H14: release the pinch beyond the fork, letting the
+    # inner ends follow the wider opening until the next crest.
+    depth *= 1 - 0.28 * smooth((radius - 11) / 21) * (
+        1 - smooth((radius - CENTRE_AXIS) / (34 - CENTRE_AXIS))
+    )
     y = axis + (depth if rear else -depth)
     inner_z = crest + (trough - crest) * dip**power
     z = z * (1 - blend) + inner_z * blend
     z = min(z, root[2] - 0.43, RIDGE - 0.68)
     z += (6.95 - z) * hang
+    # Delayed return on both banks: the tips descend to the trough later.
+    z += (
+        (1.45 if rear else 0.64)
+        * smooth((radius - 7) / 10)
+        * (1 - smooth((radius - 17) / 5))
+    )
     height = (1 + 0.514 * t) * (1 + 0.69 * cheek) * depth_growth(x)
+    # T05: the rear wing stays deep as it turns past the tree, then
+    # narrows to the same exposed 18 cm section visible in H14.
+    taper_end = WING_END if rear else 30
+    wing = smooth((radius - 22) / (taper_end - 22)) * (1 - smooth((radius - 37) / 13))
+    height += (0.80 - height) * wing
     return root, (x, y, z), 1 + 0.25 * t, height
 
 
@@ -246,6 +279,24 @@ def half_depth(spec, height):
     return spec.batten_half[1] * SECTION_DEPTH_FACTOR * height
 
 
+def near_rib_radius(radius):
+    """Keep all stations, with closer spacing on the first upsweep (T05/H14)."""
+    # Ease into and out of the close spacing over two metres, then
+    # give the length back before the next bearing. No change at the tree.
+    if radius <= 26.8 or radius >= 50:
+        return radius
+    t = radius - 26.8
+    if t < 2:
+        run = t * t / 4
+    elif t < 10:
+        run = t - 1
+    elif t < 12:
+        run = 10 - (12 - t) ** 2 / 4
+    else:
+        run = 10 * (1 - smooth((radius - 38.8) / 11.2))
+    return radius - 0.29 * run
+
+
 def station(x, axes):
     # Make space for the transverse arms. Redistribute the neighbouring
     # stations without deleting slats or stacking two at the same position.
@@ -257,7 +308,7 @@ def station(x, axes):
         shift = (middle - CENTRE_TROUGH) * min(
             radius / middle, (90 - radius) / (90 - middle)
         )
-        x = (1 if x >= 0 else -1) * (radius - shift)
+        x = (1 if x >= 0 else -1) * near_rib_radius(radius - shift)
     centre = min(axes, key=lambda v: abs(x - v))
     d = x - centre
     # At the central bearings both banks now terminate well below
