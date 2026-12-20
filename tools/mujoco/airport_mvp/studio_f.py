@@ -242,79 +242,32 @@ second_head = (*parts["column_0_3"]["pos"][:2], low)
 # S07, F03 and F04. This column reaches the ceiling between the
 # self-service aisle and the side gallery. The nearer one carries only
 # the short balcony. Keep the collar on the outermost skylight axis.
-aisle_axis = fx - 18
-aisle_seat = second_head[1] - 5.71
+aisle_axis, aisle_seat = roof_liner.aisle_post(fx, second_head[1])
 aisle_radius = 0.51
 
 
-def shoulder_start(x, opening):
-    """Where the straight track joins the flared rim on this axis."""
-    return second_head[1] if x == fx else opening - 3.823
-
-
-def throat(x, y, end, width):
-    # L04 and C05 show the last blade crossing the full opening.
-    # The shoulder belongs to the plaster beyond the blade, and a narrow
-    # rolled lip follows the curve into the slot along the column axis.
-    shoulder = y - shoulder_start(x, y)
-    for side in (-1, 1):
-        points, faces, labels = [], [], []
-        for i in range(42):
-            t = max(0, (i - 1) / 40)
-            yy = end - 0.06 if not i else y - shoulder * t
-            w = 0.178 + (width - 0.078) * (0.5 + 0.5 * cos(pi * t))
-            profile = (
-                (w - 0.057, 0.006),
-                (w - 0.057, -0.048),
-                (w - 0.026, -0.068),
-                (w + 0.027, -0.068),
-                (w + 0.063, -0.027),
-                (w + 0.066, 0.009),
-            )
-            start = len(points)
-            center = x
-            if x == fx:
-                center += (second_head[0] - x) * (0.5 - 0.5 * cos(pi * t))
-            points.extend((center + side * dx, yy, low + dz) for dx, dz in profile)
-            if i:
-                for k, label in enumerate((0, 1, 1, 1, 0)):
-                    a = start + k
-                    m = len(profile)
-                    faces.append((a, a + 1, a + 1 - m, a - m))
-                    labels.append(label)
-        mesh = bpy.data.meshes.new("Rolled edge")
-        mesh.from_pydata(points, [], faces)
-        for key in ("Satin lip", "Cove enamel"):
-            mesh.materials.append(material(key))
-        for f, index in zip(mesh.polygons, labels, strict=True):
-            f.material_index = index
-            if side > 0:
-                f.flip()
-            f.use_smooth = True
-        mesh.update()
-        place("Folded cheek", mesh, (0, 0, 0))
-        # The F recess already turns at the second drum.
-        if x == fx:
-            continue
-        length = y - shoulder
-        block(
-            "Apron bead",
-            (x + side * 0.178, length * 0.5, low - 0.043),
-            (0.054, length, 0.05),
-            "Cove enamel",
-        )
-    if x != fx:
-        spans = [(0.0, y)]
-        if x == aisle_axis:
-            spans = [(0.0, aisle_seat - 0.55), (aisle_seat + 0.55, y)]
-        for start, stop in spans:
-            assert stop > start
-            block(
-                "Apron seam",
-                (x, (start + stop) * 0.5, low - 0.02),
-                (0.242, stop - start, 0.049),
-                "Plaster return",
-            )
+def folded_cheek(rows):
+    """One pressed trim strip. Rows run across the profile, then along the outline."""
+    s = len(rows[0])
+    assert s > 1 and all(len(row) == s for row in rows), "ragged return rows"
+    points = [tuple(p) for row in rows for p in row]
+    # Across a row, then along rows: the quad normal faces down.
+    faces = [
+        (a, a + 1, a + 1 + s, a + s)
+        for r in range(len(rows) - 1)
+        for a in range(r * s, r * s + s - 1)
+    ]
+    mesh = bpy.data.meshes.new("Folded cheek")
+    mesh.from_pydata(points, [], faces)
+    mesh.materials.append(material("Cove enamel"))
+    mesh.update()
+    for f in mesh.polygons:
+        f.use_smooth = True
+    # Longitudinal edges join one row to the next. Sharp there keeps the profile
+    # crisp while shading stays smooth along the length.
+    for e in mesh.edges:
+        e.use_edge_sharp = abs(e.vertices[0] - e.vertices[1]) == s
+    place("Folded cheek", mesh, (0, 0, 0))
 
 
 def neck(x, y, side, width, span, *, level=low, flare=None):
@@ -403,6 +356,8 @@ def liner():
         ob = block(label, pos, dims, finish)
         if tilt:
             ob.rotation_quaternion = Quaternion((1, 0, 0), tilt)
+    for rows in roof["returns"]:
+        folded_cheek(rows)
     for rings in roof["sockets"]:
         well_socket(rings)
     for well in roof["wells"]:
@@ -411,22 +366,6 @@ def liner():
         mid = (y + end) / 2
         length = end - y
         corner = roof_liner.CORNER
-        throat(x, y, end, width)
-        span = min(80 - end - 0.05, 7.16)
-        # Stop the broad end return before the bearing at the F tail.
-        # Continue its centre seam across the adjoining liner.
-        if x == fx:
-            neck(x, end, 1, width, span, flare=0.69)
-        else:
-            neck(x, end, 1, width, span)
-        if end + span < 79.92:
-            distance = 80.0 - end - span
-            block(
-                "Recess",
-                (x, end + span + distance / 2, low - 0.016),
-                (0.253, distance, 0.039),
-                "Plaster return",
-            )
         for j, (sx, sy) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1))):
             centre = (x + sx * (width - corner), mid + sy * (length * 0.5 - corner), 0)
             a = (j + 1) * pi / 2
@@ -476,7 +415,7 @@ shaft_radii = roof_liner.column_radii(parts)
 def track_end(x):
     opening, _ = well_stations[x]
     # F has a separate joint running from the desk to the second column.
-    end = fy if x == fx else shoulder_start(x, opening)
+    end = fy if x == fx else roof_liner.shoulder_start(x, opening, fx, second_head[1])
     assert 0 < end < opening
     return end
 

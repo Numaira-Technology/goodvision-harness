@@ -23,6 +23,7 @@ def prepare(layout, output, cache):
     if roof:
         roof.pop("boxes")
         roof.pop("sockets")
+        roof.pop("returns")
     by_screen = {}
     queue = {
         obj["name"]: [obj["pos"], obj["size"]]

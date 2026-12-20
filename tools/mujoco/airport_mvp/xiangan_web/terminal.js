@@ -66,7 +66,7 @@ function interiorRoof(source,liner){
     'Well cheek':[.21,.228,.243],'Shadow line':[.075,.075,.072],'Shadow reveal':[.091,.092,.097],
     'Pearl':[.621,.588,.56],ceiling:[.856,.826,.791]};
   liner.boxes.forEach(([label,pos,dims,finish,tilt],i)=>{
-    const panel=label==='Apron liner',pane=label==='Clerestory glass'||label==='Entrance glazing';
+    const panel=['Apron liner','Apron bead','Apron seam','Recess'].includes(label),pane=label==='Clerestory glass'||label==='Entrance glazing';
     const well=panel?null:liner.wells.find(w=>abs(w.x-pos[0])<=w.half+.01);
     const material='liner_'+finish;
     layout.materials[material]??={rgb:tones[finish]??[1,1,1],opacity:pane ? .2 : 1,
@@ -1121,11 +1121,26 @@ function foldedRoof(liner){
     return [left,right];
   }
   const groups=new Map();
-  for(const p of visualParts){
-    if(!p.liner)continue;
+  const groupOf=p=>{
     const look=layout.materials[p.material],shader=lookOf(p,look);
     if(!groups.has(shader))groups.set(shader,{positions:[],colors:[],uv:[],members:[]});
-    const g=groups.get(shader);
+    return [groups.get(shader),look];
+  };
+  // Triangulate convex polygons into a group, raising each vertex on the roof folds.
+  const emit=(g,look,p,faces)=>{
+    for(const poly of faces){
+      for(let j=2;j<poly.length;j++){
+        for(const v of [poly[0],poly[j-1],poly[j]]){
+          const dz=p.joinHeight!==undefined&&v.y>liner.depth+.001?p.joinHeight:rise(v);
+          g.positions.push(v.x,v.y,v.z+dz);g.colors.push(...look.rgb);g.uv.push(...(p.u||[0,1]));
+        }
+        g.members.push(p);
+      }
+    }
+  };
+  for(const p of visualParts){
+    if(!p.liner)continue;
+    const [g,look]=groupOf(p);
     const [a,b,c]=p.size,[w,x,y,z]=p.quat;
     const spin=new T.Quaternion(x,y,z,w),centre=V(...p.pos);
     const corners=Array.from({length:8},(_,i)=>V(i&1?a:-a,i&2?b:-b,i&4?c:-c).applyQuaternion(spin).add(centre));
@@ -1134,13 +1149,21 @@ function foldedRoof(liner){
       const extent=a*abs(q[0])+(b+c)*abs(q[1]);
       if(abs(plane(q,centre))<extent)faces=faces.flatMap(poly=>split(poly,q));
     }
-    for(const poly of faces){
-      for(let j=2;j<poly.length;j++){
-        for(const v of [poly[0],poly[j-1],poly[j]]){
-          const dz=p.joinHeight!==undefined&&v.y>liner.depth+.001?p.joinHeight:rise(v);
-          g.positions.push(v.x,v.y,v.z+dz);g.colors.push(...look.rgb);g.uv.push(...(p.u||[0,1]));
+    emit(g,look,p,faces);
+  }
+  // Pressed trim strips: rows run across the profile, successive rows along the
+  // outline. A quad (across, then along) faces down, so keep its vertex order.
+  // The finish follows the liner ceiling panel.
+  const panel=visualParts.find(p=>p.liner&&p.class==='ceiling');
+  if(panel){
+    const [g,look]=groupOf(panel);
+    for(const rows of liner.returns||[]){
+      for(let r=0;r+1<rows.length;r++){
+        for(let i=0;i+1<rows[r].length;i++){
+          let faces=[[rows[r][i],rows[r][i+1],rows[r+1][i+1],rows[r+1][i]].map(v=>V(...v))];
+          for(const q of cuts)faces=faces.flatMap(poly=>split(poly,q));
+          emit(g,look,panel,faces);
         }
-        g.members.push(p);
       }
     }
   }

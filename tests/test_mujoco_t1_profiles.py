@@ -2237,3 +2237,85 @@ def test_second_trough_hangs_below_adjacent_crest():
             assert 6.7 <= level <= 7.25, (bank, side, level)
             assert 4.7 <= distance <= 5.2, (bank, side, distance)
             assert crest - level >= 4, (bank, side, crest, level)
+
+
+def test_oar_returns_are_mirrored_downward_lips_clear_of_the_glazing():
+    roof = importlib.import_module("roof_liner")
+    rng = random.Random(7)
+    h = t1.SCENE.hall(rng)
+    t1.SCENE.build(h, rng, demo)
+    parts = {o["name"]: o for o in h.objects}
+    spec = roof.apron(parts)
+    fx = parts["island_5_pod_wall"]["pos"][0]
+    second_y = parts["column_0_3"]["pos"][1]
+    wells, meshes = spec["wells"], spec["returns"]
+    assert len(wells) == 13 and len(meshes) == 26
+    top = roof.HEIGHT
+    seams = [
+        (pos, dims)
+        for name, pos, dims, _, _ in spec["boxes"]
+        if name in {"Apron seam", "Apron bead"}
+    ]
+    assert seams
+    near, far = spec["entrance"]
+    for (_, y, _), (_, length, _) in seams:
+        assert y + length / 2 <= near + 1e-6 or y - length / 2 >= far - 1e-6
+    for w, neg, pos in zip(wells, meshes[::2], meshes[1::2], strict=True):
+        x, short = w["x"], w["x"] == fx
+        start = second_y if short else w["y"] - 3.823
+        tail = min(w["end"] + (0.69 if short else 3.2), roof.DEPTH)
+        ys = [row[0][1] for row in neg]
+        assert all(a < b for a, b in itertools.pairwise(ys))
+        assert ys[0] == pytest.approx(start) and ys[-1] == roof.DEPTH
+        assert any(t == pytest.approx(tail) for t in ys)
+        for left, right in zip(neg, reversed(pos), strict=True):
+            mirrored = [(2 * x - u, v, z) for u, v, z in left]
+            assert list(itertools.chain(*right)) == pytest.approx(
+                list(itertools.chain(*mirrored))
+            )
+            assert left[0][0] - left[-1][0] == pytest.approx(0.14)
+            assert left[0][2] > top and left[-1][2] > top
+            assert min(p[2] for p in left) == pytest.approx(top - 0.20)
+        widths = [x - row[0][0] for row in neg]
+        assert widths[-1] == pytest.approx(roof.COURT_TRACK_HALF - 0.07)
+        assert 0.18 < roof.COURT_TRACK_HALF / w["half"] < 0.30
+        assert widths[0] < 0.15
+        head = ys.index(w["y"])
+        end = ys.index(w["end"])
+        assert 1 < head < end < len(ys) - 2
+        assert all(a < b for a, b in itertools.pairwise(widths[: head + 1]))
+        assert all(a >= b - 1e-8 for a, b in itertools.pairwise(widths[end:]))
+        assert widths[head] == pytest.approx(widths[end])
+        # The quad (r, c), (r, c+1), (r+1, c+1), (r+1, c) faces down.
+        for mesh in (neg, pos):
+            for r0, r1 in itertools.pairwise(mesh):
+                assert math.dist(r0[0], r1[0]) > 1e-4
+                for c in range(len(r0) - 1):
+                    a = [q - p for p, q in zip(r0[c], r0[c + 1], strict=True)]
+                    b = [q - p for p, q in zip(r0[c], r1[c], strict=True)]
+                    n = (
+                        a[1] * b[2] - a[2] * b[1],
+                        a[2] * b[0] - a[0] * b[2],
+                        a[0] * b[1] - a[1] * b[0],
+                    )
+                    assert math.hypot(*n) > 1e-9 and n[2] <= 1e-12
+        # No lip reaches into any light opening, and the glazing keeps its margin.
+        for mesh in (neg, pos):
+            for row in mesh:
+                for u, v, _ in row:
+                    for o in wells:
+                        if o["y"] < v < o["end"]:
+                            assert abs(u - o["x"]) >= o["half"] + (
+                                0.03 - 1e-9 if o is w else 0
+                            )
+
+
+def test_oar_returns_reject_invalid_spans():
+    roof = importlib.import_module("roof_liner")
+    good = dict(x=0, y=20, end=60, half=2)
+    assert len(roof.oar_returns([good], 9, 5)) == 2
+    for bad in (dict(y=3), dict(end=80), dict(end=10), dict(half=0)):
+        with pytest.raises(ValueError):
+            roof.oar_returns([dict(good, **bad)], 9, 5)
+    with pytest.raises(ValueError):
+        roof.oar_returns([dict(good, x=9)], 9, 20)

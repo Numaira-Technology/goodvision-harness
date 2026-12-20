@@ -164,6 +164,101 @@ def entrance_axes(parts, section):
     return axes if axes and axes[0] == -span and axes[-1] == span else None
 
 
+# H02. Inferred pressed edge, metres out from the centre of the bead
+# and above the soffit. The small step on each side catches grazing light.
+TRACK_HALF = 0.178
+# In H02 the neck on the timber side spans about 30% of the opening
+# in projection. It is nearer the lens, unlike the seam towards the doors.
+COURT_TRACK_HALF = 0.545
+_INNER_LIP = (
+    (-0.07, 0.006),
+    (-0.07, -0.080),
+    (-0.064, -0.094),
+    (-0.050, -0.100),
+    (-0.040, -0.100),
+    (-0.040, -0.185),
+    (-0.032, -0.200),
+)
+LIP = _INNER_LIP + tuple((-u, z) for u, z in reversed(_INNER_LIP))
+
+
+def shoulder_start(x, opening, fx, second_y):
+    # The track at F turns at the second column.
+    return second_y if x == fx else opening - 3.823
+
+
+def oar_returns(wells, fx, second_y):
+    """Two pressed lips per well as meshes of rows of (x, y, z), before folding.
+
+    Rows run outward in x. With rows ascending in y on the -x side and
+    descending on the +x side, across x along is downward on both sides.
+    """
+    samples = 20
+    meshes = []
+    for w in wells:
+        x, y, end, half = (w[k] for k in ("x", "y", "end", "half"))
+        short = x == fx
+        start = shoulder_start(x, y, fx, second_y)
+        tail = min(end + (0.69 if short else 3.2), DEPTH)
+        wide = half + 0.10
+        if not (0 <= start < y < end < tail <= DEPTH and wide > COURT_TRACK_HALF):
+            raise ValueError(f"Invalid oar return span at x={x}")
+        rows = []
+        for a, b, p, q in (
+            (start, y, TRACK_HALF, wide),
+            (end, tail, wide, COURT_TRACK_HALF),
+        ):
+            for k in range(samples + 1):
+                t = k / samples
+                rows.append((a + (b - a) * t, p + (q - p) * (1 - cos(pi * t)) / 2))
+        if tail < DEPTH:
+            rows.append((DEPTH, COURT_TRACK_HALF))
+        for side in (-1, 1):
+            ordered = rows if side < 0 else rows[::-1]
+            meshes.append(
+                [
+                    [(x + side * (c + u), r, HEIGHT + z) for u, z in LIP]
+                    for r, c in ordered
+                ]
+            )
+    return meshes
+
+
+def aisle_post(fx, second_y):
+    return fx - 18, second_y - 5.71
+
+
+def front_track(block, x, y, entrance, fx, second_y):
+    low = HEIGHT
+    aisle_axis, aisle_seat = aisle_post(fx, second_y)
+    if x == fx:
+        return
+    stop = shoulder_start(x, y, fx, second_y)
+    spans = [(0.0, stop)]
+    if entrance:
+        spans = [(0.0, entrance[0]), (entrance[1], stop)]
+    for start, end in spans:
+        if end <= start:
+            continue
+        for side in (-1, 1):
+            block(
+                "Apron bead",
+                (x + side * TRACK_HALF, (start + end) / 2, low - 0.043),
+                (0.054, end - start, 0.05),
+                "Cove enamel",
+            )
+        runs = [(start, end)]
+        if x == aisle_axis and start < aisle_seat < end:
+            runs = [(start, aisle_seat - 0.55), (aisle_seat + 0.55, end)]
+        for a, b in runs:
+            block(
+                "Apron seam",
+                (x, (a + b) / 2, low - 0.02),
+                (0.242, b - a, 0.049),
+                "Plaster return",
+            )
+
+
 def apron(parts):
     """Build only for the complete T1 check-in block. Older USDs keep their roof."""
     required = ["island_5_pod_wall", "column_0_3", "column_2_1", "island_5_carpet_tail"]
@@ -289,8 +384,16 @@ def apron(parts):
         slab(ix0, ix1, bottom, iy0)
         slab(ix0, ix1, iy1, top)
 
+    entrance = (ENTRANCE_START, ENTRANCE_END) if axes else None
     for well in wells:
         x, y, end, width, posts = (well[k] for k in ("x", "y", "end", "half", "posts"))
+        front_track(block, x, y, entrance, fx, second_y)
+        block(
+            "Recess",
+            (x, (end + DEPTH) / 2, low - 0.016),
+            (0.253, DEPTH - end, 0.039),
+            "Plaster return",
+        )
         length = end - y
         mid = (y + end) / 2
         panel(cursor, x - width, 0, DEPTH)
@@ -449,6 +552,7 @@ def apron(parts):
                 )
     return dict(
         sockets=sockets,
+        returns=oar_returns(wells, fx, second_y),
         height=HEIGHT,
         depth=DEPTH,
         wells=wells,
@@ -461,7 +565,7 @@ def apron(parts):
         cuts=CUTS + datum_cuts(section, transition),
         transition=transition,
         datum=section,
-        entrance=(ENTRANCE_START, ENTRANCE_END) if axes else None,
+        entrance=entrance,
     )
 
 
