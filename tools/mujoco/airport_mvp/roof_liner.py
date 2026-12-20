@@ -27,9 +27,9 @@ RAIL_AIR = 0.008
 ALUMINIUM = (0.405, 0.412, 0.425)
 
 
-# H02 and H04. Estimated drop of the suspended centre relative to the
+# H01, H02 and H04. Estimated drop of the suspended centre relative to the
 # outside check-in rows. Leave the outer envelope and F/E bays untouched.
-CENTRAL_DROP = 2.18
+CENTRAL_DROP = 3.02
 
 # 02:27 glass-rail look-back. Estimated, not surveyed. Continuous
 # lateral daylight strip at the entrance, y range and half length in x.
@@ -353,38 +353,39 @@ def apron(parts):
         if not rows:
             return None
         rib = rows[0]
-        y = max(17, rib["pos"][1] - rib["size"][1] + 0.5)
-        end = min(79.37, rib["pos"][1] + rib["size"][1] + 4.1)
-        # Preserve all thirteen axes visible in the overhead photograph.
-        if abs(x) == 90:
-            y = second_y + 4.462
-            end = 77.19
-        if x == fx:
-            # F01/F02. Shorten the short well to leave a solid bearing
-            # over the tail instead of passing a column through the fins.
-            y = second_y + 3.15
-            end = rear_y - 0.94
-        if abs(x) == 72:
-            y = 47.49
-            end = 79.24
-        # The upper tracking shot still shows the ends beyond the
-        # first bay. Extend the reveal on the same thirteen axes.
-        if abs(x) <= 72:
-            end = 72.47 + 4.11 * (x / 72.0) ** 2
-        if abs(x) < 55:
-            y += 6.17 * (1 - (x / 55) ** 2)
-            # V12. The flared ends project well above the curtain wall.
-            y += (4.15, 5.14, 6.42, 3.06)[abs(i)]
         width = 2.134 + 0.64 * max(0, 1 - (x / 58) ** 2)
+        if inner > 18 and abs(i) <= 2:
+            # H11 shows three staggered mouths in front of the enquiry mast.
+            # H02 constrains the opposite ends at the rear column seats.
+            y = BAY_LINE - 12.4 + 1.1 * abs(i)
+            end = parts["column_2_3"]["pos"][1] - 2.5 + 0.3 * abs(i)
+            width *= 0.86
+        else:
+            y = max(17, rib["pos"][1] - rib["size"][1] + 0.5)
+            end = min(79.37, rib["pos"][1] + rib["size"][1] + 4.1)
+            # Preserve all thirteen axes visible in the overhead photograph.
+            if abs(x) == 90:
+                y = second_y + 4.462
+                end = 77.19
+            if x == fx:
+                # F01/F02. Shorten the short well to leave a solid bearing
+                # over the tail instead of passing a column through the fins.
+                y = second_y + 3.15
+                end = rear_y - 0.94
+            if abs(x) == 72:
+                y = 47.49
+            # The upper tracking shot still shows the ends beyond the
+            # first bay. Extend the reveal on the same thirteen axes.
+            if abs(x) <= 72:
+                end = 72.47 + 4.11 * (x / 72.0) ** 2
+            if abs(x) < 55:
+                y += 6.17 * (1 - (x / 55) ** 2)
+                # V12. The flared ends project well above the curtain wall.
+                y += (4.15, 5.14, 6.42, 3.06)[abs(i)]
         if end - y < 3.0:
             continue
 
         # Leave the throat beyond the first column at the entrance.
-        if inner > 18 and abs(i) <= 2:
-            # The rear bearing is just beyond the flared lip. Anchor the
-            # three central mouths to that row, leaving the collar solid.
-            end = parts["column_2_3"]["pos"][1] - 2.5 + 0.3 * abs(i)
-            width *= 0.86
         if abs(x) == inner:
             y = max(y, parts["column_2_1"]["pos"][1] + 0.937)
         shafts = {cy: r for (cx, cy), r in radii.items() if abs(cx - x) < 0.01}

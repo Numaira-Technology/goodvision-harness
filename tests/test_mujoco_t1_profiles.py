@@ -2462,3 +2462,63 @@ def test_tilted_blades_clear_rails_and_columns_in_every_well():
             top <= rail_low + tol
             and rail_top <= min(b[1][2] - b[2][2] / 2 for b in rafters) + tol
         )
+
+
+def test_inner_skylight_mouths_in_h11_and_return_depth_in_h01():
+    rng = random.Random(7)
+    h = t1.SCENE.hall(rng)
+    t1.SCENE.build(h, rng, demo)
+    parts = {o["name"]: o for o in h.objects}
+    roof = importlib.import_module("roof_liner")
+    spec = roof.apron(parts)
+    rim = importlib.import_module("timber_court").recorded_rim(parts, False)
+    wells = {w["x"]: w for w in spec["wells"]}
+
+    def roof_z(x, y):
+        return (
+            roof.HEIGHT
+            + roof.rise(x, y)
+            + roof.offset(x, spec["datum"], y, spec["transition"])
+        )
+
+    # H11: level eye (x0, 25.73, 1.55), 1000 px wide, f = 382.5, horizon 345.
+    def level(x, y, z):
+        d = y - 25.73
+        return 500 + 382.5 * x / d, 345 + 382.5 * (1.55 - z) / d
+
+    near = {
+        x: level(x, wells[x]["y"], roof_z(x, wells[x]["y"]))
+        for x in (-27, -13.5, 0, 13.5, 27)
+    }
+    assert near[0][1] == pytest.approx(57, abs=14)
+    assert all(near[x][1] == pytest.approx(90, abs=15) for x in (-13.5, 13.5))
+    assert 2 * wells[0]["half"] * 382.5 / (wells[0]["y"] - 25.73) == pytest.approx(
+        148, abs=14
+    )
+    for side in (-1, 1):
+        assert wells[0]["y"] < wells[side * 13.5]["y"] < wells[side * 27]["y"]
+        assert not 0 <= near[side * 27][0] <= 1000
+
+    # H01. Pixel scale and principal point cancel in the ratio.
+    yaw = math.atan2(-0.3984, 0.838)
+    tilt = math.atan2(0.3729, math.hypot(0.3984, 0.838))
+
+    def cam(point):
+        x, y, z = point
+        x, y, z = x + 9.05, y - 39.73, z - 1.60
+        forward = x * math.sin(yaw) + y * math.cos(yaw)
+        depth = forward * math.cos(tilt) + z * math.sin(tilt)
+        return (
+            (x * math.cos(yaw) - y * math.sin(yaw)) / depth,
+            (forward * math.sin(tilt) - z * math.cos(tilt)) / depth,
+        )
+
+    w = wells[-13.5]
+    z = roof_z(w["x"], w["end"])
+    left, far, right_pt = (
+        cam((w["x"] + s, w["end"], z)) for s in (-w["half"], 0, w["half"])
+    )
+    ratio = (cam(rim(w["x"]))[1] - far[1]) / (right_pt[0] - left[0])
+    # About 0.35 in the photo. Guard against returning to 0.87 while
+    # retaining the reverse-view H04 column and glazing constraints.
+    assert 0.28 <= ratio <= 0.73, ratio
