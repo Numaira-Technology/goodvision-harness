@@ -148,11 +148,15 @@ def rim(x, rear, axis, length=125.0):
         # overfill T13 and T01. Ease out only the central run (estimates).
         ty = axis - 10.55 + 0.22 * ramp
         tz = 16.45 + 0.27 * ramp
-    return (
-        x,
-        ty + (bearing[1] - ty) * fade,
-        tz + (bearing[2] - tz) * fade,
-    )
+    y = ty + (bearing[1] - ty) * fade
+    z = tz + (bearing[2] - tz) * fade
+    if not rear:
+        # H01/H11: keep the tip line level up to the flanking wells.
+        # Fade before the bearing to retain the T01 taper.
+        blend = smooth((ax - 7) / 7) * smooth((20 - ax) / 6)
+        y -= 1.5 * blend
+        z += (tz - z) * blend
+    return x, y, z
 
 
 def _bearing_profile(x, rear, axis, length=125.0):
@@ -678,6 +682,7 @@ def returns(parts, *, legacy=False):
     )
     panels = []
     section = roof_liner.datum(parts)
+    ridges, _, _ = roof_liner.recorded_planes(parts)
     for rear in (False, True):
         outer = axis - 23.952
         if rear:
@@ -690,7 +695,7 @@ def returns(parts, *, legacy=False):
                 GALLERY_SEAM_Z
                 if rear
                 else roof_liner.HEIGHT
-                + roof_liner.rise(x, outer)
+                + roof_liner.rise(x, outer, ridges=ridges)
                 + roof_liner.offset(x, section)
             )
             lip = DECK - 0.17 if abs(x) <= 125 else level + 0.23

@@ -269,7 +269,13 @@ def court_tracks(apron, panels):
                 raise ValueError(f"Rim y={edge:.3f} at x={x:.3f} is before outer")
             dz = z - apron["height"]
             folded.append(
-                (x, depth, z + rise(x, depth) + offset(x, section, depth, transition))
+                (
+                    x,
+                    depth,
+                    z
+                    + rise(x, depth, ridges=apron["ridges"])
+                    + offset(x, section, depth, transition),
+                )
             )
             wall.append((x, outer, h + dz))
             rim.append((x, edge, level + dz))
@@ -351,6 +357,7 @@ def apron(parts):
     if not all(key in parts for key in required):
         return None
     section = datum(parts)
+    ridges, limits, cuts = recorded_planes(parts)
     axes = entrance_axes(parts, section)
     # The straight edge seen along the facade should stay level. Reach
     # the lower central soffit before the first flared well.
@@ -391,7 +398,9 @@ def apron(parts):
             # H02 constrains the opposite ends at the rear column seats.
             y = BAY_LINE - 12.4 + 1.1 * abs(i)
             end = parts["column_2_3"]["pos"][1] - 2.5 + 0.3 * abs(i)
-            width *= 0.86
+            # H01 shows a wider end at the flanking wells. In H11 their
+            # near openings are about as wide in frame as the central one.
+            width *= 0.97 if abs(i) == 1 and ridges == RIDGES else 0.86
         else:
             y = max(17, rib["pos"][1] - rib["size"][1] + 0.5)
             end = min(79.37, rib["pos"][1] + rib["size"][1] + 4.1)
@@ -664,9 +673,9 @@ def apron(parts):
         aluminium=ALUMINIUM,
         suspension=support,
         centre=CENTRE_FRACTION,
-        ridges=RIDGES,
-        limits=LIMITS,
-        cuts=CUTS + datum_cuts(section, transition),
+        ridges=ridges,
+        limits=limits,
+        cuts=cuts + datum_cuts(section, transition),
         transition=transition,
         datum=section,
         entrance=entrance,
@@ -688,7 +697,7 @@ def split_pane(x, width, wells, fraction):
             yield axis + sign * (a + b) / 2, b - a, shade
 
 
-def fold_planes():
+def fold_planes(*, raised=True):
     front = FRONT
     pitch = PITCH
     # T13. Preserve a shallow central field. Outboard of the first
@@ -707,9 +716,18 @@ def fold_planes():
         return (sign * crossfall, slope, c)
 
     hips = [hip(-1, east_slope), hip(1, west_slope)]
+    # H04 and H11 show the tail row rising above the enquiry mast.
+    # Pivot here to keep the front wells and the outer islands in place.
+    extra = 0.043
+    centre = (0, pitch + extra, -pitch * front - extra * BAY_LINE)
     candidates = [middle, *shoulders]
+    if raised:
+        candidates.append(centre)
     bounds_planes = [limit, *hips]
     cuts = candidates + bounds_planes
+    if raised:
+        for plane in (middle, *shoulders):
+            cuts.append(tuple(a - b for a, b in zip(centre, plane, strict=True)))
     for plane in candidates:
         for other in bounds_planes:
             cuts.append(tuple(a - b for a, b in zip(plane, other, strict=True)))
@@ -723,9 +741,21 @@ def fold_planes():
 RIDGES, LIMITS, CUTS = fold_planes()
 
 
-def rise(x, y):
+def recorded_planes(parts):
+    # Earlier recordings have a shorter centre pier. Raising the soffit above
+    # its recorded head would leave an air gap at the end of the island.
+    pier = parts.get("centre_pier")
+    if pier:
+        x, y, z = pier["pos"]
+        underside = HEIGHT + rise(x, y) + offset(x, datum(parts))
+        if z + pier["size"][1] >= underside:
+            return RIDGES, LIMITS, CUTS
+    return fold_planes(raised=False)
+
+
+def rise(x, y, *, ridges=RIDGES):
     def height(plane):
         a, b, c = plane
         return a * x + b * y + c
 
-    return max(0, min(max(map(height, RIDGES)), *map(height, LIMITS)))
+    return max(0, min(max(map(height, ridges)), *map(height, LIMITS)))

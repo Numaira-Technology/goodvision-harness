@@ -4655,7 +4655,7 @@ def roof_folds():
     # Parallel oars in plan. The soffit rises toward the central timber light.
     # Fold heights are a model hypothesis from the F02/F04 and long-aisle views.
     front = apron_start
-    candidates, bounds_planes, _ = roof_liner.fold_planes()
+    candidates, bounds_planes = apron_spec["ridges"], apron_spec["limits"]
     section = apron_spec["datum"]
     cuts = apron_spec["cuts"]
 

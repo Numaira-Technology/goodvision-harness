@@ -470,6 +470,27 @@ def test_inner_roof_on_recorded_axes():
         else:
             assert py == 68
     assert spec["datum"] == (30, 51, roof.CENTRAL_DROP)
+    assert spec["ridges"] == roof.RIDGES
+    pier = parts["centre_pier"]
+    x, y, z = pier["pos"]
+    seat = roof.HEIGHT + roof.rise(x, y) - roof.CENTRAL_DROP
+    assert z + pier["size"][1] == pytest.approx(seat + 0.25, abs=0.002)
+    earlier = {**parts, "centre_pier": dict(pier, pos=(x, y, z - 1.1))}
+    old = roof.apron(earlier)
+    assert old["ridges"] == roof.fold_planes(raised=False)[0]
+    assert old["cuts"] != spec["cuts"]
+    # H11: all three inner mouths span roughly 150 px at 1000 px wide,
+    # even though the side pair starts further from the camera.
+    previous = {w["x"]: w["half"] for w in old["wells"]}
+    for well in spec["wells"]:
+        axis = well["x"]
+        if abs(axis) <= 13.5:
+            width = 2 * well["half"] * 382.5 / (well["y"] - 25.73)
+            assert width == pytest.approx(150, abs=12)
+        if abs(axis) == 13.5:
+            assert well["half"] > previous[axis]
+        else:
+            assert well["half"] == previous[axis]
     for x in (0, 27, 30, 40.5, 51, 54, 90):
         assert roof.offset(x, spec["datum"]) == roof.offset(-x, spec["datum"])
         if x >= 51:
@@ -2689,3 +2710,58 @@ def test_f_tail_pier_geometry():
     del parts["f_tail_pier"]
     assert roof.tail_pier(parts) == pytest.approx((t1.F_X - 1.52, tail - 0.345, 0.538))
     assert wells(parts) == base
+
+
+def test_central_ridge_lifts_the_check_in_strip_towards_the_timber_court():
+    # H04/H11 constrain the apparent height from opposite sides.
+    roof = importlib.import_module("roof_liner")
+    bay = roof.BAY_LINE
+    old, _, _ = roof.fold_planes(raised=False)
+
+    # Pivot at the bay line: entrance, enquiry seat and |x| >= 54 are unchanged.
+    for x in range(-108, 109, 6):
+        for y in [i * 2.5 for i in range(33)] + [bay]:
+            if y <= bay or abs(x) >= 54:
+                assert roof.rise(x, y) == pytest.approx(roof.rise(x, y, ridges=old)), (
+                    x,
+                    y,
+                )
+    assert roof.rise(0, 76.1) > roof.rise(0, 76.1, ridges=old) + 1
+    # Ceiling rows of the x = 0 and x = +-27 piers at y 76.1.
+    section = (30, 51, roof.CENTRAL_DROP)
+
+    def row(x, eye_y, eye_z, focal, horizon):
+        z = roof.HEIGHT + roof.rise(x, 76.1) + roof.offset(x, section)
+        return horizon - focal * (z - eye_z) / abs(76.1 - eye_y)
+
+    for x in (0, -27, 27):
+        # Horizon from the five floor seams at row 619; f = 500 px.
+        assert row(x, 125.45, 1.24, 500, 619) == pytest.approx(463, abs=7)
+        # Opposing view, 1000 px wide, f = 382.5 px.
+        assert row(x, 25.73, 1.55, 382.5, 344.83) == pytest.approx(236, abs=5)
+
+    # Between consecutive cut crossings the surface must be a single plane.
+    def check(point, lo, hi, crossings):
+        stops = sorted({lo, hi, *(t for t in crossings if lo < t < hi)})
+        for a, b in itertools.pairwise(stops):
+            if b - a < 1e-9:
+                continue
+            v0, v1 = roof.rise(*point(a)), roof.rise(*point(b))
+            for t in (0.25, 0.5, 0.75):
+                got = roof.rise(*point(a + (b - a) * t))
+                assert got == pytest.approx(v0 + (v1 - v0) * t, abs=1e-9), point(a)
+
+    for x in (-50, -27, -18, -5, 0, 12, 27, 40, 50, 54, 60):
+        check(
+            lambda y, x=x: (x, y),
+            50,
+            80,
+            [-(a * x + c) / b for a, b, c in roof.CUTS if abs(b) > 1e-12],
+        )
+    for y in (52, 60, 70, 80):
+        check(
+            lambda x, y=y: (x, y),
+            -60,
+            60,
+            [-(b * y + c) / a for a, b, c in roof.CUTS if abs(a) > 1e-12],
+        )
