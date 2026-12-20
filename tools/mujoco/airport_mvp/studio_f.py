@@ -4719,6 +4719,9 @@ def roof_folds():
                 "Folded cheek",
                 "Liner return",
                 "Reveal",
+                # A straight chord cuts across the rails at each roof fold.
+                "Daylight baffle",
+                "Well rafter",
                 "Mullion",
                 "Rim",
                 "Clerestory glass",

@@ -17,9 +17,13 @@ CLEAR = 0.647
 CORNER = 0.685
 DEPTH = 80.0
 CENTRE_FRACTION = 0.36
-# Working dimensions inferred from H01, H02 and L04. Keep the lower
-# edge near the longitudinal supports when varying the blade depth.
-BAFFLE_DEPTH = 0.155
+# H01 and T10 show the upper grid near the observer, but V02 shows
+# the baffles screening it further down the well. Dimensions estimated in m.
+BAFFLE_PITCH = 0.425
+BAFFLE_WIDTH = 0.077
+BAFFLE_DEPTH = 0.212
+BAFFLE_TILT = 0.037
+RAIL_AIR = 0.008
 ALUMINIUM = (0.405, 0.412, 0.425)
 
 
@@ -435,6 +439,16 @@ def apron(parts):
         slab(ix0, ix1, bottom, iy0)
         slab(ix0, ix1, iy1, top)
 
+    tilt = abs(BAFFLE_TILT)
+    half_y = (BAFFLE_WIDTH * cos(tilt) + BAFFLE_DEPTH * sin(tilt)) / 2
+    half_z = (BAFFLE_DEPTH * cos(tilt) + BAFFLE_WIDTH * sin(tilt)) / 2
+    # Every third blade shares its span with a 79 mm wide rafter.
+    half_y = max(half_y, 0.079 / 2)
+    blade_top = 0.1255 + BAFFLE_DEPTH / 2 + half_z
+    rail_z = blade_top + RAIL_AIR + 0.02
+    if rail_z + 0.02 > 0.865 - 0.099:
+        raise ValueError("Mullion rails reach the Well rafter")
+
     entrance = (ENTRANCE_START, ENTRANCE_END) if axes else None
     for well in wells:
         x, y, end, width, posts = (well[k] for k in ("x", "y", "end", "half", "posts"))
@@ -498,24 +512,25 @@ def apron(parts):
                 (0.259, length, 0.159),
                 "Shadow reveal",
             )
-        # T10 and the turn at F (227-228 s). Deeper transverse blades
-        # alternate with unobstructed sky. Keep the longitudinal rails
-        # beneath the tilted blade and clear of the collar on each post.
-        intervals = round(length / 0.461)
+        intervals = round(length / BAFFLE_PITCH)
         for n in range(1, intervals):
             d = n * length / intervals
-            r = max(0.0, corner - min(d, length - d))
+            # Measure from the blade edge nearest the end, not its centre.
+            edge = min(d, length - d) - half_y
+            if edge < 0.048:
+                raise ValueError(f"Baffle at {d:.3f} enters the well end")
+            r = max(0.0, corner - edge)
             span = width - corner + (corner**2 - r**2) ** 0.5
-            across = any(abs(y + d - post) < CLEAR + 0.061 for post in posts)
+            across = any(abs(y + d - post) < CLEAR + half_y for post in posts)
             segments = ((-span, -CLEAR), (CLEAR, span)) if across else ((-span, span),)
             for left, right in segments:
                 center = x + (left + right) * 0.5
                 block(
                     "Daylight baffle",
                     (center, y + d, low + 0.1255 + BAFFLE_DEPTH / 2),
-                    (right - left, 0.112, BAFFLE_DEPTH),
+                    (right - left, BAFFLE_WIDTH, BAFFLE_DEPTH),
                     "Aluminium aerofoil",
-                    0.037,
+                    BAFFLE_TILT,
                 )
                 if n % 3 == 0:
                     block(
@@ -528,11 +543,12 @@ def apron(parts):
         runs = list(between_posts(y, end, posts))
         for j in range(-5, 6):
             dx = j * width * 0.17
-            for start, stop in runs if abs(dx) < CLEAR + 0.017 else [(y, end)]:
+            rail_width = 0.041 if j % 3 == 0 else 0.027
+            for start, stop in runs if abs(dx) < CLEAR + rail_width / 2 else [(y, end)]:
                 block(
                     "Mullion",
-                    (x + dx, (start + stop) * 0.5, low + 0.089),
-                    (0.022 if j % 3 == 0 else 0.012, stop - start, 0.04),
+                    (x + dx, (start + stop) * 0.5, low + rail_z),
+                    (rail_width, stop - start, 0.04),
                     "Silver edge",
                 )
         for side in (-1, 1):

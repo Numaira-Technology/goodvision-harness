@@ -2386,3 +2386,79 @@ def test_court_tracks_rim_follows_changed_station():
     assert moved[0][0] == base[0][0]
     assert moved[0][-1][0][1] == pytest.approx(base[0][-1][0][1] + 1.0)
     assert moved[0][-1][0][2] == pytest.approx(base[0][-1][0][2] + 0.5)
+
+
+def test_tilted_blades_clear_rails_and_columns_in_every_well():
+    roof = importlib.import_module("roof_liner")
+    rng = random.Random(7)
+    hall = t1.SCENE.hall(rng)
+    t1.SCENE.build(hall, rng, demo)
+    spec = roof.apron({o["name"]: o for o in hall.objects})
+    assert len(spec["wells"]) == 13
+    tol, corner, tilt = 1e-6, roof.CORNER, roof.BAFFLE_TILT  # tilt in radians
+    w, d = roof.BAFFLE_WIDTH, roof.BAFFLE_DEPTH
+    # Full extents of the blade section after turning it about x.
+    ry = w * math.cos(tilt) + d * math.sin(tilt)
+    rz = w * math.sin(tilt) + d * math.cos(tilt)
+    for well in spec["wells"]:
+        x0, y0, half, posts = (well[k] for k in ("x", "y", "half", "posts"))
+        length = well["end"] - y0
+
+        def inside(label, well=well):
+            return [
+                b
+                for b in spec["boxes"]
+                if b[0] == label
+                and abs(b[1][0] - well["x"]) <= well["half"]
+                and well["y"] <= b[1][1] <= well["end"]
+            ]
+
+        blades, rails, rafters = map(
+            inside, ("Daylight baffle", "Mullion", "Well rafter")
+        )
+        assert blades and rails and rafters, x0
+        n = round(length / roof.BAFFLE_PITCH)
+        rows = {}
+        for _, (bx, by, _), dims, _, angle in blades:
+            assert (dims[1], dims[2], angle) == pytest.approx((w, d, tilt))
+            offset = by - y0
+            edge = min(offset, length - offset) - ry / 2
+            assert edge > 0
+            # Stay inside the rounded end and the square collar around each post.
+            r = max(0.0, corner - edge)
+            assert (
+                abs(bx - x0) + dims[0] / 2
+                <= half - corner + (corner**2 - r**2) ** 0.5 + tol
+            )
+            for post in posts:
+                gap = max(abs(bx - x0) - dims[0] / 2, abs(by - post) - ry / 2)
+                assert gap >= roof.CLEAR - tol, (x0, post)
+            rows.setdefault(round(offset, 6), []).append(
+                (bx - dims[0] / 2, bx + dims[0] / 2)
+            )
+        assert sorted(rows) == pytest.approx(
+            [k * length / n for k in range(1, n)], abs=1e-5
+        )
+        # Check a view along the pitch, relative to the local soffit.
+        # The near grille reads through the blades, distant rails disappear.
+        pitch = length / n
+        assert ry + rz < pitch < ry + 2 * rz
+        for _, (x, y, _), size, _, _ in rails:
+            for post in posts:
+                assert (
+                    max(abs(x - x0) - size[0] / 2, abs(y - post) - size[1] / 2)
+                    >= roof.CLEAR - tol
+                )
+        # Rows never overlap, and the sky between them stays plausibly open.
+        assert 0.2 < 1 - ry / (length / n) < 0.9
+        for spans in rows.values():
+            spans.sort()
+            assert all(a[1] <= b[0] + tol for a, b in itertools.pairwise(spans))
+            assert sum(right - left for left, right in spans) > 0.2 * 2 * half
+        top = max(b[1][2] + rz / 2 for b in blades)
+        rail_low = min(b[1][2] - b[2][2] / 2 for b in rails)
+        rail_top = max(b[1][2] + b[2][2] / 2 for b in rails)
+        assert (
+            top <= rail_low + tol
+            and rail_top <= min(b[1][2] - b[2][2] / 2 for b in rafters) + tol
+        )
