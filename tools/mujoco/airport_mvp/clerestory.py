@@ -26,8 +26,6 @@ def fit(panel, axis, deck, heads, *, datum=None, band=None):
     rows = panel["rows"]
     half = HALF_BAYS * PITCH
     crown = deck - 2.35
-    if any(z + 1.6 > crown for x, _, _, z, _ in rows if abs(x) <= half):
-        return panel
     sill = []
     for x, h, y, z, lip in rows:
         t = max(0, min(1, (half + 14 - abs(x)) / 14))
@@ -39,6 +37,10 @@ def fit(panel, axis, deck, heads, *, datum=None, band=None):
             u = max(0, min(1, (half - abs(x)) / 9))
             top += max(0, min(datum, crown - 1.0) - top) * u * u * (3 - 2 * u)
         sill.append((x, h, y, z, lip + (top - lip) * t * t * (3 - 2 * t)))
+
+    # The inner truss has to clear the finished sill, including the upstand.
+    if any(top + 1.6 > crown for x, _, _, _, top in sill if abs(x) <= half):
+        return panel
 
     def sill_at(x):
         i = bisect_left(sill, (x,))

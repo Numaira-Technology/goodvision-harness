@@ -151,11 +151,8 @@ def rim(x, rear, axis, length=125.0):
     y = ty + (bearing[1] - ty) * fade
     z = tz + (bearing[2] - tz) * fade
     if not rear:
-        # H01/H11: keep the tip line level up to the flanking wells.
         # Fade before the bearing to retain the T01 taper.
-        blend = smooth((ax - 7) / 7) * smooth((20 - ax) / 6)
-        y -= 1.5 * blend
-        z += (tz - z) * blend
+        y -= 1.5 * smooth((ax - 7) / 7) * smooth((20 - ax) / 6)
     return x, y, z
 
 
@@ -178,11 +175,14 @@ def _bearing_profile(x, rear, axis, length=125.0):
     # H03/H04: the inner tips cross the apron silhouette. Drop the
     # central sill below the apparent crest, retaining the wing pitches.
     lift -= (6.59 if rear else 3.71) * centre_weight(x)
-    return (
-        x,
-        axis + (1 if rear else -1) * reach * scale,
-        15.586 + (1.82 if rear else 2.55) * scale + lift,
-    )
+    z = 15.586 + (1.82 if rear else 2.55) * scale + lift
+    if not rear:
+        # The straight joint in H01 and H11 runs into the higher F04
+        # ceiling. Spread the change over two bays to avoid a second dip.
+        ax = abs(x)
+        target = 16.68 + 4.64 * smooth((ax - CENTRE_AXIS) / (72 - CENTRE_AXIS))
+        z = target + (z - target) * smooth((ax - 96) / 18)
+    return x, axis + (1 if rear else -1) * reach * scale, z
 
 
 def depth_growth(x):

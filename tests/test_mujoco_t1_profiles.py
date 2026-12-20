@@ -7,6 +7,7 @@ import itertools
 import json
 import math
 import random
+import statistics
 import sys
 from pathlib import Path
 
@@ -2765,3 +2766,52 @@ def test_central_ridge_lifts_the_check_in_strip_towards_the_timber_court():
             60,
             [-(b * y + c) / a for a, b, c in roof.CUTS if abs(a) > 1e-12],
         )
+
+
+@pytest.mark.parametrize(
+    ("eye", "fwd", "lens", "width", "xs", "limit"),
+    [
+        ((-9.05, 39.73, 1.6), (-0.3984, 0.838, 0.3729), 17.03, 1728, range(-85, 1), 13),
+        ((0.0, 25.73, 1.55), (0.0, 1.0, 0.0), 13.77, 1500, range(-85, 86), 27),
+        (
+            (-102.372, 34.324, 1.799),
+            (0.26125, 0.96527, 0),
+            18.1395,
+            1664,
+            range(-100, -47),
+            18,
+        ),
+    ],
+    ids=["H01", "H11", "F04"],
+)
+def test_check_in_soffit_does_not_follow_the_wave_of_the_free_tips(
+    eye, fwd, lens, width, xs, limit
+):
+    # H01 and H11 show an almost straight joint. Include the side bays:
+    # flattening the centre alone pushed the kink into the F04 view.
+    hall = t1.SCENE.hall(random.Random(1))
+    t1.boat(hall)
+    court = importlib.import_module("timber_court")
+    at = court.recorded_rim({o["name"]: o for o in hall.objects}, False)
+    n = math.hypot(*fwd)
+    f = [c / n for c in fwd]
+    r = [f[1], -f[0], 0.0]  # f x z-up
+    rn = math.hypot(r[0], r[1])
+    r = [c / rn for c in r]
+    up = [
+        r[1] * f[2] - r[2] * f[1],
+        r[2] * f[0] - r[0] * f[2],
+        r[0] * f[1] - r[1] * f[0],
+    ]
+
+    def dot(a, b):
+        return sum(p * q for p, q in zip(a, b, strict=True))
+
+    k = lens * width / 36
+    pts = []
+    for x in xs:
+        d = [p - q for p, q in zip(at(x), eye, strict=True)]
+        pts.append((k * dot(d, r) / dot(d, f), -k * dot(d, up) / dot(d, f)))
+    slope, intercept = statistics.linear_regression(*zip(*pts, strict=True))
+    worst = max(abs(v - (intercept + slope * u)) for u, v in pts)
+    assert worst <= limit, worst
