@@ -637,15 +637,6 @@ for name, p in parts.items():
         if name == "entrance_sign_post":
             ob.location.z += 0.2605
             ob.scale.z *= 1 + 0.521 / 4.84
-    if (
-        name.startswith("island_")
-        and "_letter" in name
-        and not name.startswith("island_5_")
-    ):
-        axis = Vector(parts[name.split("_letter")[0] + "_letter_mount"]["pos"])
-        yaw = Quaternion(Z, -1.024)
-        ob.location = axis + yaw @ (ob.location - axis)
-        ob.rotation_quaternion = yaw @ ob.rotation_quaternion
     if not name.startswith("island_5_"):
         continue
     k = name[9:]
@@ -666,11 +657,6 @@ for name, p in parts.items():
         trim = ob.modifiers.new("Worktop edge", "BEVEL")
         trim.width = 0.002
         trim.segments = 2
-    if k.startswith("letter"):
-        pole = Vector(parts["island_5_letter_mount"]["pos"])
-        yaw = Quaternion(Z, -0.837)
-        ob.location = pole + yaw @ (ob.location - pole)
-        ob.rotation_quaternion = yaw @ ob.rotation_quaternion
     if k.startswith(("lamp_", "trim_")):
         ob.scale.xy = (0.28, 0.28)
     if p["class"] in ("stanchion", "queue_belt"):
@@ -788,26 +774,19 @@ for title in ("entrance_destination", "entrance_lounges"):
 
 
 def island_monogram():
-    rise, stroke, thickness, face_width, height = 0.049, 0.119, 0.757, 0.618, 1.083
+    stroke, face_width, height = 0.119, 0.618, 1.083
     # F01, F02: the vertical stem is close to one tenth of the height.
-    # Both freestanding faces stay on their original letter support.
-    board = scene.objects["island_5_letter"]
-    pole = scene.objects["island_5_letter_mount"]
-    board.location.z += rise
-    pole.location.z += rise / 2
-    pole.scale.z *= 1 + rise / (parts[pole.name]["size"][1] * 2)
-    board.scale.y *= thickness
+    # Poses and sizes come from the recorded signs (assets.Ring); only the
+    # decorative mesh is replaced here.
     carbon = simple("Display black", (0.006, 0.008, 0.011), 0.312)
     ink = simple("Backlit green", (0.178, 0.802, 0.029), 0.312, 0, 0.605)
     left, right = -face_width / 2, face_width / 2
     top, bottom = height / 2, -height / 2
     for name in ("face", "back"):
         sign = scene.objects["island_5_letter_" + name]
-        # The carrier is shared. Rotate each face's normal outwards.
-        normal = sign.rotation_quaternion @ Vector((0, -1, 0))
-        sign.location = board.location + normal * (
-            parts[board.name]["size"][1] * thickness
-        )
+        # The display's local -Y is its outer surface; bounds are the sign's own.
+        half_x, half_y, half_z = parts[sign.name]["size"]
+        outer = -half_y
         outline = [
             (left, bottom),
             (left + stroke, bottom),
@@ -821,15 +800,15 @@ def island_monogram():
             (left, top),
         ]
         verts = [
-            (x, -0.0006, z)
+            (x, outer, z)
             for x, z in (
-                (-0.699, -0.699),
-                (0.699, -0.699),
-                (0.699, 0.699),
-                (-0.699, 0.699),
+                (-half_x, -half_z),
+                (half_x, -half_z),
+                (half_x, half_z),
+                (-half_x, half_z),
             )
         ]
-        verts.extend((x, -0.0012, z) for x, z in outline)
+        verts.extend((x, outer - 0.0006, z) for x, z in outline)
         mesh = bpy.data.meshes.new("F lightbox")
         mesh.from_pydata(verts, [], [(0, 1, 2, 3), tuple(range(4, len(verts)))])
         mesh.materials.append(carbon)

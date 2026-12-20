@@ -24,7 +24,7 @@ from __future__ import annotations
 import itertools
 import math
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import assets
@@ -128,6 +128,8 @@ ISLAND = assets.CheckinIsland(
         rear_throw_m=2.5,
         z=(3.03, 3.68),
         letter_z_m=5.33,
+        # A-E blades, turned about their poles (was a studio_f.py transform).
+        letter_yaw_deg=math.degrees(-1.024),
         soffit_m=0.08,
         fascia_m=0.38,
         cables=0,
@@ -313,11 +315,26 @@ class XiangAnScene:
         boat(hall)
         oars(hall)
         for k, cx in enumerate(reversed(island_xs)):
+            island = ISLAND
+            if ISLAND_LETTERS[k] == "F":
+                # F only: a thinner blade (half depth 0.062, was 0.082) 0.049 m
+                # higher, turned -0.837 rad. The leading plane at 4.58 m with
+                # that depth keeps the carrier centre where 4.6 m / 0.082 had it.
+                island = replace(
+                    ISLAND,
+                    ring=replace(
+                        ISLAND.ring,
+                        letter_face_from_pod_m=4.58,
+                        letter_half_depth_m=0.062,
+                        letter_z_m=5.33 + 0.049,
+                        letter_yaw_deg=math.degrees(-0.837),
+                    ),
+                )
             assets.checkin_island(
                 hall,
                 k,
                 assets.Pose(cx, ISLAND_Y0),
-                ISLAND,
+                island,
                 ISLAND_LOOKS,
                 ISLAND_LETTERS[k],
             )

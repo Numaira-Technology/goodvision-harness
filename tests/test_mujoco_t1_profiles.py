@@ -1204,9 +1204,39 @@ def test_t1_island_clearances_and_shared_capsule_axes():
             )
         mount = parts[stem + "letter_mount"]
         letter = parts[stem + "letter"]
+        # Centre and half-length are each serialized to 0.001 m.
         assert mount["pos"][2] + mount["size"][1] == pytest.approx(
-            letter["pos"][2] - letter["size"][2]
+            letter["pos"][2] - letter["size"][2], abs=0.001001
         )
+        # Analytic pose of carrier, pole and both displays; F alone differs.
+        psi, want_z, depth, face = (
+            (-0.837, 5.33 + 0.049, 0.062, 4.58)
+            if i == 5
+            else (-1.024, 5.33, 0.082, 4.6)
+        )
+        assert letter["yaw_deg"] == pytest.approx(math.degrees(psi))
+        carrier_y = centre[1] - face + depth
+        # The carrier centre is the same for all six: 4.6 m plane, 0.082 m depth.
+        assert carrier_y == pytest.approx(centre[1] - 4.6 + 0.082)
+        assert letter["pos"] == pytest.approx([centre[0], carrier_y, want_z], abs=0.002)
+        assert letter["size"][1] == pytest.approx(depth, abs=0.001)
+        assert mount["pos"][:2] == pytest.approx(letter["pos"][:2], abs=0.001)
+        for side, name in ((-1, "letter_face"), (1, "letter_back")):
+            display = parts[stem + name]
+            assert display["yaw_deg"] == pytest.approx(
+                math.degrees(psi) + (0 if side < 0 else 180)
+            )
+            reach = side * (depth + 0.008)
+            assert display["pos"] == pytest.approx(
+                [
+                    centre[0] - reach * math.sin(psi),
+                    carrier_y + reach * math.cos(psi),
+                    want_z,
+                ],
+                abs=0.002,
+            )
+        defaults = importlib.import_module("assets.checkin").Ring()
+        assert (defaults.letter_yaw_deg, defaults.letter_half_depth_m) == (0.0, 0.082)
         for name, station in (("head", head), ("tail", tail)):
             end = parts[stem + "carpet_" + name]
             assert end["pos"][:2] == pytest.approx(

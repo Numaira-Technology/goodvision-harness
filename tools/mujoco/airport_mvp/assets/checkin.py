@@ -56,6 +56,10 @@ class Ring:
     letter_face_from_pod_m: float | None = 4.6
     letter_half_m: float = 0.75
     letter_z_m: float = 5.65
+    # The letter blade (service_fittings) turned about its pole, CCW from above.
+    # letter_face_from_pod_m is the station of the unrotated leading plane.
+    letter_yaw_deg: float = 0.0
+    letter_half_depth_m: float = 0.082
     tilt_deg: float = 0.0  # positive: top fixed, lower edge recedes
     well_width_m: float = 0.0  # clear width of the roof daylight well; 0 closed
 
@@ -1240,10 +1244,13 @@ def _ring(kit: Builder, spec: CheckinIsland, looks: IslandLooks, k, letter) -> N
         if spec.service_fittings:
             # F01/F02 show a thin illuminated blade. Keep the registered
             # leading plane, put the support directly below the actual blade.
+            depth = ring.letter_half_depth_m
+            yaw = math.radians(ring.letter_yaw_deg)
+            cy = face_y + depth
             kit.cylinder(
                 "letter_mount",
                 0,
-                face_y + 0.082,
+                cy,
                 0.068,
                 lz - half - z0,
                 ("steel", None),
@@ -1252,19 +1259,22 @@ def _ring(kit: Builder, spec: CheckinIsland, looks: IslandLooks, k, letter) -> N
             )
             kit.box(
                 "letter",
-                (0, face_y + 0.082, lz),
-                (half, 0.082, half),
+                (0, cy, lz),
+                (half, depth, half),
                 fixtures.DARK,
                 cls="sign",
+                yaw_deg=ring.letter_yaw_deg,
             )
             for side, name in ((-1, "letter_face"), (1, "letter_back")):
+                # Each display sits flush on the carrier, along its rotated normal.
+                reach = side * (depth + 0.008)
                 kit.box(
                     name,
-                    (0, face_y + 0.082 + side * 0.09, lz),
+                    (-reach * math.sin(yaw), cy + reach * math.cos(yaw), lz),
                     (half - 0.061, 0.008, half - 0.055),
                     ("display", looks.letter),
                     cls="sign",
-                    yaw_deg=0 if side < 0 else 180,
+                    yaw_deg=ring.letter_yaw_deg + (0 if side < 0 else 180),
                     screen=dict(
                         content="letter",
                         label=letter,
