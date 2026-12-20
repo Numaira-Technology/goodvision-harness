@@ -4825,6 +4825,12 @@ def liner_transition():
     # scalloped timber canopy. Follow the actual opening rather than the
     # rectangular edge of the low apron. Match the hips of roof_folds.
     panels = timber_court.returns(parts, legacy=not recorded_ridge)
+    # Already in world coordinates. Adding these before roof_folds doubles the slope.
+    tracks = data.get("court_tracks")
+    if tracks is None:
+        tracks = roof_liner.court_tracks(apron_spec, panels)
+    for rows in tracks:
+        folded_cheek(rows)
     for rear, panel in enumerate(panels):
         vertices = []
         faces = []

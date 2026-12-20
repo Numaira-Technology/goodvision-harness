@@ -6,6 +6,7 @@ geometry. H01/H02, L04 and T10 constrain the view from below.
 """
 
 import itertools
+from bisect import bisect_right
 from math import cos, pi, sin
 
 HEIGHT = 13.54
@@ -222,6 +223,56 @@ def oar_returns(wells, fx, second_y):
                 ]
             )
     return meshes
+
+
+def court_tracks(apron, panels):
+    """Extend each pressed lip from apron depth to the front boat rim.
+
+    Returns one strip of (x, y, z) rows per apron["returns"] mesh, in the same
+    row order as that mesh, so the strip continues it with the same winding.
+    """
+    if not apron or not panels:
+        return []
+    depth = apron["depth"]
+    outer, stations = panels[0]["outer"], panels[0]["rows"]
+    xs = [row[0] for row in stations]
+    if len(xs) < 2 or any(b <= a for a, b in itertools.pairwise(xs)):
+        raise ValueError("Panel stations must be at least two, ascending in x")
+    if outer < depth:
+        raise ValueError(f"Panel outer {outer} lies before apron depth {depth}")
+
+    def lerp(x):
+        """Outer h, rim y and rim z between the surrounding stations."""
+        if not xs[0] <= x <= xs[-1]:
+            raise ValueError(f"x={x} is outside the panel stations")
+        i = min(bisect_right(xs, x) - 1, len(xs) - 2)
+        t = (x - xs[i]) / (xs[i + 1] - xs[i])
+        a, b = stations[i], stations[i + 1]
+        return [p + (q - p) * t for p, q in zip(a[1:4], b[1:4], strict=True)]
+
+    section, transition = apron["datum"], apron["transition"]
+    strips = []
+    for mesh in apron["returns"]:
+        # Side -1 ends at apron depth, side +1 starts there.
+        at_end = mesh[-1][0][1] >= mesh[0][0][1]
+        join = mesh[-1 if at_end else 0]
+        if abs(join[0][1] - depth) > 1e-6:
+            raise ValueError(f"Lip mesh does not reach apron depth {depth}")
+        folded, wall, rim = [], [], []
+        for x, _, z in join:
+            h, edge, level = lerp(x)
+            if edge <= outer:
+                raise ValueError(f"Rim y={edge:.3f} at x={x:.3f} is before outer")
+            dz = z - apron["height"]
+            folded.append(
+                (x, depth, z + rise(x, depth) + offset(x, section, depth, transition))
+            )
+            wall.append((x, outer, h + dz))
+            rim.append((x, edge, level + dz))
+        # Equal outer and depth would make a zero-area row.
+        rows = [folded, wall, rim] if outer > depth else [folded, rim]
+        strips.append(rows if at_end else rows[::-1])
+    return strips
 
 
 def aisle_post(fx, second_y):

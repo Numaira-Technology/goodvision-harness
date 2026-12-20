@@ -30,14 +30,17 @@ def web(by_name, meta):
     """Join the timber bands in place; return the viewer's extra entries."""
     for key, joint in timber_court.band_joints(by_name).items():
         by_name[key]["join_y"] = joint
+    apron = roof_liner.apron(by_name)
+    panels = timber_court.returns(by_name)
     return {
         "exterior": {
             key: meta[f"goodvision:t1:{key}"]
             for key in t1_profile.SURFACE_KEYS
             if f"goodvision:t1:{key}" in meta
         },
-        "apron_liner": roof_liner.apron(by_name),
+        "apron_liner": apron,
         "bridge_soffit": gallery_court.soffit(),
         "court_portal": court_portal.portal(by_name),
-        "court_returns": timber_court.returns(by_name),
+        "court_returns": panels,
+        "court_tracks": roof_liner.court_tracks(apron, panels),
     }

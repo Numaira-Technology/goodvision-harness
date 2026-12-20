@@ -2319,3 +2319,70 @@ def test_oar_returns_reject_invalid_spans():
             roof.oar_returns([dict(good, **bad)], 9, 5)
     with pytest.raises(ValueError):
         roof.oar_returns([dict(good, x=9)], 9, 20)
+
+
+def _court_track_inputs():
+    rng = random.Random(7)
+    h = t1.SCENE.hall(rng)
+    t1.SCENE.build(h, rng, demo)
+    parts = {o["name"]: o for o in h.objects}
+    roof = importlib.import_module("roof_liner")
+    apron = roof.apron(parts)
+    panels = importlib.import_module("timber_court").returns(parts)
+    return roof, apron, panels
+
+
+def _track_normal(rows, i, j):
+    a, b, c = rows[i][j], rows[i + 1][j], rows[i][j + 1]
+    u = [q - p for p, q in zip(a, b, strict=True)]
+    v = [q - p for p, q in zip(a, c, strict=True)]
+    return [
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ]
+
+
+def test_court_tracks_continue_apron_lips():
+    roof, apron, panels = _court_track_inputs()
+    assert roof.court_tracks(None, panels) == [] == roof.court_tracks(apron, None)
+    strips = roof.court_tracks(apron, panels)
+    assert len(strips) == len(apron["returns"]) == 26
+    for mesh, strip in zip(apron["returns"], strips, strict=True):
+        ascending = mesh[-1][0][1] > mesh[0][0][1]
+        join = mesh[-1 if ascending else 0]
+        edge = strip[0 if ascending else -1]
+        assert [p[0] for p in edge] == [p[0] for p in join]
+        assert all(p[1] == pytest.approx(roof.DEPTH) for p in edge)
+        # One row per world y, moving away from the apron in the mesh's direction.
+        joined = mesh + strip[1:] if ascending else strip[:-1] + mesh
+        sign = 1 if ascending else -1
+        assert all(
+            sign * (b[0][1] - a[0][1]) > 0 for a, b in itertools.pairwise(joined)
+        )
+        for (x, y, z), (_, _, folded) in zip(join, edge, strict=True):
+            dz = roof.rise(x, y) + roof.offset(
+                x, apron["datum"], y, apron["transition"]
+            )
+            assert folded == pytest.approx(z + dz)
+        for a, b in itertools.pairwise(strip):
+            for k in range(len(join) - 1):
+                normal = _track_normal([a, b], 0, k)
+                assert math.hypot(*normal) > 1e-10 and normal[2] >= -1e-10
+
+
+def test_court_tracks_rim_follows_changed_station():
+    roof, apron, panels = _court_track_inputs()
+    base = roof.court_tracks(apron, panels)
+    x = apron["returns"][0][-1][0][0]  # side -1 meshes end at apron depth
+    rows = [tuple(r) for r in panels[0]["rows"]]
+    i = max(k for k, r in enumerate(rows) if r[0] <= x)
+    for k in (i, min(i + 1, len(rows) - 1)):
+        sx, h, edge, level, *rest = rows[k]
+        rows[k] = (sx, h, edge + 1.0, level + 0.5, *rest)
+    moved = roof.court_tracks(apron, [dict(panels[0], rows=rows), *panels[1:]])
+
+    # Side -1 strips ascend from the apron row to the rim row.
+    assert moved[0][0] == base[0][0]
+    assert moved[0][-1][0][1] == pytest.approx(base[0][-1][0][1] + 1.0)
+    assert moved[0][-1][0][2] == pytest.approx(base[0][-1][0][2] + 0.5)

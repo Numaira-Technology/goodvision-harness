@@ -1180,6 +1180,11 @@ function foldedRoof(liner){
 if(layout.apron_liner)foldedRoof(layout.apron_liner);
 // Match the scalloped edge to the common ridge. The last narrow strip
 // joins the rear service deck, still simplified in the interactive view.
+// The strips continue the aperture edges in world coordinates beyond the folded liner.
+for(const rows of layout.court_tracks||[]){
+  const nx=rows[0].length-1,ny=rows.length-1;
+  surface(nx,ny,(u,v)=>rows[Math.round(v*ny)][Math.round(u*nx)],ceiling,0xebeae6);
+}
 for(const [rear,panel] of (layout.court_returns||[]).entries()){
   // The same clipped spans and truss seats as the offline renderer.
   // Batch all bars by material, then draw a single sky mesh per bank.
