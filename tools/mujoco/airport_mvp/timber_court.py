@@ -22,6 +22,13 @@ CHORD_HALF_HEIGHT = 0.30
 WEB_HEIGHT = 3.30
 BAND_HALF_WIDTH = 0.465
 BAND_DEPTH = 2.35
+# T13/T01: first deep bands straddle the axis at four purlin bays.
+CENTRE_BAND_DEPTH = 1.7
+# The H03/H04 axial carrier is narrower than either flanking band.
+CARRIER_HALF_WIDTH = 0.235
+CARRIER_DEPTH = 0.48
+PAIR_HALF_WIDTH = 0.535
+BAND_STATIONS = (0, 4, 13, 21, 28, 35, 42, 49, 56, 63)
 GIRDER = 19.12
 SPRING = 6.07
 RADIUS = 0.86
@@ -509,8 +516,16 @@ def boat(hall, axis, spec, axes):
     # H03/H04 both show a carrier on the court axis. Count outwards
     # in whole glazing bays. Use the same section on both sides of
     # the ridge so the mitred faces meet even at the raised sills.
-    for station_id in range(-63, 64, 7):
+    for station_id in sorted({s * m for s in BAND_STATIONS for m in (-1, 1)}):
         x = station_id * PURLIN_PITCH
+        bay = abs(station_id)
+        half_width = (
+            CARRIER_HALF_WIDTH
+            if bay == 0
+            else PAIR_HALF_WIDTH
+            if bay == 4
+            else BAND_HALF_WIDTH
+        )
         span = axis - _bearing_profile(x, False, axis, spec.half_length)[1]
         sill = max(
             _bearing_profile(x, rear, axis, spec.half_length)[2]
@@ -520,7 +535,7 @@ def boat(hall, axis, spec, axes):
         # Carry the central bays down towards the rim, clearing the
         # fork heads and the higher ceiling towards the wings.
         for bearing in axes:
-            if abs(x - bearing) < BAND_HALF_WIDTH + 0.443:
+            if abs(x - bearing) < half_width + 0.443:
                 sill = max(sill, fore_aft(bearing)[1] + 0.946)
         slope = 0.092 + 0.218 * centre_weight(x)
         fall = min(slope * span, max(0.0, crown - sill - 0.48))
@@ -535,12 +550,18 @@ def boat(hall, axis, spec, axes):
             (
                 s * sn + z * cs
                 for rib_x, rib_half, corners in ribs
-                if abs(rib_x - x) < BAND_HALF_WIDTH + rib_half + BAND_RIB_GAP
+                if abs(rib_x - x) < half_width + rib_half + BAND_RIB_GAP
                 for s, z in corners
             ),
             default=float("-inf"),
         )
         depth = min(depth, top_plane - highest - BAND_RIB_GAP)
+        # Raise the underside of the carrier and the +/-4 bay pairs,
+        # preserving the top plane, angle, width and plan position.
+        if bay == 0:
+            depth = min(depth, CARRIER_DEPTH)
+        elif bay == 4:
+            depth = min(depth, CENTRE_BAND_DEPTH)
         if depth < 0.20:
             raise ValueError(f"no room for boat band at x={x:.3f}: depth={depth:.3f}")
         centre_z = (top_plane - depth / 2) / cs
@@ -549,7 +570,7 @@ def boat(hall, axis, spec, axes):
             hall.box(
                 f"boat_band_{bank}_{station_id + 68}",
                 (x, (y + axis) / 2, centre_z - fall / 2),
-                (BAND_HALF_WIDTH, dist((0, 0), (span, fall)) / 2, depth / 2),
+                (half_width, dist((0, 0), (span, fall)) / 2, depth / 2),
                 "plaster",
                 WHITE,
                 cls="beam",

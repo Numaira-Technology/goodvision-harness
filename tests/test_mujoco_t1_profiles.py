@@ -1668,7 +1668,7 @@ def test_clerestory_crossmember_reaches_the_curb_and_panes_stay_fine():
         band = parts[f"boat_band_{bank}_68"]
         frames = panel["clerestory"]["frames"]
         # One truss clear of the bands. Doubling panes must not double its webs.
-        diagonals = [a for a, b, w, d in frames if a[0] == b[0] == 7.5 and w == 0.069]
+        diagonals = [a for a, b, w, d in frames if a[0] == b[0] == 15.0 and w == 0.069]
         assert len(diagonals) == 8
         _, cy, cz = band["pos"]
         tilt = math.radians(band["euler_deg"][0])
@@ -2974,3 +2974,30 @@ def test_clerestory_reveal_follows_each_batten_bank():
             333, abs=10
         )
     assert heights[0] == pytest.approx(heights[1])
+
+
+def test_first_crossbands_in_axial_views():
+    """T13: the first deep pair frames an open bay above the V-shaped ties."""
+    hall = t1.SCENE.hall(random.Random(1))
+    t1.boat(hall)
+    parts = {p["name"]: p for p in hall.objects}
+    axis = parts["boat_spine"]["pos"][1]
+    carrier = parts["boat_band_a_68"]
+    bands = [part for name, part in parts.items() if name.startswith("boat_band_a_")]
+    for sign, expected in ((1, 130), (-1, 670)):
+        beam = min(
+            (p for p in bands if sign * p["pos"][0] > 0), key=lambda p: abs(p["pos"][0])
+        )
+        x, y, z = beam["pos"]
+        angle = math.radians(beam["euler_deg"][0])
+        assert beam["size"][0] > 2 * carrier["size"][0]
+        # Underside 1.5 m out from the spine. Project onto camera up/forward.
+        bottom = (
+            z + (axis + 1.5 - y) * math.tan(angle) - beam["size"][2] / math.cos(angle)
+        )
+        run = 20.68238 - x
+        rise = bottom - 1.62
+        row = 776 - 1254.75 * (20 * rise - 12.12975 * run) / (
+            20 * run + 12.12975 * rise
+        )
+        assert row == pytest.approx(expected, abs=55)

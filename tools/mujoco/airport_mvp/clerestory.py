@@ -122,7 +122,9 @@ def fit(panel, axis, deck, heads, *, datum=None, band=None):
                 # T04: two deeper transverse members behind the fine grid.
                 # Use course indices so these remain continuous over the
                 # undulating sill, with the same sections on both banks.
-                w = 0.245 if j in (0, STEPS) else 0.17 if j in DEEP else 0.112
+                # T13: a heavy lower curb, a fine rail where the pane
+                # meets the truss. A second curb obscures the crossbands.
+                w = 0.245 if j == 0 else 0.17 if j in DEEP else 0.112
                 frames.append((q, p, w, w * 1.35))
                 if j < STEPS:
                     panes.append((q, p, strip[j + 1], point(previous, (j + 1) / STEPS)))
