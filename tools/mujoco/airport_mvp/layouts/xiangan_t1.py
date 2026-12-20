@@ -327,6 +327,7 @@ class XiangAnScene:
         enquiry_design.build(hall, assets.Pose(centre, POD_Y + 0.42))
         columns(hall, island_xs)
         f_tail_pier(hall, island_xs[0])
+        f_aisle_pier(hall, island_xs[0])
         security(hall)
         dock_wall(hall)
         signs_and_bins(hall, island_xs)
@@ -845,6 +846,21 @@ def f_tail_pier(hall: Hall, fx: float) -> None:
     )
 
 
+def f_aisle_pier(hall: Hall, fx: float) -> None:
+    """F's rear aisle pier, once Blender-only: roof_liner places it."""
+    x, y = roof_liner.aisle_post(fx, pillar_stations(fx)[-1])
+    hall.cylinder(
+        "f_aisle_pier",
+        x,
+        y,
+        roof_liner.AISLE_RADIUS,
+        roof_liner.HEIGHT + roof_liner.rise(x, y),
+        "plaster",
+        WHITE,
+        cls="column",
+    )
+
+
 def security(hall: Hall) -> None:
     """Domestic security beyond the boat: e-gates under a welcome banner."""
     assets.security_checkpoint(hall, assets.Pose(0.0, SECURITY_Y), SECURITY)
@@ -1102,6 +1118,59 @@ ENTRANCE_LIFT_DOORS = (
 ENTRANCE_SIGN = (F_X - 13, 44.0)
 
 
+def f_gallery_extension(
+    hall: Hall, x1: float, y0: float, y1: float, z: float
+) -> tuple[float, float]:
+    """F04's gallery beyond the measured slab's right edge x1, on a soffit
+    and a pier; returns the new outer x and far y. All sizes estimated from
+    F04, not surveyed."""
+    right, far = x1 + 3.91, y1 - 3.16
+    top, bottom, soffit = z + 0.65, z - 0.01, z - 0.386
+    hall.box(
+        "f_gallery_slab",
+        ((x1 + right) / 2, (y0 + far) / 2, (top + bottom) / 2),
+        ((right - x1) / 2, (far - y0) / 2, (top - bottom) / 2),
+        "panel",
+        cls="floor",
+    )
+    inner = right - 0.04
+    hall.box(
+        "f_gallery_soffit",
+        ((x1 + inner) / 2, (y0 + far) / 2, (bottom + soffit) / 2),
+        ((inner - x1) / 2, (far - y0) / 2, (bottom - soffit) / 2),
+        "panel",
+        cls="ceiling_slat",
+    )
+    hall.cylinder(
+        "f_gallery_pier",
+        right - 0.662,
+        far - 1.454,
+        0.589,
+        soffit,
+        "plaster",
+        WHITE,
+        cls="column",
+    )
+    # Turn the guard back to the original slab before the west gallery.
+    hall.box(
+        "f_gallery_corner_guard",
+        ((x1 + right) / 2, far, top + 0.55),
+        ((right - x1) / 2, 0.02, 0.55),
+        "glass",
+        CLEAR_GLASS,
+        cls="railing",
+    )
+    hall.box(
+        "f_gallery_return_guard",
+        (x1, (far + y1) / 2, top + 0.55),
+        (0.02, (y1 - far) / 2, 0.55),
+        "glass",
+        CLEAR_GLASS,
+        cls="railing",
+    )
+    return right, far
+
+
 def entrance_zone(hall: Hall) -> None:
     """The landside zone between door 4 and island F, as measured."""
     x0, x1, y0, y1 = ENTRANCE_MEZZANINE
@@ -1121,10 +1190,11 @@ def entrance_zone(hall: Hall) -> None:
             "shutter",
             cls="ceiling_slat",
         )
+    edge, bend = f_gallery_extension(hall, x1, y0, y1, z)
     hall.box(
         "entrance_mezzanine_rail",
-        (x1, (y0 + y1) / 2, z + 1.2),
-        (0.02, (y1 - y0) / 2, 0.55),
+        (edge, (y0 + bend) / 2, z + 1.2),
+        (0.02, (bend - y0) / 2, 0.55),
         "glass",
         CLEAR_GLASS,
         cls="railing",
@@ -1136,8 +1206,8 @@ def entrance_zone(hall: Hall) -> None:
     ):
         hall.box(
             f"entrance_mezzanine_edge_{j}",
-            (x1 + 0.07, (y0 + y1) / 2, z + bottom + height / 2),
-            (0.07, (y1 - y0) / 2, height / 2),
+            (edge + 0.07, (y0 + bend) / 2, z + bottom + height / 2),
+            (0.07, (bend - y0) / 2, height / 2),
             "panel",
             color,
             cls="bulkhead",

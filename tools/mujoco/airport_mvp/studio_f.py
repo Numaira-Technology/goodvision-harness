@@ -242,8 +242,9 @@ second_head = (*parts["column_0_3"]["pos"][:2], low)
 # S07, F03 and F04. This column reaches the ceiling between the
 # self-service aisle and the side gallery. The nearer one carries only
 # the short balcony. Keep the collar on the outermost skylight axis.
-aisle_axis, aisle_seat = roof_liner.aisle_post(fx, second_head[1])
-aisle_radius = 0.51
+aisle_axis, aisle_seat, aisle_radius = roof_liner.recorded_aisle(
+    parts, fx, second_head[1]
+)
 
 
 def folded_cheek(rows):
@@ -1711,36 +1712,35 @@ section = "Studio · Directory"
 # F04. Keep the foreground post inside the short bay before the
 # setback. The projection and the depth of this return are estimates.
 gallery_base = parts["entrance_mezzanine_slab"]
+extension = parts.get("f_gallery_slab")
 gallery_from = gallery_base["pos"][1] - gallery_base["size"][1]
-gallery_bend = gallery_base["pos"][1] + gallery_base["size"][1] - 3.16
+if extension:
+    gallery_bend = extension["pos"][1] + extension["size"][1]
+    gallery_edge = extension["pos"][0] + extension["size"][0]
+else:
+    # Older recordings end at the measured slab, before the F04 projection.
+    gallery_bend = gallery_base["pos"][1] + gallery_base["size"][1] - 3.16
+    gallery_edge = fx - 18.09
 gallery_front = gallery_bend - gallery_from
 gallery_center = (gallery_from + gallery_bend) / 2
 gallery_step = 2.817
-for x in (fx - 18.752,):
+if "f_gallery_pier" in parts:
+    pier = parts["f_gallery_pier"]
+    gx, gy, _ = pier["pos"]
+    gr = pier["size"][0]
+else:
+    gx, gy, gr = fx - 18.752, gallery_bend - 1.454, 0.589
+    branch("Apron column", (gx, gy, 0), (gx, gy, 7.14), gr, gr, "plaster")
+branch("Skirting", (gx, gy, 0), (gx, gy, 0.337), gr + 0.016, gr + 0.016, rail_finish)
+if "f_aisle_pier" not in parts:
     branch(
-        "Apron column",
-        (x, gallery_bend - 1.454, 0.0),
-        (x, gallery_bend - 1.454, 7.14),
-        0.589,
-        0.589,
+        "Aisle pier",
+        (aisle_axis, aisle_seat, 0),
+        (aisle_axis, aisle_seat, low),
+        aisle_radius,
+        aisle_radius,
         "plaster",
     )
-    branch(
-        "Skirting",
-        (x, gallery_bend - 1.454, 0.0),
-        (x, gallery_bend - 1.454, 0.337),
-        0.605,
-        0.605,
-        rail_finish,
-    )
-branch(
-    "Aisle pier",
-    (aisle_axis, aisle_seat, 0),
-    (aisle_axis, aisle_seat, low),
-    aisle_radius,
-    aisle_radius,
-    "plaster",
-)
 branch(
     "Aisle cuff",
     (aisle_axis, aisle_seat, 0.004),
@@ -1752,7 +1752,12 @@ branch(
 sweep(
     "Aisle collar",
     (aisle_axis, aisle_seat, 0),
-    [(0.508, low - 0.052), (0.571, low - 0.052), (0.571, low), (0.508, low)],
+    [
+        (aisle_radius - 0.002, low - 0.052),
+        (aisle_radius + 0.061, low - 0.052),
+        (aisle_radius + 0.061, low),
+        (aisle_radius - 0.002, low),
+    ],
     0,
     2 * pi,
     "Shadow line",
@@ -3241,39 +3246,44 @@ position_queue()
 section = "Studio · Mezzanine"
 # The foreground support on F04 lands inside the soffit. Continue the slab
 # over the post and carry the guard and reveals out to the same leading edge.
-for name, ob in objs.items():
-    if name.startswith(("entrance_mezzanine_edge", "entrance_mezzanine_rail")):
-        ob.location.x += 3.91
-        ob.location.y = gallery_center
-        ob.scale.y *= gallery_front / (gallery_base["size"][1] * 2)
-block(
-    "Gallery slab extension",
-    (fx - 20.045, gallery_center, 7.82),
-    (3.91, gallery_front, 0.658),
-    "Porcelain",
-)
-block(
-    "Gallery soffit extension",
-    (fx - 20.18, gallery_center, 7.192),
-    (3.745, gallery_front, 0.157),
-    "Porcelain",
-)
+if not extension:
+    for name, ob in objs.items():
+        if name.startswith(("entrance_mezzanine_edge", "entrance_mezzanine_rail")):
+            ob.location.x += 3.91
+            ob.location.y = gallery_center
+            ob.scale.y *= gallery_front / (gallery_base["size"][1] * 2)
+    block(
+        "Gallery slab extension",
+        (fx - 20.045, gallery_center, 7.82),
+        (3.91, gallery_front, 0.658),
+        "Porcelain",
+    )
+    block(
+        "Gallery soffit extension",
+        (fx - 20.18, gallery_center, 7.192),
+        (3.745, gallery_front, 0.157),
+        "Porcelain",
+    )
 block(
     "Gallery reveal",
-    (fx - 18.205, gallery_center, 7.348),
+    (gallery_edge - 0.115, gallery_center, 7.348),
     (0.18, gallery_front, 0.166),
     "Shadow reveal",
 )
 block(
     "Gallery sill",
-    (fx - 18.091, gallery_center, 9.255),
+    (gallery_edge - 0.001, gallery_center, 9.255),
     (0.065, gallery_front, 0.058),
     "Silver edge",
 )
 for i in range(19):
     block(
         "Railing clip",
-        (fx - 18.077, gallery_from + 0.04 + i * (gallery_front - 0.08) / 18, 8.641),
+        (
+            gallery_edge + 0.013,
+            gallery_from + 0.04 + i * (gallery_front - 0.08) / 18,
+            8.641,
+        ),
         (0.019, 0.022, 1.127),
         "Silver edge",
     )
@@ -3286,13 +3296,13 @@ for i in range(14):
     )
 block(
     "Mezzanine soffit trim",
-    (fx - 17.98, gallery_center, 7.62),
+    (gallery_edge + 0.11, gallery_center, 7.62),
     (0.163, gallery_front, 0.223),
     "Pearl",
 )
 
 # Turn the glass, handrail and lower reveal together at the corner.
-turn_center = fx - 18.09 - gallery_step / 2
+turn_center = gallery_edge - gallery_step / 2
 for label, z, h, thickness, mat in (
     ("Corner lining", 7.202, 0.178, 0.116, "Porcelain"),
     ("Corner joint", 7.372, 0.16, 0.078, "Shadow reveal"),
@@ -3300,6 +3310,8 @@ for label, z, h, thickness, mat in (
     ("Corner guard", 8.7, 1.10, 0.036, "glass"),
     ("Corner rail", 9.263, 0.054, 0.068, "Silver edge"),
 ):
+    if label == "Corner guard" and "f_gallery_corner_guard" in parts:
+        continue
     block(label, (turn_center, gallery_bend, z), (gallery_step, thickness, h), mat)
 for k in range(3):
     block(
@@ -4500,7 +4512,7 @@ def curtain_wall():
     # F05. The side gallery continues to the return facing the island.
     # The original gallery has a fascia at x=-112. The front edge
     # steps back here, exposing the window band above the guard.
-    face = fx - 18.09 - gallery_step
+    face = gallery_edge - gallery_step
     start = gallery_bend + 0.03
     length = (fy + 40.02 - start) / 4
     # F04 shows a dimmer upper reveal and a line across the

@@ -283,9 +283,31 @@ def aisle_post(fx, second_y):
     return fx - 18, second_y - 5.71
 
 
-def front_track(block, x, y, entrance, fx, second_y):
+AISLE_RADIUS = 0.51
+
+
+def recorded_aisle(parts, fx, second_y):
+    """Aisle pier (x, y, radius): recorded f_aisle_pier, else the parametric layout."""
+    pier = parts.get("f_aisle_pier")
+    if pier:
+        x, y, _ = pier["pos"]
+        return x, y, pier["size"][0]
+    x, y = aisle_post(fx, second_y)
+    return x, y, AISLE_RADIUS
+
+
+def _clear_of_pier(start, end, centre, half, aisle):
+    # Leave the same shadow joint around the shaft on the bead and seam.
+    px, py, radius = aisle
+    gap = radius + 0.04
+    if abs(centre - px) >= gap + half:
+        return [(start, end)]
+    pieces = [(start, min(end, py - gap)), (max(start, py + gap), end)]
+    return [(a, b) for a, b in pieces if b - a > 1e-9]
+
+
+def front_track(block, x, y, entrance, fx, second_y, aisle):
     low = HEIGHT
-    aisle_axis, aisle_seat = aisle_post(fx, second_y)
     if x == fx:
         return
     stop = shoulder_start(x, y, fx, second_y)
@@ -296,16 +318,15 @@ def front_track(block, x, y, entrance, fx, second_y):
         if end <= start:
             continue
         for side in (-1, 1):
-            block(
-                "Apron bead",
-                (x + side * TRACK_HALF, (start + end) / 2, low - 0.043),
-                (0.054, end - start, 0.05),
-                "Cove enamel",
-            )
-        runs = [(start, end)]
-        if x == aisle_axis and start < aisle_seat < end:
-            runs = [(start, aisle_seat - 0.55), (aisle_seat + 0.55, end)]
-        for a, b in runs:
+            centre = x + side * TRACK_HALF
+            for a, b in _clear_of_pier(start, end, centre, 0.027, aisle):
+                block(
+                    "Apron bead",
+                    (centre, (a + b) / 2, low - 0.043),
+                    (0.054, b - a, 0.05),
+                    "Cove enamel",
+                )
+        for a, b in _clear_of_pier(start, end, x, 0.121, aisle):
             block(
                 "Apron seam",
                 (x, (a + b) / 2, low - 0.02),
@@ -338,6 +359,7 @@ def apron(parts):
     fx = parts["island_5_pod_wall"]["pos"][0]
     second_y = parts["column_0_3"]["pos"][1]
     _, pier_y, pier_r = tail_pier(parts)
+    aisle = recorded_aisle(parts, fx, second_y)
     wells = []
     radii = column_radii(parts)
     support = enquiry_support(parts)
@@ -467,7 +489,7 @@ def apron(parts):
     entrance = (ENTRANCE_START, ENTRANCE_END) if axes else None
     for well in wells:
         x, y, end, width, posts = (well[k] for k in ("x", "y", "end", "half", "posts"))
-        front_track(block, x, y, entrance, fx, second_y)
+        front_track(block, x, y, entrance, fx, second_y, aisle)
         block(
             "Recess",
             (x, (end + DEPTH) / 2, low - 0.016),

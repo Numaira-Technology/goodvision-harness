@@ -354,7 +354,7 @@ def test_pod_end_heights_interpolate_the_recorded_sections():
     assert "join_z" not in parts["island_2_pod_panel_3"]
 
 
-def test_f_tail_pier_survives_recording_as_one_visible_collider(tmp_path):
+def test_f_piers_survive_recording_as_distinct_visible_colliders(tmp_path):
     pytest.importorskip("pxr")
     mujoco = pytest.importorskip("mujoco")
     t1 = importlib.import_module("layouts.xiangan_t1")
@@ -363,20 +363,34 @@ def test_f_tail_pier_survives_recording_as_one_visible_collider(tmp_path):
     world = importlib.import_module("world")
     h = hall.Hall()
     t1.f_tail_pier(h, t1.F_X + 0.35)
+    t1.f_aisle_pier(h, t1.F_X + 0.35)
+    _, edge, start, end = t1.ENTRANCE_MEZZANINE
+    t1.f_gallery_extension(h, edge, start, end, t1.ENTRANCE_SOFFIT_Z)
     h.box("floor", (0, 0, -0.1), (100, 100, 0.1), "stone_floor", cls="floor")
     writer = world.WorldWriter(
         tmp_path / "F.usdc", 1, {"goodvision:seed": 1, "goodvision:gitCommit": "test"}
     )
     recorder._layout(writer, {"objects": h.objects}, recorder.Looks(writer, None))
     web, _ = bridge.web_layout(writer.stage)
-    (pier,) = [p for p in web["parts"] if p["class"] == "column"]
-    assert pier["name"] == "f_tail_pier" and pier["obstacle"]
-    assert pier["pos"] == pytest.approx(h.objects[0]["pos"])
+    piers = [p for p in web["parts"] if p["class"] == "column"]
+    assert len(piers) == 3
+    assert {p["name"] for p in piers} == {
+        "f_tail_pier",
+        "f_aisle_pier",
+        "f_gallery_pier",
+    }
+    source = {part["name"]: part for part in h.objects}
     spec = mujoco.MjSpec()
     names = bridge.add_obstacles(spec, writer.stage)
-    assert names == {"layout_f_tail_pier": pier["id"]}
+    assert names == {"layout_" + p["name"]: p["id"] for p in piers}
     model = spec.compile()
-    shaft = model.geom("layout_f_tail_pier")
-    assert shaft.type == mujoco.mjtGeom.mjGEOM_CYLINDER
-    assert list(shaft.pos) == pytest.approx(pier["pos"])
-    assert list(shaft.size[:2]) == pytest.approx(pier["size"])
+    for pier in piers:
+        original = source[pier["name"]]
+        assert pier["obstacle"]
+        assert pier["pos"] == pytest.approx(original["pos"])
+        assert pier["size"] == pytest.approx(original["size"])
+        shaft = model.geom("layout_" + pier["name"])
+        assert shaft.type == mujoco.mjtGeom.mjGEOM_CYLINDER
+        assert shaft.contype[0] == bridge.OBSTACLE_BIT
+        assert list(shaft.pos) == pytest.approx(pier["pos"])
+        assert list(shaft.size[:2]) == pytest.approx(pier["size"])

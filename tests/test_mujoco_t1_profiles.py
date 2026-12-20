@@ -2524,6 +2524,71 @@ def test_inner_skylight_mouths_in_h11_and_return_depth_in_h01():
     assert 0.28 <= ratio <= 0.73, ratio
 
 
+def test_f_gallery_supports_and_guard_meet_the_setback():
+    rng = random.Random(7)
+    h = t1.SCENE.hall(rng)
+    t1.SCENE.build(h, rng, demo)
+    parts = {o["name"]: o for o in h.objects}
+    base = parts["entrance_mezzanine_slab"]
+    extension, soffit, pier = (
+        parts[f"f_gallery_{k}"] for k in ("slab", "soffit", "pier")
+    )
+
+    def ends(p, axis):
+        c, r = p["pos"][axis], p["size"][axis]
+        return c - r, c + r
+
+    assert ends(extension, 0)[0] == pytest.approx(ends(base, 0)[1])
+    assert ends(extension, 2)[1] == pytest.approx(ends(base, 2)[1])
+    assert ends(soffit, 2)[1] == pytest.approx(ends(extension, 2)[0])
+    x, y, z = pier["pos"]
+    radius, half = pier["size"]
+    assert (z - half, z + half) == pytest.approx((0, ends(soffit, 2)[0]))
+    for axis, c in enumerate((x, y)):
+        lo, hi = ends(soffit, axis)
+        assert lo <= c - radius and c + radius <= hi
+
+    rail = parts["entrance_mezzanine_rail"]
+    corner = parts["f_gallery_corner_guard"]
+    side = parts["f_gallery_return_guard"]
+    assert ends(rail, 1) == pytest.approx(ends(extension, 1))
+    assert ends(corner, 0) == pytest.approx((side["pos"][0], rail["pos"][0]))
+    assert corner["pos"][1] == pytest.approx(ends(rail, 1)[1])
+    assert ends(side, 1) == pytest.approx((corner["pos"][1], ends(base, 1)[1]))
+    for guard in (rail, corner, side):
+        assert ends(guard, 2)[0] == pytest.approx(ends(extension, 2)[1])
+
+
+def test_aisle_ceiling_track_follows_recorded_column():
+    roof = importlib.import_module("roof_liner")
+    rng = random.Random(7)
+    h = t1.SCENE.hall(rng)
+    t1.SCENE.build(h, rng, demo)
+    parts = {o["name"]: o for o in h.objects}
+    pier = parts.pop("f_aisle_pier")
+    x, y, z = pier["pos"]
+    r, half = pier["size"]
+    assert (z - half, z + half) == pytest.approx((0, roof.HEIGHT + roof.rise(x, y)))
+    legacy = roof.apron(parts)
+    assert legacy == roof.apron(dict(parts, f_aisle_pier=pier))
+    moved = dict(pier, pos=[x, y + 1, z], size=[r + 0.1, half])
+    shifted = roof.apron(dict(parts, f_aisle_pier=moved))
+    assert shifted["wells"] == legacy["wells"]
+    for spec, post in ((legacy, pier), (shifted, moved)):
+        centre, gap = post["pos"][1], post["size"][0] + 0.04
+        intervals = [
+            (cy - length / 2, cy + length / 2)
+            for label, (cx, cy, _), (_, length, _), *_ in spec["boxes"]
+            if label in {"Apron seam", "Apron bead"} and abs(cx - x) < r
+        ]
+        assert sum(math.isclose(b, centre - gap) for a, b in intervals) == 3
+        assert sum(math.isclose(a, centre + gap) for a, b in intervals) == 3
+        assert all(
+            a < b and (b <= centre - gap + 1e-6 or a >= centre + gap - 1e-6)
+            for a, b in intervals
+        )
+
+
 def test_f_soffit_pivots_at_the_court():
     roof = importlib.import_module("roof_liner")
     for y, gain in [(50, 0.345), (68, 0.138), (roof.DEPTH, 0)]:
