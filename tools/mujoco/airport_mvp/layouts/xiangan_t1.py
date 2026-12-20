@@ -1162,18 +1162,24 @@ def entrance_zone(hall: Hall) -> None:
     )
     assets.entrance_board(hall, assets.Pose(*ENTRANCE_FIDS))
     lx0, lx1, ly0, ly1 = ENTRANCE_LIFT
-    assets.glass_lift(
-        hall,
-        90,
-        assets.Pose.footprint(
-            ((lx0 + lx1) / 2, (ly0 + ly1) / 2), -90.0, ly1 - ly0, lx1 - lx0
-        ),
-        width=ly1 - ly0,
-        depth=lx1 - lx0,
-        top=6.15,
-        beams_z=((3.4, 3.88),),
-        doors=ENTRANCE_LIFT_DOORS,
-    )
+    xs = island_positions()
+    # Door 4 at 02:27-02:29 shows a second glazed bank with two cars.
+    # Its apparent width (~190 px) puts an 8 m frame roughly 58 m away.
+    # Estimate the centre between E and D and the doors on the unseen side.
+    width, depth = ly1 - ly0, lx1 - lx0
+    near = ((lx0 + lx1) / 2, (ly0 + ly1) / 2)
+    far = ((xs[1] + xs[2]) / 2, ENTRANCE_VOID[3] - width / 2)
+    for number, centre, heading in ((90, near, -90.0), (91, far, 90.0)):
+        assets.glass_lift(
+            hall,
+            number,
+            assets.Pose.footprint(centre, heading, width, depth),
+            width=width,
+            depth=depth,
+            top=6.15,
+            beams_z=((3.4, 3.88),),
+            doors=ENTRANCE_LIFT_DOORS,
+        )
     vx0, vx1, vy0, vy1 = ENTRANCE_VOID
     assets.lightwell(
         hall,

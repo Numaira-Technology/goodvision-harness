@@ -85,6 +85,29 @@ def test_the_entrance_lift_stays_in_its_footprint_and_names_its_classes():
         )
 
 
+def test_glazed_lifts_have_opposite_landings_across_the_forecourt():
+    hall = hall_mod.Hall()
+    xiangan_t1.entrance_zone(hall)
+    lifts = {}
+    for n in (90, 91):
+        prefix = f"lift_{n}_"
+        lifts[n] = {
+            o["name"].removeprefix(prefix): o
+            for o in hall.objects
+            if o["name"].startswith(prefix)
+        }
+    near, far = lifts[90], lifts[91]
+    assert near.keys() == far.keys()
+    assert near["door_0_0"]["pos"][0] < -97
+    assert far["door_0_0"]["pos"][0] > -38.5
+    for key, part in near.items():
+        x, y, z = part["pos"]
+        assert far[key]["pos"] == pytest.approx(
+            (-40.5 - (x + 95), 24.2 - (y - 21), z), abs=0.002
+        )
+        assert far[key]["size"] == part["size"]
+
+
 def test_departure_floor_wraps_the_lift_opening_without_shrinking_the_light_map():
     hall = hall_mod.Hall(**xiangan_t1.HALL)
     xiangan_t1.departure_floor(hall)
