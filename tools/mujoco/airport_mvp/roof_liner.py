@@ -377,10 +377,14 @@ def apron(parts):
             if abs(x) == 90:
                 y = second_y + 4.462
                 end = 77.19
+            # F04 shows a continuous soffit over the west aisle sign.
+            # Limit the lower opening, keeping the full strip on the roof.
+            if x == aisle_post(fx, second_y)[0]:
+                y = max(y, end - 3.6)
             if x == fx:
-                # F01/F02. Shorten the short well to leave a solid bearing
-                # over the tail instead of passing a column through the fins.
-                y = second_y + 3.15
+                # F02/F08 show only a sliver next to the rear pier. Keep
+                # the second column clear even with a shorter island.
+                y = max(second_y + 3.15, pier_y - 5.0)
                 end = pier_y - max(0.94, pier_r + 0.34)
             if abs(x) == 72:
                 y = 47.49
@@ -671,7 +675,16 @@ def fold_planes():
     middle = (0, pitch, -pitch * front)
     limit = (0, 0.206, -0.206 * front)
     shoulders = [(sign * 0.039, pitch, -pitch * front - 0.039 * 18) for sign in (-1, 1)]
-    hips = [(sign * 0.211, 0.194, 0.211 * 90 - 0.194 * 50) for sign in (-1, 1)]
+    # F02/F04/F08 suggest a higher soffit near the first F column.
+    # Pivot at the court junction so the timber rim stays seated.
+    east_slope, west_slope = 0.194, 0.1825
+    crossfall, hip_x, hip_y = 0.211, 90, 50
+
+    def hip(sign, slope):
+        c = crossfall * hip_x - east_slope * hip_y + (east_slope - slope) * DEPTH
+        return (sign * crossfall, slope, c)
+
+    hips = [hip(-1, east_slope), hip(1, west_slope)]
     candidates = [middle, *shoulders]
     bounds_planes = [limit, *hips]
     cuts = candidates + bounds_planes

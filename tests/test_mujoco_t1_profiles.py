@@ -2524,6 +2524,14 @@ def test_inner_skylight_mouths_in_h11_and_return_depth_in_h01():
     assert 0.28 <= ratio <= 0.73, ratio
 
 
+def test_f_soffit_pivots_at_the_court():
+    roof = importlib.import_module("roof_liner")
+    for y, gain in [(50, 0.345), (68, 0.138), (roof.DEPTH, 0)]:
+        east = roof.rise(90, y)
+        assert east == pytest.approx(0.194 * (y - 50))
+        assert roof.rise(-90, y) - east == pytest.approx(gain)
+
+
 def test_f_tail_pier_geometry():
     roof = importlib.import_module("roof_liner")
     rng = random.Random(7)
@@ -2554,6 +2562,15 @@ def test_f_tail_pier_geometry():
 
     base = wells(parts)
     assert y - r - base[t1.F_X]["end"] == pytest.approx(0.34)
+    aisle = base[t1.F_X - 18]
+    assert aisle["end"] - aisle["y"] == pytest.approx(3.6)
+    # Exercise both tail lengths regardless of the default check-in layout.
+    second = parts["column_0_3"]["pos"][1]
+    for distance, setback in [(7.75, 3.15), (10.95, 5.95)]:
+        shifted = dict(p, pos=[x, second + distance, z])
+        opening = wells(dict(parts, f_tail_pier=shifted))[t1.F_X]
+        assert opening["y"] == pytest.approx(second + setback)
+        assert opening["end"] == pytest.approx(second + distance - r - 0.34)
     moved = dict(p, pos=[x, y + 0.5, z], size=[0.70, half])
     other = wells(dict(parts, f_tail_pier=moved))
     assert other[t1.F_X]["end"] == pytest.approx(y + 0.5 - 0.70 - 0.34)
