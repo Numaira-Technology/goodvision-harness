@@ -731,11 +731,14 @@ def columns(hall: Hall, island_xs: list[float]) -> None:
     """Island columns and a single line of tree columns under the ridge."""
     for i, x in enumerate(island_xs):
         for j, y in enumerate(pillar_stations(x)):
+            # F02-F04 suggest a wider shaft through the check-in canopy.
+            # The exposed forecourt rows are separate bearings.
+            radius = 0.60 if y >= POD_Y else 0.50
             hall.cylinder(
                 f"column_{i}_{j}",
                 x,
                 y,
-                0.5,
+                radius,
                 hall.height,
                 "plaster",
                 WHITE,
@@ -748,7 +751,7 @@ def columns(hall: Hall, island_xs: list[float]) -> None:
                 f"apron_collar_{i}_{j}",
                 x,
                 y,
-                0.548,
+                radius + 0.048,
                 0.032,
                 "shutter",
                 ".128 .115 .11 1",

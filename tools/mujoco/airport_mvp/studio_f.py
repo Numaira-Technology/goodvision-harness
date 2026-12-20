@@ -468,15 +468,12 @@ def liner():
 liner()
 
 
+shaft_radii = roof_liner.column_radii(parts)
+
+
 def column_stations(x):
-    # Use the same recorded bearings for collars and actual shafts.
     return sorted(
-        p["pos"][1]
-        for name, p in parts.items()
-        if name.startswith("column_")
-        and len(name.split("_")) == 3
-        and abs(p["pos"][0] - x) < 0.01
-        and p["pos"][1] < 88
+        (y, r) for (cx, y), r in shaft_radii.items() if abs(cx - x) < 0.01 and y < 88
     )
 
 
@@ -493,13 +490,18 @@ for x in island_axes:
     _, socket_rows = well_stations[x]
     run = track_end(x)
     block("Recess", (x, run / 2, low - 0.011), (0.104, run, 0.026), "Pearl")
-    for y in column_stations(x):
+    for y, radius in column_stations(x):
         if y in socket_rows:
             continue
         sweep(
             "Column collar",
             (x, y, 0),
-            [(0.49, low - 0.042), (0.541, low - 0.042), (0.541, low), (0.49, low)],
+            [
+                (radius - 0.010, low - 0.042),
+                (radius + 0.041, low - 0.042),
+                (radius + 0.041, low),
+                (radius - 0.010, low),
+            ],
             0,
             2 * pi,
             "Shadow line",
@@ -3440,12 +3442,18 @@ for x in island_axes:
         for y, sign in [(start.y, 1), (end.y, -1)]:
             block(
                 "Track end",
-                (fx, y + 0.583 * sign, low - 0.07),
+                (fx, y + (shaft_radii[fx, y] + 0.083) * sign, low - 0.07),
                 (0.166, 0.14, 0.089),
                 "Graphite metal",
             )
+        recess = shaft_radii[fx, end.y] + 0.018
         branch(
-            "Head recess", (end.x, end.y, low - 0.046), end, 0.518, 0.518, "Shadow line"
+            "Head recess",
+            (end.x, end.y, low - 0.046),
+            end,
+            recess,
+            recess,
+            "Shadow line",
         )
         block(
             "Bracket",
@@ -3466,17 +3474,17 @@ for x in island_axes:
             (0.011, run - gap_start, 0.024),
             "Shadow reveal",
         )
-    for y in column_stations(x):
+    for y, radius in column_stations(x):
         if y in socket_rows:
             continue
         sweep(
             "Column head",
             (x, y, 0),
             [
-                (0.493, low - 0.071),
-                (0.522, low - 0.071),
-                (0.53, low - 0.042),
-                (0.49, low - 0.042),
+                (radius - 0.007, low - 0.071),
+                (radius + 0.022, low - 0.071),
+                (radius + 0.030, low - 0.042),
+                (radius - 0.010, low - 0.042),
             ],
             0,
             2 * pi,

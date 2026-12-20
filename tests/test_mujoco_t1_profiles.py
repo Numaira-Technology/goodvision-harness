@@ -328,6 +328,58 @@ def test_periodic_stone_finish(tmp_path):
     assert stone.texture(tmp_path, dict(config, stone_seed=86)) != path
 
 
+def _socket_at(spec, x, y):
+    return [
+        r
+        for r in spec["sockets"]
+        if abs(sum(p[0] for p in r[0]) / 64 - x) < 1e-6
+        and abs(sum(p[1] for p in r[0]) / 64 - y) < 1e-6
+    ]
+
+
+def test_through_column_sockets_follow_column_radius_on_all_islands():
+    roof = importlib.import_module("roof_liner")
+    rng = random.Random(7)
+    h = t1.SCENE.hall(rng)
+    t1.SCENE.build(h, rng, demo)
+    parts = {o["name"]: o for o in h.objects}
+    for i, j in itertools.product(range(6), (2, 3)):
+        assert parts[f"column_{i}_{j}"]["size"][0] == pytest.approx(0.60)
+        assert parts[f"apron_collar_{i}_{j}"]["size"][0] == pytest.approx(0.648)
+        assert parts[f"apron_collar_{i}_{j - 2}"]["size"][0] == pytest.approx(0.548)
+        assert parts[f"column_{i}_{j - 2}"]["size"][0] == pytest.approx(0.5)
+
+    for radius in (0.60, 0.50):  # 0.50 is the previously recorded world
+        sized = dict(parts)
+        for i, j in itertools.product(range(6), (2, 3)):
+            key = f"column_{i}_{j}"
+            sized[key] = dict(parts[key], size=[radius, *parts[key]["size"][1:]])
+        spec, found = roof.apron(sized), []
+        for i, j in itertools.product(range(6), (2, 3)):
+            x, y, _ = parts[f"column_{i}_{j}"]["pos"]
+            found += [(x, y, r) for r in _socket_at(spec, x, y)]
+        expected = {
+            (w["x"], y)
+            for w in spec["wells"]
+            if abs(w["x"]) in (27, 54)
+            for y in w["posts"]
+        }
+        assert (-54, 68) in expected
+        assert len(found) == len(expected)
+        assert {(x, y) for x, y, _ in found} == expected
+        for x, y, rings in found:
+            for k in range(64):
+                d = [math.hypot(r[k][0] - x, r[k][1] - y) for r in rings[:4]]
+                assert d[0] == pytest.approx(radius + 0.018)
+                assert all(a < b for a, b in itertools.pairwise(d))
+                assert max(abs(rings[3][k][0] - x), abs(rings[3][k][1] - y)) == (
+                    pytest.approx(roof.CLEAR)
+                )
+
+    with pytest.raises(ValueError, match="increase CLEAR"):
+        roof.socket_rings(-54, 68, None, roof.CLEAR)
+
+
 def test_inner_roof_on_recorded_axes():
     roof = importlib.import_module("roof_liner")
     assert roof.apron({}) is None

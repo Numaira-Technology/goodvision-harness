@@ -66,19 +66,20 @@ def enquiry_support(parts):
     return suspension(x, y, HEIGHT + rise(x, y) + offset(x, datum(parts)) + 1.356)
 
 
-def posts_inside(parts, x, start, end):
-    posts = [
-        p["pos"][1]
+def column_radii(parts):
+    return {
+        (p["pos"][0], p["pos"][1]): p["size"][0]
         for name, p in parts.items()
         if name.startswith("column_")
         and name.count("_") == 2
         and p["shape"] == "cylinder"
-        and abs(p["pos"][0] - x) < 0.01
-        and start < p["pos"][1] < end
-    ]
+    }
+
+
+def posts_inside(radii, x, start, end, support):
+    posts = [y for y in radii if start < y < end]
     if abs(x) == 72 and start < BAY_LINE < end:
         posts.append(BAY_LINE)
-    support = enquiry_support(parts)
     if support:
         (cx, cy, _), _, _ = support["mast"]
         if abs(cx - x) < 0.01 and start < cy < end:
@@ -86,13 +87,20 @@ def posts_inside(parts, x, start, end):
     return sorted(set(posts))
 
 
-def socket_rings(x, y, support):
+def socket_rings(x, y, support, shaft_radius):
     """Six closed rings per socket in the flat roof frame, before folding."""
-    radius = 0.566 if abs(x) == 72 else 0.518
+    radius = 0.566 if abs(x) == 72 else shaft_radius + 0.018
     if support:
         (cx, cy, _), _, mast_radius = support["mast"]
         if abs(x - cx) < 0.01 and abs(y - cy) < 0.01:
             radius = mast_radius + 0.019
+    room = CLEAR - radius
+    if room <= 0:
+        raise ValueError(
+            f"Socket radius {radius:.3f} at ({x}, {y}) does not fit; increase CLEAR"
+        )
+    # Shrink both flare steps together so radius + 0.069 stays inside CLEAR.
+    k = min(1.0, room / 0.070)
     rings = [[] for _ in range(6)]
     for i in range(64):
         a = i * pi / 32
@@ -100,8 +108,8 @@ def socket_rings(x, y, support):
         outside = CLEAR / max(abs(dx), abs(dy))
         profile = (
             (radius, -0.035),
-            (radius + 0.056, -0.035),
-            (radius + 0.069, -0.008),
+            (radius + 0.056 * k, -0.035),
+            (radius + 0.069 * k, -0.008),
             (outside, 0.047),
             (outside, 1.427),
             (radius, 1.427),
@@ -129,6 +137,9 @@ def apron(parts):
     second_y = parts["column_0_3"]["pos"][1]
     rear_y = parts["island_5_carpet_tail"]["pos"][1] - 0.345
     wells = []
+    radii = column_radii(parts)
+    support = enquiry_support(parts)
+    sockets = []
     ribs = [
         p
         for p in parts.values()
@@ -184,7 +195,11 @@ def apron(parts):
             width *= 0.86
         if abs(x) == inner:
             y = max(y, parts["column_2_1"]["pos"][1] + 0.937)
-        posts = posts_inside(parts, x, y, end)
+        shafts = {cy: r for (cx, cy), r in radii.items() if abs(cx - x) < 0.01}
+        posts = posts_inside(shafts, x, y, end, support)
+        sockets.extend(
+            socket_rings(x, post, support, shafts.get(post, 0.5)) for post in posts
+        )
         wells.append(dict(x=x, y=y, end=end, half=width, posts=posts))
     if len(wells) != 13:
         return None
@@ -324,12 +339,9 @@ def apron(parts):
             )
 
     panel(cursor, 149.95, 0, DEPTH)
-    support = enquiry_support(parts)
     section = datum(parts)
     return dict(
-        sockets=[
-            socket_rings(w["x"], post, support) for w in wells for post in w["posts"]
-        ],
+        sockets=sockets,
         height=HEIGHT,
         depth=DEPTH,
         wells=wells,
