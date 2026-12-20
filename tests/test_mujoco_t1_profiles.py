@@ -1434,6 +1434,51 @@ def test_skylight_bands_meet_at_ridge_and_mirror_about_court():
         assert faces[-x, side] == pytest.approx(face, abs=0.002)
 
 
+def test_central_rim_in_h14_h04_and_t13():
+    hall = t1.SCENE.hall(random.Random(1))
+    t1.boat(hall)
+    court = importlib.import_module("timber_court")
+    parts = {o["name"]: o for o in hall.objects}
+    at = court.recorded_rim(parts, False)
+    # Inferred H14 camera, normalized to the 960 px reference.
+    eye = (-48.02324, 90.70236, 2.2)
+    target = (-39.42866, 95.48034, 4.01767)
+    lens = 32.04279
+    fwd = [t - e for t, e in zip(target, eye, strict=True)]
+    norm = math.sqrt(sum(c * c for c in fwd))
+    fwd = [c / norm for c in fwd]
+    right = [fwd[1], -fwd[0]]  # z-up camera: right = fwd x z (horizontal only)
+    rnorm = math.hypot(*right)
+
+    def col(p):
+        d = [a - b for a, b in zip(p, eye, strict=True)]
+        depth = sum(a * b for a, b in zip(d, fwd, strict=True))
+        u = (d[0] * right[0] + d[1] * right[1]) / rnorm
+        return 480 + lens * 960 / 36 * u / depth
+
+    cols = [col(at(x)) for x in (-6, -3, 0, 3, 6)]
+    # The photo reaches x≈950 here. Guard against regressing to a
+    # deeper notch or introducing a second one near the centre.
+    assert min(cols) >= 852, cols
+    assert all(b - a >= -2 for a, b in itertools.pairwise(cols)), cols
+    # The same rim is the far edge in H04, near row 383 (estimate).
+    _, y, z = at(0)
+    assert 610 - 505 * (z - 1.72) / (126.55 - y) == pytest.approx(383, abs=6)
+
+    # T13 looks down the spine. The two stations project near rows
+    # 700 and 650. A wider fan fits H14 alone but overfills both here.
+    rear = court.recorded_rim(parts, True)
+
+    def offset(point):
+        x, y, z = point
+        depth = (20.68238 - x) * 20 + (z - 1.62) * 12.12975
+        return (y - 104) * (41.825 * 821 / 36) * math.hypot(20, 12.12975) / depth
+
+    for station, width in ((-9.5, 625), (-6, 660)):
+        span = offset(rear(station)) - offset(at(station))
+        assert span == pytest.approx(width, abs=45)
+
+
 def test_clerestory_crossmember_reaches_the_curb_and_panes_stay_fine():
     """H03/H04: the x=0 beam continues to the curb; finer, same-truss panes."""
     court = importlib.import_module("timber_court")

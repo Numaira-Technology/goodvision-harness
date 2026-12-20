@@ -29,7 +29,7 @@ ARM_X = 11.15
 ARM_Y = 9.55
 # T05/T13 show the fore and aft limbs meeting the sill beams. Only
 # the central two bearings have the full span and lower skylight sill.
-COURT_REACH = 13.60
+COURT_REACH = 12.10
 COURT_GIRDER = 17.26
 DECK = 25.80
 PURLIN_PITCH = 1.8225
@@ -105,16 +105,61 @@ def centre_weight(x):
     return 1.0 - smooth((abs(x) - CENTRE_AXIS) / (50 - CENTRE_AXIS))
 
 
+GLAZING_HALF_WIDTH = 14.635
+
+
+def glazing_span(x, length=125.0):
+    # The glazing grid keeps the original full reach.
+    return GLAZING_HALF_WIDTH * sqrt(max(0, 1 - (x / length) ** 2))
+
+
 def rim(x, rear, axis, length=125.0):
+    """Blend the central fan into the fixed bearing profile (metres)."""
+    bearing = _bearing_profile(x, rear, axis, length)
+    ax = abs(x)
+    fade = smooth((ax - 11) / (CENTRE_AXIS - 11)) if rear else smooth((ax - 6) / 14)
+    if fade >= 1.0:
+        return bearing
+    ramp = smooth(ax / 6)
+    if rear:
+        # H03 and G08 both see a near-level sill behind the opening.
+        _, cy, cz = _bearing_profile(0, rear, axis, length)
+        ty = cy + 0.68 - 0.31 * ramp
+        tz = cz - 0.62 + 0.13 * ramp
+    else:
+        # H14 favours a broader fan, but extending to the glass would
+        # overfill T13 and T01. Ease out only the central run (estimates).
+        ty = axis - 10.55 + 0.22 * ramp
+        tz = 16.45 + 0.27 * ramp
+    return (
+        x,
+        ty + (bearing[1] - ty) * fade,
+        tz + (bearing[2] - tz) * fade,
+    )
+
+
+def _bearing_profile(x, rear, axis, length=125.0):
     scale = sqrt(max(0, 1 - (x / length) ** 2))
+    # T01/T13: narrow the lower timber edge near the central shoulders so
+    # the gallery roof clears the rear glazing at the crown. The 3.70 m inset
+    # eases back to zero over 6..40 m, past the trees, so the projected
+    # contour keeps tapering instead of kinking at the shoulder.
+    reach = GLAZING_HALF_WIDTH - 3.70 * (1 - smooth((abs(x) - 6) / (40 - 6)))
+    # T01/T13/H03/G08: the rear bank reaches 0.27 m further and sits 0.45 m
+    # lower over the centre; full within 1 m, C1 fade to zero at 12 m.
+    near = 1 - smooth((abs(x) - 1) / 11)
+    if rear:
+        reach += 0.27 * near
     step = min(2.06, max(0.0, abs(x) - CENTRE_AXIS) * 0.039)
     lift = (4.48 if rear else 1.677 + step + shoulder(x)) * min(1, scale / 0.68)
+    if rear:
+        lift -= 0.45 * near
     # H03/H04: the inner tips cross the apron silhouette. Drop the
     # central sill below the apparent crest, retaining the wing pitches.
     lift -= (6.59 if rear else 3.71) * centre_weight(x)
     return (
         x,
-        axis + (1 if rear else -1) * 14.635 * scale,
+        axis + (1 if rear else -1) * reach * scale,
         15.586 + (1.82 if rear else 2.55) * scale + lift,
     )
 
@@ -287,7 +332,8 @@ def boat(hall, axis, spec, axes):
         (0, axis, RIDGE + CHORD_HALF_HEIGHT + WEB_HEIGHT / 2),
         (
             sqrt(
-                spec.half_length**2 - (spec.spine_half * spec.half_length / 14.635) ** 2
+                spec.half_length**2
+                - (spec.spine_half * spec.half_length / GLAZING_HALF_WIDTH) ** 2
             ),
             spec.spine_half,
             WEB_HEIGHT / 2,
@@ -297,7 +343,7 @@ def boat(hall, axis, spec, axes):
         cls="beam",
     )
     for i, x in enumerate(axes):
-        span = axis - rim(x, False, axis, spec.half_length)[1]
+        span = axis - _bearing_profile(x, False, axis, spec.half_length)[1]
         _, level = fore_aft(x)
         hall.box(
             f"boat_crosshead_{i}",
@@ -373,7 +419,7 @@ def boat(hall, axis, spec, axes):
                     cls="beam",
                 )
     for j in range(-14, 15):
-        span = spec.half_length * sqrt(1 - (j / 14.635) ** 2)
+        span = spec.half_length * sqrt(1 - (j / GLAZING_HALF_WIDTH) ** 2)
         hall.box(
             f"boat_mullion_{j + 14}",
             (0, axis + j, DECK - 0.108),
@@ -384,7 +430,7 @@ def boat(hall, axis, spec, axes):
         )
     for i in range(-68, 69):
         x = i * PURLIN_PITCH
-        span = axis - rim(x, False, axis, spec.half_length)[1]
+        span = glazing_span(x, spec.half_length)
         hall.box(
             f"boat_purlin_{i + 68}",
             (x, axis, DECK - 0.253),
@@ -400,8 +446,11 @@ def boat(hall, axis, spec, axes):
     # the ridge so the mitred faces meet even at the raised sills.
     for station_id in range(-63, 64, 7):
         x = station_id * PURLIN_PITCH
-        span = axis - rim(x, False, axis, spec.half_length)[1]
-        sill = max(rim(x, rear, axis, spec.half_length)[2] for rear in (False, True))
+        span = axis - _bearing_profile(x, False, axis, spec.half_length)[1]
+        sill = max(
+            _bearing_profile(x, rear, axis, spec.half_length)[2]
+            for rear in (False, True)
+        )
         crown = DECK - 1.78
         # Carry the central bays down towards the rim, clearing the
         # fork heads and the higher ceiling towards the wings.
