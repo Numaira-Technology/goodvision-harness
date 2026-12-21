@@ -115,7 +115,7 @@ def assign(actors: list[dict], file: Path, seed: int = 0):
                 raise ValueError(
                     f"{name}: keyframes require an unmodified fall or kneeling_laces"
                 )
-            track = load(act["type"])
+            track = load(act["type"], role.pop("fall_seed", None))
             actor["walk_in_s"] = min(act["start_s"], -float(track[0][0]))
             actor[field] = dict(act, keyframes=track, duration_s=float(track[0][-1]))
         if "pack" in role and role["pack"] not in FABRIC:

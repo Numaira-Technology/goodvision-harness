@@ -5,6 +5,7 @@ reuse the recorded camera, cast, clock and background traffic. Use --occlusion
 for three actions with the same approach and heading. After recording, run
 clear_view.py on each world to generate the corresponding control.
 Use --keyframes for the braced stumble and the one-knee shoe tie.
+Add --fall-seed N to vary just the stumble while preserving its onset.
 """
 
 from __future__ import annotations
@@ -28,7 +29,10 @@ def prepare(
     *,
     occlusion: bool = False,
     keyframes: bool = False,
+    fall_seed: int | None = None,
 ) -> None:
+    if fall_seed is not None and not keyframes:
+        raise ValueError("A fall seed requires --keyframes")
     with (scene / "go1/robot-trace.csv").open(newline="") as file:
         trace = csv.DictReader(file)
         rows = [r for r in trace if start <= float(r["t_s"]) < start + 12]
@@ -74,7 +78,9 @@ def prepare(
         target = out / action
         target.mkdir()
         if action == "fall":
-            cast[name] = role if keyframes else dict(role, fall_style="side")
+            cast[name] = role.copy() if keyframes else dict(role, fall_style="side")
+            if fall_seed is not None:
+                cast[name]["fall_seed"] = fall_seed
         else:
             lead.pop("event", None)
             lead["yaw_deg"] = -51 if keyframes else -90
@@ -108,7 +114,12 @@ if __name__ == "__main__":
         action="store_true",
         help="Play two hand-keyed motions with the approach and recovery included",
     )
+    parser.add_argument(
+        "--fall-seed", type=int, help="Vary the fall in a --keyframes pass"
+    )
     args = parser.parse_args()
+    if args.fall_seed is not None and not args.keyframes:
+        parser.error("--fall-seed requires --keyframes")
     prepare(
         args.scene,
         args.out,
@@ -116,4 +127,5 @@ if __name__ == "__main__":
         *args.mark,
         occlusion=args.occlusion,
         keyframes=args.keyframes,
+        fall_seed=args.fall_seed,
     )

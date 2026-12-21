@@ -1,4 +1,4 @@
-"""Two hand-authored performances for the terminal rig, timed from the foot plant.
+"""Authored performances for the terminal rig, timed from the foot plant.
 
 Negative times cover the approach. Columns after time_ms are root translation
 in metres and parent-relative wxyz rotations in RIG order (identity root
@@ -7,19 +7,45 @@ omitted). These fields are stored as signed integers in units of 1/10000.
 
 from functools import cache
 from pathlib import Path
+from random import Random
 
 import numpy as np
 
-from .motion import NAMES
+from .motion import NAMES, _mirror
 
 FILES = {"fall": "stumble.csv", "kneeling_laces": "shoelaces.csv"}
 
 
 @cache
-def load(action):
-    path = Path(__file__).with_name(FILES[action])
+def _read(filename):
+    path = Path(__file__).with_name(filename)
     data = np.loadtxt(path, delimiter=",", skiprows=1)
     times, poses = data[:, 0] / 1000, data[:, 1:] / 10000
+    return times, poses, np.gradient(poses, times, axis=0)
+
+
+def load(action, fall_seed=None):
+    """Sample a complete performance once, before stepping the simulation."""
+    if fall_seed is None:
+        return _read(FILES[action])
+    if action != "fall" or type(fall_seed) is not int:
+        raise ValueError("fall_seed must be an integer on a keyed fall")
+    rng = Random(fall_seed)
+    # The feet, torso and palms move together. One take has a recovery
+    # step, the other catches a toe and goes straight down.
+    times, poses, _ = _read(rng.choice(("brace.csv", "trip.csv")))
+    if rng.random() < 0.5:
+        poses = poses.copy()
+        poses[:, 1] *= -1
+        for row in poses:
+            q = dict(zip(NAMES[1:], row[3:].reshape(-1, 4), strict=True))
+            reflected = _mirror({"root": (1, 0, 0, 0), **q})
+            row[3:] = np.ravel([reflected[j] for j in NAMES[1:]])
+    # Keep the approach and trip at their recorded times. Vary how fast
+    # the hands catch the weight and how long it takes to look up.
+    catch = rng.uniform(0.96, 1.06)
+    recover = rng.uniform(0.83, 1.21)
+    times = times + (catch - 1) * times.clip(0, 1) + (recover - 1) * (times - 1).clip(0)
     return times, poses, np.gradient(poses, times, axis=0)
 
 
