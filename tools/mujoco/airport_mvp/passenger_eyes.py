@@ -1,6 +1,7 @@
 """Fit shallow tear-film surfaces to the registered portrait in bind space."""
 
 import random
+from math import pi, sin
 
 import bpy
 from mathutils import Matrix, Vector
@@ -42,10 +43,10 @@ def add_glints(col, rig, body):
     )
     tree.links.new(photo.outputs[0], bs.inputs[0])
     bs.inputs["IOR"].default_value = 1.36
-    centers = ((-1, 326), (1, 513))
+
     pts, faces, coords = [], [], []
     # Inner and outer corners are asymmetrical in the source portrait.
-    for sign, center in centers:
+    for sign, center in CENTERS:
         for i in range(41):
             t = (i - 20) / 20
             u = center + sign * t * 38
@@ -91,7 +92,7 @@ def add_glints(col, rig, body):
     shader.inputs[0].default_value = (0.014, 0.008, 0.006, 1)
     shader.inputs["Roughness"].default_value = 0.64
     hair.materials.append(pigment)
-    for sign, center in centers:
+    for sign, center in CENTERS:
         for _ in range(89):
             t = rng.uniform(-0.76, 1)
             u = center + sign * t * 38
@@ -118,11 +119,13 @@ def add_glints(col, rig, body):
     lashes.parent_bone = "head"
     lashes.matrix_parent_inverse = o.matrix_parent_inverse.copy()
     shade_iris(o)
+    make_lids(o, lashes)
     return o
 
 
 # Iris texture coordinates follow the projected 12 mm eyeball. The tear
 # film stays with the eyelids, so the catchlight depends on the environment.
+CENTERS = ((-1, 326), (1, 513))
 PATCH = 41 * 17
 MIDPOINT = PATCH // 2
 
@@ -215,3 +218,81 @@ def aim_eyes(o, target=None):
     for loop in m.loops:
         gaze.data[loop.index].uv = uv[loop.vertex_index]
     m.update()
+
+
+def make_lids(o, lashes):
+    """Fit a second upper lid for the downward-looking phone pose."""
+    # Use the top ten intervals of the tear film. Extending eight rows above
+    # the opening hides the fixed lash line in the source photograph.
+    m = o.data
+    src = m.materials[0].node_tree
+    mat = bpy.data.materials.new("Upper eyelid")
+    mat.use_nodes = True
+    tree = mat.node_tree
+    bs = tree.nodes.get("Principled BSDF")
+    bs.inputs["Roughness"].default_value = 0.57
+    pic = tree.nodes.new("ShaderNodeTexImage")
+    pic.image = next(
+        n.image
+        for n in src.nodes
+        if n.type == "TEX_IMAGE" and n.image.name.startswith("portrait")
+    )
+    tree.links.new(pic.outputs[0], bs.inputs[0])
+    points = []
+    faces = []
+    coords = []
+    for side, (sign, center) in enumerate(CENTERS):
+        for i in range(41):
+            t = (i - 20) / 20
+            u = center + sign * t * 38
+            edge = (1 - t * t) ** 0.76
+            k = side * PATCH + 17 * i
+            for j in range(19):
+                a = j / 18
+                p = m.vertices[k + max(0, j - 8)].co.copy()
+                if j < 8:
+                    p.z += 0.0045 * (8 - j) / 8 * edge
+                    p.y -= 0.00027 * (8 - j) / 8 * edge
+                p.y -= 0.00014 * edge**0.5 + 0.00012 * sin(pi * a)
+                v = 428 - 5 * t - ((1 - a) * 14 + 14.8) * edge
+                coords.append((u / 1536, 1 - v / 1024))
+                points.append(p)
+                idx = len(points) - 1
+                if i and j:
+                    face = (idx - 20, idx - 19, idx, idx - 1)
+                    faces.append(face if sign > 0 else face[::-1])
+    mesh = bpy.data.meshes.new("Upper lids")
+    mesh.from_pydata(points, [], faces)
+    mesh.materials.append(mat)
+    uv = mesh.uv_layers.new(name="Portrait")
+    for loop in mesh.loops:
+        uv.data[loop.index].uv = coords[loop.vertex_index]
+    mesh.shade_smooth()
+    mesh.update()
+    obj = bpy.data.objects.new("Traveller.lids", mesh)
+    o.users_collection[0].objects.link(obj)
+    obj.parent = o.parent
+    obj.parent_type = "BONE"
+    obj.parent_bone = "head"
+    obj.matrix_parent_inverse = o.matrix_parent_inverse.copy()
+    lashes.shape_key_add(name="Basis")
+    droop = lashes.shape_key_add(name="Downward gaze")
+    idx = 0
+    for sp in lashes.data.splines:
+        p = sp.points[0].co
+        i = min(range(82), key=lambda i: abs(points[i * 19].x - p.x))
+        d = points[i * 19 + 18] - points[i * 19 + 8]
+        for j in range(len(sp.points)):
+            droop.data[idx].co += d + Vector(
+                (0, 0.0014 * (j / 6) ** 2, -0.0033 * j / 6)
+            )
+            idx += 1
+    obj.hide_render = obj.hide_viewport = True
+
+
+def set_lids(rig, lowered):
+    for child in rig.children:
+        if child.name.startswith("Traveller.lids"):
+            child.hide_render = child.hide_viewport = not lowered
+        elif child.name.startswith("Traveller.lashes") and child.data.shape_keys:
+            child.data.shape_keys.key_blocks["Downward gaze"].value = float(lowered)

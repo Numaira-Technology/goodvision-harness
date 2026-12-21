@@ -680,7 +680,7 @@ def fit(source, donor):
 
 
 def pose(rig, key):
-    from passenger_eyes import aim_eyes
+    from passenger_eyes import aim_eyes, set_lids
     from passenger_wait import switch_phone, wait_pose
 
     switch_phone(rig, key == "phone")
@@ -754,6 +754,7 @@ def pose(rig, key):
         # A distant flight board, relative to the passenger's spot in the hall.
         target = rig.matrix_world @ Vector((5, -6, 3.22))
     aim_eyes(eyes, target)
+    set_lids(rig, key == "phone")
 
 
 if __name__ == "__main__":

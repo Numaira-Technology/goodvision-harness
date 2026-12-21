@@ -92,6 +92,14 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
     # including the fibres. Check in world space after each change of pose.
     assert len(gaps)>0 and np.percentile(gaps,99)<.014 and max(gaps)<.022
     eye=scene.objects["Traveller.eyes"]
+    lids=scene.objects["Traveller.lids"]
+    lashes=scene.objects["Traveller.lashes"]
+    assert lids.hide_render==lids.hide_viewport==(name!="phone")
+    downward=lashes.data.shape_keys.key_blocks["Downward gaze"]
+    assert downward.value==float(name=="phone")
+    assert lids.parent==eye.parent and lids.parent_bone==eye.parent_bone
+    assert np.allclose(lids.matrix_parent_inverse,eye.matrix_parent_inverse)
+    if name=="phone":assert np.allclose(lids.matrix_world,eye.matrix_world)
     gaze=eye.data.uv_layers["Gaze"]
     assert gaze and eye.data.uv_layers["Portrait"]
     assert any(n.type=="TEX_IMAGE" and n.image.name.startswith("brown_eye")
@@ -211,6 +219,6 @@ def test_fitted_rig():
         capture_output=True,
         text=True,
     )
-    assert p.returncode == 0 and "Fitted rig OK" in p.stdout, (p.stdout + p.stderr)[
-        -1400:
-    ]
+    assert p.returncode == 0 and "Fitted rig OK" in p.stdout, (
+        p.stdout[-700:] + p.stderr[:1100]
+    )
