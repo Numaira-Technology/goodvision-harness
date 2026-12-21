@@ -42,6 +42,21 @@ python check_browser.py
 
 The dedicated workflow runs the physics checks on Linux and Windows and the WebGL smoke test on Linux. The smoke test starts its own loopback server on an ephemeral port. Set `CHROMIUM_PATH` to use an existing Chromium executable. The main application's pytest collection only covers `tests/`.
 
+## Grip options (pinch, suction, hook finger)
+
+These scripts compare gripping methods on station 1. The scene and PR models stay unchanged. Results go to the ignored `outputs/` directory.
+
+```sh
+python sweep_grip.py                       # friction x grip force on the arm, optional soft pads
+python suction_compare.py                  # pinch vs suction vs hook finger on the recorded tool path
+python view_grasp.py --mode hook --mu 0.08 --force 0.5 --headless
+```
+
+- `sweep_grip.py` runs `workcycle.simulate` over 5 friction values and 9 forces per finger. `--pad-ms` and `--pad-depth` soften the pad contact. `--mus "PU:0.8,..."` sets custom materials.
+- `suction_compare.py` records the PiPER tool path once and replays it with three tools. The pinch replay reproduces the arm sweep's thresholds. The suction cup is a MuJoCo adhesion actuator on the shell's upward face. The hook finger adds a plate and a 4 mm lip under each long bottom edge. The trays are assumed to have relief slots, so the lips do not collide with them.
+- `view_grasp.py` opens the same options in the MuJoCo viewer on macOS: `.venv/bin/python .venv/bin/mjpython view_grasp.py ...`. Use `--shot file.png` to save a frame.
+- The shell is rigid. Cup leakage on wet or oily surfaces, wall deformation and pad marks are not modelled. The friction values are assumptions until samples are measured.
+
 For an optional single-shell reference run, use `python run.py --suite --out outputs`. Run `python build.py` for the offline replay after the suite. The separate Isaac Lab adapter is experimental and requires its own NVIDIA environment. CI checks its URDF conversion only.
 
 ## Interpretation
