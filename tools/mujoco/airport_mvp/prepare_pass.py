@@ -4,6 +4,7 @@ Use a single-fall scenario and a 12 s stretch of the +Y aisle. All scenes
 reuse the recorded camera, cast, clock and background traffic. Use --occlusion
 for three actions with the same approach and heading. After recording, run
 clear_view.py on each world to generate the corresponding control.
+Use --keyframes for the braced stumble and the one-knee shoe tie.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ def prepare(
     y: float,
     *,
     occlusion: bool = False,
+    keyframes: bool = False,
 ) -> None:
     with (scene / "go1/robot-trace.csv").open(newline="") as file:
         trace = csv.DictReader(file)
@@ -45,7 +47,7 @@ def prepare(
     (name,) = event["actors"]
     actors = json.loads((scene / "people.json").read_text())
     lead = next(a for a in actors["actors"] if a["name"] == name)
-    onset = start + 1.6
+    onset = start + (2.4 if keyframes else 1.6)
     lead.update(x=x, y=y, yaw_deg=-90 if occlusion else 10)
     lead["event"]["start_s"] = onset
     event.update(
@@ -58,6 +60,10 @@ def prepare(
     cast = seeded_cast(actors["actors"], info["seed"])
     role = dict(model="Male_Adult_10", height_m=1.86, build=1.015, walk_in_s=1.6)
 
+    if keyframes:
+        lead["yaw_deg"] = -19
+        role = dict(model="Male_Adult_10", height_m=1.76, build=1.015, keyframes=True)
+
     out.mkdir(parents=True)
     with (out / "shot.csv").open("w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=rows[0].keys())
@@ -68,10 +74,10 @@ def prepare(
         target = out / action
         target.mkdir()
         if action == "fall":
-            cast[name] = dict(role, fall_style="side")
+            cast[name] = role if keyframes else dict(role, fall_style="side")
         else:
             lead.pop("event", None)
-            lead["yaw_deg"] = -90
+            lead["yaw_deg"] = -51 if keyframes else -90
             kind = "kneeling_laces" if action == "laces" else action
             cast[name] = dict(role, action=dict(type=kind, start_s=onset))
             events["events"] = []
@@ -91,10 +97,23 @@ if __name__ == "__main__":
     parser.add_argument(
         "--mark", nargs=2, type=float, required=True, metavar=("X", "Y")
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--occlusion",
         action="store_true",
         help="Stage a fall, waist bend and shoe tie with the same approach and heading",
     )
+    mode.add_argument(
+        "--keyframes",
+        action="store_true",
+        help="Play two hand-keyed motions with the approach and recovery included",
+    )
     args = parser.parse_args()
-    prepare(args.scene, args.out, args.start, *args.mark, occlusion=args.occlusion)
+    prepare(
+        args.scene,
+        args.out,
+        args.start,
+        *args.mark,
+        occlusion=args.occlusion,
+        keyframes=args.keyframes,
+    )

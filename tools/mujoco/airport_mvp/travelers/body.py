@@ -100,6 +100,24 @@ def assign(actors: list[dict], file: Path, seed: int = 0):
             if not act or not 0 < lead <= act["start_s"]:
                 raise ValueError(f"{name}: walk_in_s must fit before the action")
             actor["walk_in_s"] = lead
+        if role.pop("keyframes", False):
+            from .keyframes import FILES, load
+
+            field = "event" if actor.get("event") else "activity"
+            act = actor.get(field, {})
+            if (
+                act.get("type") not in FILES
+                or act.get("mirror")
+                or "fall_style" in act
+                or "capture" in act
+                or "walk_in_s" in actor
+            ):
+                raise ValueError(
+                    f"{name}: keyframes require an unmodified fall or kneeling_laces"
+                )
+            track = load(act["type"])
+            actor["walk_in_s"] = min(act["start_s"], -float(track[0][0]))
+            actor[field] = dict(act, keyframes=track, duration_s=float(track[0][-1]))
         if "pack" in role and role["pack"] not in FABRIC:
             raise ValueError(f"{name}: pack must be one of {sorted(FABRIC)}")
         if "skin" in role:
@@ -333,8 +351,10 @@ def fit_contacts(prim, event):
     attr = skeleton.GetPrim().GetChild("Motion").GetAttribute("rotations")
     scale = size.Get()[0]
     captured = "capture" in event
+    keyed = "keyframes" in event
     if (
         captured
+        or keyed
         or event.get("fall_style") == "side"
         or event["type"] == "kneeling_laces"
     ):
@@ -345,8 +365,11 @@ def fit_contacts(prim, event):
         resting = False
         for t in keys:
             elapsed = world.seconds(t) - event["start_s"]
-            if elapsed <= 0 or (
-                event["type"] == "kneeling_laces" and elapsed >= event["duration_s"]
+            if not keyed and (
+                elapsed <= 0
+                or (
+                    event["type"] == "kneeling_laces" and elapsed >= event["duration_s"]
+                )
             ):
                 continue
             if not resting:

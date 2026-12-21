@@ -603,7 +603,11 @@ class TravelerMotion(people.ScriptedMotion):
         q = rest.copy()
         dx = dy = dz = 0.0
         walk_in = script.get("walk_in_s", 0.0)
-        if elapsed < 0 and walk_in:
+        if "keyframes" in act:
+            from .keyframes import sample
+
+            dx, dy, dz = sample(act["keyframes"], elapsed, q)
+        elif elapsed < 0 and walk_in:
             dx, dz = _approach(
                 q,
                 1.0 + elapsed / walk_in,
