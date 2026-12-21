@@ -56,6 +56,10 @@ def layer(obj, index, height, folder, kind):
         )
         if kind == "skin":
             alpha *= fade(v0, src[0] - 8, src[0] + 19)
+            # On the shorter neck the portrait otherwise projects dark
+            # background onto the side of the neck after head rotation.
+            if index == 2:
+                alpha *= fade(v0, src[-1] + 16, src[-1] - 32)
         else:
             alpha *= fade(v0, src[0] + 24, src[0] - 10) * fade(v0, 109, 139)
     else:
@@ -135,6 +139,10 @@ def layer(obj, index, height, folder, kind):
         link(bump.outputs[0], bs.inputs["Normal"])
     link(image.outputs[0], mix.inputs[2])
     link(mix.outputs[0], base)
+    if kind == "top" and index == 2:
+        from traveller_sweater import fit_long_sweater
+
+        fit_long_sweater(obj, tree, image.image, mix.inputs[1])
     for slot, value in [
         ("Roughness", 0.55 if face else 0.69),
         ("Specular IOR Level", 0.21 if face else 0.14),

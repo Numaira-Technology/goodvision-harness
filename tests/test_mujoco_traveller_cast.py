@@ -23,6 +23,7 @@ def test_cast():
 
 CHECK = """
 import bpy
+import bmesh
 import sys
 import math
 sys.path.insert(0,sys.argv[-1])
@@ -84,6 +85,20 @@ for k,look in CAST.items():
         assert all(i.packed_file for i in images)
     top=by_name[look.costume[-2]]
     if k=="C":
+        folded=top.data.shape_keys.key_blocks["Pullover folds"]
+        assert folded.value==1
+        relief=[(p.co-v.co).length for p,v in zip(folded.data,top.data.vertices)]
+        assert sum(d>.003 for d in relief)>100 and max(relief)<.045
+        assert top.data.uv_layers["Fabric strip"]
+        assert any(m.type=="SOLIDIFY" and .002<m.thickness<.005 for m in top.modifiers)
+        shell=bmesh.new()
+        shell.from_mesh(top.evaluated_get(bpy.context.evaluated_depsgraph_get()).data)
+        assert all(e.is_manifold for e in shell.edges), "Close cuffs, hem and collar"
+        shell.free()
+        # Stop the portrait background from landing on the side of the neck.
+        portrait=body.data.attributes["Portrait mix"].data
+        assert not any(w.value>.001 and (body.matrix_world@v.co).z<1.323
+                       for w,v in zip(portrait,body.data.vertices))
         ev=body.evaluated_get(bpy.context.evaluated_depsgraph_get())
         hits=surface(body).overlap(surface(top))
         contacts=[ev.matrix_world@ev.data.polygons[i].center for i,_ in hits]
