@@ -88,6 +88,15 @@ handle=next(a for a in scene.objects if a.name.startswith("Handle"))
 initial=None
 phone=scene.objects["Phone"]
 assert phone.parent==r and phone.parent_bone=="hand_l"
+display=phone.data.materials["Flight display"]
+glass=[p for p in phone.data.polygons
+       if phone.data.materials[p.material_index]==display]
+assert len(glass)==1 and glass[0].normal.z>.999
+bs=display.node_tree.nodes["Principled BSDF"]
+image=bs.inputs["Emission Color"].links[0].from_node.image
+assert image.packed_file and phone.data.uv_layers.active.name=="Display"
+pixels=np.array(image.pixels[:]).reshape(-1,4)
+assert (pixels[:,0]>.45).sum()>2000, "Check Blender CJK glyphs and image packing"
 for name in ('stand','sign','glance','phone','gesture','flex','stand'):
     pose(r,name)
     assert phone.hide_render==phone.hide_viewport==(name!="phone")
@@ -214,6 +223,15 @@ with TemporaryDirectory() as folder:
         pass
     else:
         raise AssertionError("Never mix frames rendered from different rigs")
+    details={}
+    def crop(scene,path,eye,target,lens,width,height):
+        details[path.stem]=(Vector(eye),Vector(target))
+    passenger_views.shot=crop
+    passenger_views.phone_details(Path(folder))
+    assert set(details)=={"side","left","back","hand","right","chest","screen"}
+    camera,center=details["screen"]
+    assert (center-phone.matrix_world.translation).length<.001
+    assert (camera-center).normalized().dot(phone.matrix_world.col[2].xyz)>.95
 print("Fitted rig OK")
 """
 

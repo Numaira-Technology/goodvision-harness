@@ -102,6 +102,32 @@ def details(out):
         shot(s, out / (label + ".png"), center + 4 * axis, center, 50, width, height)
 
 
+def phone_details(out):
+    """Keep the profile and hand crops comparable across fitted builds."""
+    s = studio(14)
+    pose(bpy.data.objects["Traveller"], "phone")
+    bpy.context.view_layer.update()
+    for key, eye, target, mm in [
+        ("side", (-1.16, -0.18, 1.36), (0, -0.045, 1.36), 70),
+        ("left", (1.09, 0.18, 1.36), (0, -0.025, 1.36), 70),
+        ("back", (-0.47, 1.06, 1.37), (0, 0.02, 1.36), 70),
+        ("hand", (0.42, -0.76, 1.20), (0.067, -0.344, 1.147), 62),
+        ("right", (-0.65, -0.33, 0.92), (-0.25, -0.09, 0.762), 72),
+        ("chest", (-0.60, -1.33, 1.39), (0, -0.082, 1.29), 69),
+    ]:
+        shot(s, out / (key + ".png"), eye, target, mm, 925, 900)
+    phone = bpy.data.objects["Phone"].matrix_world
+    shot(
+        s,
+        out / "screen.png",
+        phone @ Vector((0.035, -0.094, 0.39)),
+        phone.translation,
+        63,
+        830,
+        880,
+    )
+
+
 def terminal(out, source, baseline, views):
     s = setup(16)
     with bpy.data.libraries.load(str(source)) as (_, dst):
@@ -169,6 +195,8 @@ if __name__ == "__main__":
     out.mkdir(parents=True, exist_ok=True)
     if task == "details":
         details(out)
+    elif task == "phone-details":
+        phone_details(out)
     elif task == "orbit":
         orbit(out, int(args[0]), *args[1:])
     elif task == "terminal":

@@ -129,6 +129,7 @@ def build_phone(collection, rig, bone_name, world_matrix):
     for m in mats:
         mesh.materials.append(m)
 
+    itinerary(mesh)
     body = bpy.data.objects.new("Phone", mesh)
     collection.objects.link(body)
     pb = rig.pose.bones[bone_name]
@@ -141,3 +142,89 @@ def build_phone(collection, rig, bone_name, world_matrix):
     body.matrix_parent_inverse = parent.inverted()
     body.matrix_basis = Matrix(world_matrix)
     return body
+
+
+def itinerary(mesh):
+    """Synthetic travel screen, packed into the rig for offline renders."""
+    import tempfile
+    from pathlib import Path
+
+    import blf
+    import imbuf
+    import numpy as np
+
+    w, h = 384, 792
+    letters = imbuf.new((w, h))
+    filename = str(
+        Path(bpy.utils.system_resource("DATAFILES"))
+        / "fonts"
+        / "Noto Sans CJK Regular.woff2"
+    )
+    font = blf.load(filename)
+    if font < 0:
+        raise RuntimeError("Restore the CJK font shipped with Blender")
+    with blf.bind_imbuf(font, letters):
+        blf.color(font, 1, 1, 1, 1)
+
+        def line(x, y, size, text):
+            blf.size(font, size)
+            blf.position(font, x, h - y, 0)
+            blf.draw_buffer(font, text)
+
+        line(42, 54, 15, "10:24")
+        line(42, 124, 31, "我的行程")
+        line(49, 191, 16, "今日出行    /    国内航班")
+        line(49, 260, 35, "厦门    →    上海")
+        line(49, 293, 18, "Xiamen                 Shanghai")
+        line(48, 373, 16, "计划起飞                预计到达")
+        line(48, 414, 30, "12:30         14:15")
+        line(48, 515, 23, "自助值机")
+        line(48, 558, 17, "出发大厅    /    F 岛")
+        line(48, 626, 20, "行李托运")
+        line(152, 708, 20, "查看详情")
+    blf.unload(filename)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = str(Path(tmp) / "Travel.png")
+        imbuf.write(letters, filepath=path)
+        glyphs = bpy.data.images.load(path, check_existing=False)
+        alpha = np.array(glyphs.pixels[:], dtype="f").reshape(h, w, 4)[::-1, :, 3:4]
+        bpy.data.images.remove(glyphs)
+    # Texture coordinates are relative to the glass so it can move with the hand.
+    px = np.ones((h, w, 4), dtype="f")
+    rgb = px[:, :, :3]
+    rgb[:] = (0.009, 0.02, 0.044)
+    rgb[150:454, 26:-26] = (0.018, 0.107, 0.253)
+    rgb[329:331, 48:-48] = (0.12, 0.32, 0.53)
+    rgb[474:654, 26:-26] = (0.032, 0.055, 0.09)
+    rgb[584:586, 48:-48] = (0.055, 0.085, 0.115)
+    rgb[672:729, 26:-26] = (0.02, 0.24, 0.43)
+    rgb[41:49, 302:339] = (0.65, 0.79, 0.89)
+    rgb[757:762, 142:242] = (0.48, 0.56, 0.63)
+    rgb += alpha * (0.89 - rgb)
+    y, x = np.ogrid[:h, :w]
+    rim = np.hypot(np.maximum(abs(x - 192) - 151, 0), np.maximum(abs(y - 396) - 355, 0))
+    rgb[(rim > 34) | ((x - 192) ** 2 + (y - 32) ** 2 < 11**2)] = 0.001
+    image = bpy.data.images.new("Itinerary", width=w, height=h, float_buffer=False)
+    image.colorspace_settings.name = "Non-Color"
+    image.pixels.foreach_set(px[::-1].ravel())
+    image.pack()
+    uv = mesh.uv_layers.new(name="Display")
+    for loop in mesh.loops:
+        x, y, _ = mesh.vertices[loop.vertex_index].co
+        uv.data[loop.index].uv = (0.5 + x / 0.070, 0.5 + y / 0.150)
+    mat = mesh.materials[0].copy()
+    mat.name = "Flight display"
+    mesh.materials.append(mat)
+    for face in mesh.polygons:
+        if face.center.z > _T / 2 - 0.00001 and face.normal.z > 0.999:
+            face.material_index = len(mesh.materials) - 1
+    tree = mat.node_tree
+    bs = tree.nodes.get("Principled BSDF")
+    texture = tree.nodes.new("ShaderNodeTexImage")
+    texture.image = image
+    tree.links.new(texture.outputs["Color"], bs.inputs["Emission Color"])
+    bs.inputs["Emission Strength"].default_value = 0.66
+    bs.inputs["Coat Weight"].default_value = 0
+    bs.inputs["Specular IOR Level"].default_value = 0.075
+    bs.inputs["Roughness"].default_value = 0.25
+    mesh.update()
