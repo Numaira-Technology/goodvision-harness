@@ -1,7 +1,7 @@
 """Fit shallow tear-film surfaces to the registered portrait in bind space."""
 
 import random
-from math import pi, sin
+from math import pi, sin, sqrt
 
 import bpy
 from mathutils import Matrix, Vector
@@ -220,10 +220,54 @@ def aim_eyes(o, target=None):
     m.update()
 
 
+def lid_grid(eye, side, center, sign):
+    vs, mm, fwd = eye.data.vertices, 0.001, Vector((0, -1, 0))
+
+    def at(i, j):
+        i, j = max(0, min(40, i)), max(0.0, min(16.0, j))
+        k = min(15, int(j))
+        base = side * PATCH + i * 17 + k
+        return vs[base].co.lerp(vs[base + 1].co, j - k)
+
+    # The corner columns collapse to a single point in the portrait.
+    # Blend their unreliable normals toward the front of the face.
+    def normal(i, j, edge):
+        n = (at(i + 1, j) - at(i - 1, j)).cross(at(i, j - 0.5) - at(i, j + 0.5))
+        n = n.normalized() if n.length > 1e-10 else fwd.copy()
+        if n.y > 0:
+            n.negate()
+        return n.lerp(fwd, 1 - edge).normalized()
+
+    points, coords = [], []
+    for i in range(41):
+        t = (i - 20) / 20
+        edge = max(0.0, 1 - t * t) ** 0.76
+        for row in range(19):
+            a = row / 18
+            if row < 8:
+                b = 1 - row / 8
+                s = b * b * (3 - 2 * b)
+                lift = max(0.06, 0.51 * edge) * (1 - s) - 0.45 * s
+                direction = normal(i, 0, edge).lerp(fwd, s).normalized()
+                p = at(i, 0) + Vector((0, 0, (0.2 + 3.8 * edge) * b * mm))
+            else:
+                s = (row - 8) / 10
+                q = sin(s * pi / 2)
+                r = min(1.0, (1 - q) / 0.3)
+                lift = max(0.06, (0.21 + 0.3 * sqrt(1 - (1 - r) ** 2)) * edge)
+                j = 6.75 * q
+                direction = normal(i, j, edge)
+                p = at(i, j) - Vector((0, 0, 0.15 * s * (1 - edge) * mm))
+            points.append(p + direction * (lift * mm))
+            u = center + sign * t * 38
+            v = 428 - 5 * t - ((1 - a) * 14 + 14.8) * edge
+            coords.append((u / 1536, 1 - v / 1024))
+    return points, coords
+
+
 def make_lids(o, lashes):
     """Fit a second upper lid for the downward-looking phone pose."""
-    # Use the top ten intervals of the tear film. Extending eight rows above
-    # the opening hides the fixed lash line in the source photograph.
+    # The extra eight rows cover the fixed lash line in the portrait.
     m = o.data
     src = m.materials[0].node_tree
     mat = bpy.data.materials.new("Upper eyelid")
@@ -242,25 +286,15 @@ def make_lids(o, lashes):
     faces = []
     coords = []
     for side, (sign, center) in enumerate(CENTERS):
-        for i in range(41):
-            t = (i - 20) / 20
-            u = center + sign * t * 38
-            edge = (1 - t * t) ** 0.76
-            k = side * PATCH + 17 * i
-            for j in range(19):
-                a = j / 18
-                p = m.vertices[k + max(0, j - 8)].co.copy()
-                if j < 8:
-                    p.z += 0.0045 * (8 - j) / 8 * edge
-                    p.y -= 0.00027 * (8 - j) / 8 * edge
-                p.y -= 0.00014 * edge**0.5 + 0.00012 * sin(pi * a)
-                v = 428 - 5 * t - ((1 - a) * 14 + 14.8) * edge
-                coords.append((u / 1536, 1 - v / 1024))
-                points.append(p)
-                idx = len(points) - 1
-                if i and j:
-                    face = (idx - 20, idx - 19, idx, idx - 1)
-                    faces.append(face if sign > 0 else face[::-1])
+        pts, uvs = lid_grid(o, side, center, sign)
+        base = len(points)
+        points.extend(pts)
+        coords.extend(uvs)
+        for i in range(1, 41):
+            for j in range(1, 19):
+                idx = base + i * 19 + j
+                face = (idx - 20, idx - 19, idx, idx - 1)
+                faces.append(face if sign > 0 else face[::-1])
     mesh = bpy.data.meshes.new("Upper lids")
     mesh.from_pydata(points, [], faces)
     mesh.materials.append(mat)
@@ -281,7 +315,7 @@ def make_lids(o, lashes):
     for sp in lashes.data.splines:
         p = sp.points[0].co
         i = min(range(82), key=lambda i: abs(points[i * 19].x - p.x))
-        d = points[i * 19 + 18] - points[i * 19 + 8]
+        d = points[i * 19 + 18] - o.data.vertices[i * 17].co
         for j in range(len(sp.points)):
             droop.data[idx].co += d + Vector(
                 (0, 0.0014 * (j / 6) ** 2, -0.0033 * j / 6)

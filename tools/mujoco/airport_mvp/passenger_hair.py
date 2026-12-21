@@ -176,6 +176,42 @@ def add_locks(col, rig, body):
                     else rng.uniform(0.000065, 0.00013),
                     rng.choices([0, 1, 2], weights=[4, 4, 2])[0],
                 )
+    # The part is a line on top of the scalp. Fan locks away from it
+    # before they turn down into the longer temple and nape sections.
+    pivot = Vector((0, -0.004, 1.526))
+    for sign in (-1, 1):
+        for g in range(100):
+            phi0 = -1.032 + 1.51 * (g + rng.random()) / 100
+            phase = rng.uniform(0, math.tau)
+            lift = rng.uniform(0.001, 0.0037)
+            sweep = rng.uniform(1.34, 1.74)
+            for strand_id in range(7):
+                phi = phi0 + rng.gauss(0, 0.018)
+                start = rng.uniform(-0.057, 0.034)
+                end = sweep + rng.gauss(0, 0.089)
+                height = lift + rng.uniform(-0.00065, 0.00065)
+                if strand_id == 0 and g % 3 == 0:
+                    height *= 1.75
+                pts = []
+                for i in range(28):
+                    t = i / 27
+                    theta = start + (end - start) * t
+                    p = phi + 0.47 * t * t + 0.027 * math.sin(phase + 7 * t)
+                    n = Vector(
+                        (
+                            sign * math.sin(theta) * math.cos(p),
+                            math.sin(p),
+                            math.cos(theta) * math.cos(p),
+                        )
+                    )
+                    hit = bvh.ray_cast(pivot + n * 0.24, -n, 0.22)[0]
+                    if hit is None or hit.z < 1.48:
+                        break
+                    offset = height * math.sin(math.pi * t) ** 0.72 - 0.00013
+                    pts.append((hit + offset * n, n))
+                if len(pts) >= 12:
+                    width = 0.00023 if strand_id == 1 else rng.uniform(0.00006, 0.00012)
+                    strand(pts, width, rng.choices([0, 1, 2], weights=[5, 4, 1])[0])
     data = bpy.data.meshes.new("Shoulder strands")
     data.from_pydata(vertices, [], faces)
     data.update()

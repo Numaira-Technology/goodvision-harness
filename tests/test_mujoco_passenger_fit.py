@@ -111,6 +111,8 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
         # Front and rear fringes alone leave both temples on the smooth shell.
         locks_xyz=np.array([v.co[:] for v in locks.data.vertices])
         x,y,z=locks_xyz.T
+        # Temple strands alone leave a painted band along the part.
+        assert np.count_nonzero((abs(x)<.018)&(y<0)&(z>1.62))>1000
         for sign in (-1,1):
             assert np.count_nonzero((x*sign>.09)&(abs(y)<.035)&(z>1.44))>500
     graph=bpy.context.evaluated_depsgraph_get()
@@ -141,6 +143,14 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
         if initial is not None: assert np.allclose(uv,straight,atol=1e-6)
         straight=uv
     if name=="phone":
+        # At the centre of each eye the lid previously covered most of
+        # the iris. Check the aperture relative to the fitted eye height.
+        for side in range(2):
+            column=41*side+20
+            top=eye.data.vertices[column*17].co
+            bottom=eye.data.vertices[column*17+16].co
+            edge=lids.data.vertices[column*19+18].co
+            assert .32 < (top.z-edge.z)/(top.z-bottom.z) < .55
         # Opposite horizontal offsets converge on the phone. A single
         # offset for both pupils sends the eyes toward a distant target.
         dx=(uv-straight)[:,0].reshape(2,-1).mean(axis=1)
