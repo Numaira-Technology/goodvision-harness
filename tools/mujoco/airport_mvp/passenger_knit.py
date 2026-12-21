@@ -121,6 +121,15 @@ def fit_sweater(o):
         rear = 0.87 * smooth(dy, 0.005, 0.055 if arm else 0.07)
         bottom = smooth(z, 0.798, 0.825) if arm else smooth(z, 0.829, 0.862)
         blend = max(side, rear) * bottom * smooth(z, 1.238, 1.17)
+        if not arm:
+            # The front projection paints denim on the underside of the
+            # knit. Extending this around the back obscures both pockets.
+            hem = (
+                smooth(-y, 0.01, 0.074)
+                * smooth(z, 0.821, 0.838)
+                * smooth(z, 0.898, 0.87)
+            )
+            blend = max(blend, hem)
         cover.append(1.0 if v.index in panels else blend)
     shape.value = 1
     active = m.uv_layers.active_index

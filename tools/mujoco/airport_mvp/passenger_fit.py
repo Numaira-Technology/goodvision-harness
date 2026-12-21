@@ -420,14 +420,14 @@ def fade_seams(obj):
             * smooth(z, 0.575, 0.669)
             * (1 - smooth(z, 0.815, 0.827))
         )
-        # Avoid a hard boundary where the closed inseam meets the original UVs.
-        if 0.07 < z < 0.35:
-            hip.data[v.index].value = max(
-                hip.data[v.index].value,
-                (1 - smooth(abs(x), 0.006, 0.043))
-                * smooth(z, 0.07, 0.12)
-                * (1 - smooth(z, 0.24, 0.35)),
-            )
+        # The two closed panels run up to the crotch. The front UV
+        # projection paints a solid blue wedge on them when legs part.
+        inseam = (
+            smooth(z, 0.076, 0.114)
+            * smooth(z, 0.778, 0.704)
+            * smooth(abs(x), 0.072, 0.033)
+        )
+        hip.data[v.index].value = max(hip.data[v.index].value, inseam)
         field.data[v.index].value = (
             (1 - smooth(distance, 0.007, 0.031))
             * smooth(z, 0.779, 0.832)
@@ -563,44 +563,41 @@ def fade_seams(obj):
     mesh.update()
 
 
-def ease_underarms(o):
-    # Diffuse along the mesh, never across the gap between sleeve and chest.
-    # Do this after knit UVs are classified by the original arm weights.
+def ease_joints(o):
+    # Only the bind weights exist here. Knit classification needs the
+    # original arm weights and modifier masks must not enter normalization.
+    from passenger_weights import diffuse
+
     m = o.data
     co = np.array([v.co[:] for v in m.vertices])
     x, _, z = co.T
-    ix = np.where(
-        (np.abs(x) > 0.085) & (np.abs(x) < 0.232) & (z > 1.074) & (z < 1.302)
-    )[0]
-    ids = np.full(len(x), -1)
-    ids[ix] = np.arange(len(ix))
-    edge = ids[np.array([e.vertices[:] for e in m.edges])]
-    e = edge[(edge >= 0).all(axis=1)]
-    i, j = np.vstack((e, e[:, ::-1])).T
-    c = co[ix]
-    inv = 1 / np.maximum(np.linalg.norm(c[i] - c[j], axis=1), 0.005)
-    inv /= np.bincount(i, inv, minlength=len(ix))[i]
+    edges = np.array([e.vertices[:] for e in m.edges])
 
     def fade(t):
         a = np.clip(t, 0, 1)
         return a * a * (3 - 2 * a)
 
-    gain = (
+    shoulder = (
         0.74
-        * fade((0.077 - np.abs(np.abs(c[:, 0]) - 0.15)) / 0.046)
-        * fade((0.114 - np.abs(c[:, 2] - 1.188)) / 0.058)
+        * fade((0.077 - np.abs(np.abs(x) - 0.15)) / 0.046)
+        * fade((0.114 - np.abs(z - 1.188)) / 0.058)
     )
-    w = np.zeros((len(ix), len(o.vertex_groups)))
-    for row, v in enumerate(ix):
+    hip = (
+        0.68
+        * fade((0.15 - np.abs(x)) / 0.06)
+        * fade((0.13 - np.abs(z - 0.748)) / 0.055)
+    )
+    gain = shoulder + hip
+    # A fixed one-ring boundary keeps vertices outside both masks pinned.
+    touch = (gain[edges] > 0).any(axis=1)
+    vertices, local = np.unique(edges[touch], return_inverse=True)
+    first = np.zeros((len(vertices), len(o.vertex_groups)))
+    for row, v in enumerate(vertices):
         for g in m.vertices[v].groups:
-            w[row, g.group] = g.weight
-    first = w.copy()
-    for _ in range(20):
-        near = np.zeros_like(w)
-        np.add.at(near, i, inv[:, None] * w[j])
-        w += gain[:, None] * (near - w)
-    for row, v in enumerate(ix):
-        if gain[row] == 0:
+            first[row, g.group] = g.weight
+    w = diffuse(co[vertices], local.reshape(-1, 2), first, gain[vertices], 20)
+    for row, v in enumerate(vertices):
+        if gain[v] == 0:
             continue
         weights = w[row].copy()
         weights[weights < 0.0001] = 0
@@ -724,7 +721,7 @@ def fit(source, donor):
     fit_phone(col, rig)
     detail_hands(col)
     fit_sweater(obj)
-    ease_underarms(obj)
+    ease_joints(obj)
     for o in dst.objects:
         if o.type == "CURVE":
             o.parent = rig

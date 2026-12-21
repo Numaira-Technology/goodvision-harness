@@ -1,12 +1,51 @@
 """Check the local rig after a save/reload, across the review poses."""
 
 import os
+import runpy
 import subprocess
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 SOURCE = Path(__file__).parents[1] / "tools/mujoco/airport_mvp"
+
+
+diffuse = runpy.run_path(str(SOURCE / "passenger_weights.py"))["diffuse"]
+
+
+def test_mirrored_coincident_legs_do_not_mix():
+    leg = np.array([[0, 0, 0], [0.1, 0, -1], [0.3, 0, -3]], dtype=float)
+    left = np.array([[1, 0, 0], [0, 0, 1], [1, 0, 0]], dtype=float)
+    co = np.vstack([leg, leg * [-1, 1, 1]])
+    weights = np.vstack([left, left[:, [1, 0, 2]]])
+    out = diffuse(
+        co, np.array([[0, 1], [1, 2], [3, 4], [4, 5]]), weights, np.full(6, 0.5), 5
+    )
+    assert not np.allclose(out, weights)
+    assert np.all(out[:3, 1] == 0) and np.all(out[3:, 0] == 0)
+    np.testing.assert_allclose(out[3:], out[:3][:, [1, 0, 2]])
+    np.testing.assert_allclose(out.sum(axis=1), 1)
+
+
+def test_pinned_ring_converges_between_pins():
+    i = np.arange(8)
+    co = np.c_[np.cos(i * np.pi / 4), np.sin(i * np.pi / 4), np.zeros(8)]
+    a = np.array([1, 0, 0, 0, 0, 0, 0, 0], dtype=float)
+    weights, gain = np.c_[a, 1 - a], np.where(i % 4 == 0, 0.0, 0.5)
+    out = diffuse(co, np.c_[i, (i + 1) % 8], weights, gain, 300)
+    np.testing.assert_array_equal(out[[0, 4]], weights[[0, 4]])
+    np.testing.assert_allclose(
+        out[:, 0], [1, 0.75, 0.5, 0.25, 0, 0.25, 0.5, 0.75], atol=1e-9
+    )
+
+
+def test_isolated_vertex_keeps_bind_weights():
+    co = np.zeros((3, 3))
+    w = np.eye(3)
+    out = diffuse(co, np.array([[0, 1]]), w, np.full(3, 0.5), 1)
+    np.testing.assert_allclose(out, [[0.5, 0.5, 0], [0.5, 0.5, 0], [0, 0, 1]])
+    np.testing.assert_array_equal(w, np.eye(3))
 
 
 CHECK = """
@@ -45,6 +84,12 @@ coverage=np.array([a.value for a in o.data.attributes["Knit coverage"].data])
 panel=np.array([a.value for a in o.data.attributes["panel"].data])
 patched=(abs(panel)==1)&(z>.86)&(z<1.16)
 assert patched.sum()>100 and coverage[patched].min()>.99
+denim=np.array([a.value for a in o.data.attributes["Hip"].data])
+x,y,_=np.array([v.co[:] for v in o.data.vertices]).T
+inner=(abs(x)<.032)&(z>.12)&(z<.70)
+assert inner.sum()>100 and denim[inner].min()>.99, "Cover the inseam up to the thigh"
+hem=(abs(x)<.09)&(y<-.074)&(z>.838)&(z<.862)
+assert hem.sum()>10 and coverage[hem].min()>.99, "Keep denim off the front hem"
 strip=o.data.uv_layers["Fabric strip"]
 coords=np.array([l.uv[:] for l in strip.data])
 assert np.isfinite(coords).all() and np.ptp(coords[:,0])>5
@@ -178,8 +223,12 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
     # The original weight transfer pulled hip vertices over half a metre
     # towards the raised wrist. Fail that regression even without rendering.
     assert stretch.max()<.065
-    # The inner seam previously lengthened 54 mm while gripping the phone.
     x,_,z=rest.T
+    # Crotch and pocket vertices previously pulled 54 mm under hip flexion.
+    hip=(abs(x)<.10)&(z>.61)&(z<.797)
+    peak=stretch[hip[edges].all(axis=1)].max()
+    assert peak<.015, (name,peak)
+    # The underarm previously lengthened 54 mm while gripping the phone.
     seam=(abs(abs(x)-.143)<.05)&(abs(z-1.16)<.08)
     assert stretch[seam[edges].all(axis=1)].max()<.020, name
     if name=="stand":
