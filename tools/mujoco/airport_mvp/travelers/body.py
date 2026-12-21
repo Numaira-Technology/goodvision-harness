@@ -115,9 +115,12 @@ def assign(actors: list[dict], file: Path, seed: int = 0):
                 raise ValueError(
                     f"{name}: keyframes require an unmodified fall or kneeling_laces"
                 )
-            track = load(act["type"], role.pop("fall_seed", None))
+            fall_seed = role.pop("fall_seed", None)
+            track = load(act["type"], fall_seed)
             actor["walk_in_s"] = min(act["start_s"], -float(track[0][0]))
             actor[field] = dict(act, keyframes=track, duration_s=float(track[0][-1]))
+            if fall_seed is not None:
+                actor[field]["fall_seed"] = fall_seed
         if "pack" in role and role["pack"] not in FABRIC:
             raise ValueError(f"{name}: pack must be one of {sorted(FABRIC)}")
         if "skin" in role:
@@ -275,6 +278,8 @@ class TravelerBody(people.CapsuleBody):
         ):
             prim.GetAttribute("goodvision:" + attr).Set(value)
         prim.SetCustomDataByKey("goodvision:sha256", assets.MODELS[model][2])
+        if "fall_seed" in (actor.get("event") or {}) and "skin" not in spec:
+            spec = dict(spec, blend_bends=True)
         recipe = json.dumps(spec, sort_keys=True)
         prim.SetCustomDataByKey("goodvision:appearance", recipe)
         scope = UsdGeom.Scope.Define(
@@ -298,6 +303,9 @@ class TravelerBody(people.CapsuleBody):
             return
         source, names, parts = avatar.unpack(self.folder / assets.archive(model))
         avatar.fit(parts, source, names, bind, spec.get("build", 1.0))
+        if spec.get("blend_bends"):
+            for part in parts:
+                avatar.blend_bends(part, bind)
         if "pack" in spec:
             shirt = next(p for p in parts if p.name == "body")
             parts.append(daypack(shirt, bind, spec["pack"]))

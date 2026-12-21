@@ -163,6 +163,29 @@ def fit(parts, source, names, bind, build: float):
         part.joints = ids.astype(np.int32)
 
 
+def blend_bends(part: Part, bind) -> None:
+    """Spread a deep elbow or knee bend along the adjacent fabric."""
+    names = list(bind)
+    weights = np.zeros((len(part.vertices), len(names)))
+    rows = np.arange(len(weights))[:, None]
+    np.add.at(weights, (rows, part.joints), part.weights)
+    for side in ("_l", "_r"):
+        for upper, lower, span in (
+            ("upperarm", "forearm", 0.144),
+            ("thigh", "shin", 0.232),
+        ):
+            i, j = names.index(upper + side), names.index(lower + side)
+            # The fitted limbs point down in the bind pose. Preserve the total
+            # weight of the pair, including at UV seams and material splits.
+            z = part.vertices[:, 2] - bind[lower + side][2]
+            alpha = np.clip(0.5 - z / (2 * span), 0, 1)
+            total = weights[:, i] + weights[:, j]
+            weights[:, i], weights[:, j] = total * (1 - alpha), total * alpha
+    part.joints = np.argsort(-weights, axis=1)[:, :4].astype(np.int32)
+    w = np.take_along_axis(weights, part.joints, axis=1)
+    part.weights = w / w.sum(axis=1, keepdims=True)
+
+
 def _trim(part, w):
     """MuJoCo skins have no alpha mask. Refine hair strands near cutouts."""
     image = part.color

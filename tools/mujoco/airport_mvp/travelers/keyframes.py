@@ -31,11 +31,10 @@ def load(action, fall_seed=None):
     if action != "fall" or type(fall_seed) is not int:
         raise ValueError("fall_seed must be an integer on a keyed fall")
     rng = Random(fall_seed)
-    # The feet, torso and palms move together. One take has a recovery
-    # step, the other catches a toe and goes straight down.
-    times, poses, _ = _read(rng.choice(("brace.csv", "trip.csv")))
+    # Keep the feet, trunk and hands together through each contact.
+    times, poses, _ = _read(rng.choice(("brace.csv", "trip.csv", "tumble.csv")))
+    poses = poses.copy()
     if rng.random() < 0.5:
-        poses = poses.copy()
         poses[:, 1] *= -1
         for row in poses:
             q = dict(zip(NAMES[1:], row[3:].reshape(-1, 4), strict=True))
@@ -45,6 +44,15 @@ def load(action, fall_seed=None):
     # the hands catch the weight and how long it takes to look up.
     catch = rng.uniform(0.96, 1.06)
     recover = rng.uniform(0.83, 1.21)
+    # Offset each reaching arm by up to 40 ms. Fade to zero before the
+    # palms land so the change cannot slide a planted hand along the floor.
+    offset = rng.uniform(-0.04, 0.04) * np.sin(np.pi * (times / 0.48).clip(0, 1)) ** 2
+    joints = poses[:, 3:].reshape(len(times), -1, 4)
+    for j, name in enumerate(NAMES[1:]):
+        if name.startswith(("upperarm_", "forearm_", "wrist_")):
+            phase = times + (offset if name.endswith("_l") else -offset)
+            for component in joints[:, j].T:
+                component[:] = np.interp(phase, times, component)
     times = times + (catch - 1) * times.clip(0, 1) + (recover - 1) * (times - 1).clip(0)
     return times, poses, np.gradient(poses, times, axis=0)
 
