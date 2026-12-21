@@ -4,6 +4,7 @@ import math
 import random
 
 import bpy
+import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
@@ -212,16 +213,64 @@ def add_locks(col, rig, body):
                 if len(pts) >= 12:
                     width = 0.00023 if strand_id == 1 else rng.uniform(0.00006, 0.00012)
                     strand(pts, width, rng.choices([0, 1, 2], weights=[5, 4, 1])[0])
+    # The furthest edge of the lock shifts outwards as it crosses the
+    # collarbone. Vertical rays from the temple miss the outer half.
+    for group in range(76):
+        u = (group + rng.random()) / 76
+        phase = rng.uniform(0, math.tau)
+        outer = -0.087 - 0.046 * u
+        fall = 1.152 + 0.066 * u + 0.009 * math.sin(22 * u)
+        for thread in range(9):
+            pts = []
+            offset = rng.gauss(0, 0.002)
+            lift = rng.uniform(0.002, 0.006) if thread else rng.uniform(0.006, 0.009)
+            start = rng.uniform(1.462, 1.514)
+            end = fall + rng.uniform(-0.015, 0.014)
+            for i in range(41):
+                t = i / 40
+                z = start + (end - start) * t
+                a = max(0, min(1, (1.457 - z) / 0.23))
+                x0 = -0.076 - 0.019 * u
+                x = x0 + (outer - x0) * a * a * (3 - 2 * a)
+                x += (
+                    offset
+                    + 0.003 * math.sin(phase + 6 * t)
+                    + 0.002 * math.sin(12 * t + phase)
+                )
+                p, normal, _, _ = bvh.ray_cast((x, -0.32, z), (0, 1, 0), 0.31)
+                if p is None or (pts and (p - pts[-1][0]).length > 0.026):
+                    break
+                n = Vector((min(0, normal.x) * 0.65, -1, 0)).normalized()
+                pad = lift * math.sin(math.pi * t) ** 0.68 - 0.00045
+                pts.append((p + n * pad, n))
+            if len(pts) > 28:
+                strand(
+                    pts,
+                    rng.uniform(0.00045, 0.00089)
+                    if thread == 1
+                    else rng.uniform(0.00007, 0.00014),
+                    rng.choices([0, 1, 2], weights=[5, 4, 1])[0],
+                )
     data = bpy.data.meshes.new("Shoulder strands")
     data.from_pydata(vertices, [], faces)
     data.update()
-    for idx, shade in enumerate([0.006, 0.013, 0.023]):
+    # Local U runs along each strand. Blender derives the anisotropy
+    # tangent after skinning, including where the tips rest on the chest.
+    flow = data.uv_layers.new(name="Strand direction")
+    quads = np.tile(np.array([0, 0, 0, 1, 1, 1, 1, 0], dtype=np.float32), len(faces))
+    flow.data.foreach_set("uv", quads)
+    for idx, shade in enumerate([0.008, 0.016, 0.029]):
         material = bpy.data.materials.new(f"Hair fibre {idx}")
         material.use_nodes = True
         bs = material.node_tree.nodes["Principled BSDF"]
         bs.inputs[0].default_value = (shade, shade * 0.76, shade * 0.66, 1)
-        bs.inputs["Roughness"].default_value = 0.49
-        bs.inputs["Specular IOR Level"].default_value = 0.225
+        bs.inputs["Roughness"].default_value = 0.425
+        bs.inputs["Specular IOR Level"].default_value = 0.28
+        bs.inputs["Anisotropic"].default_value = 0.62
+        tangent = material.node_tree.nodes.new("ShaderNodeTangent")
+        tangent.direction_type = "UV_MAP"
+        tangent.uv_map = flow.name
+        material.node_tree.links.new(tangent.outputs[0], bs.inputs["Tangent"])
         data.materials.append(material)
     data.polygons.foreach_set("material_index", colors)
     data.polygons.foreach_set("use_smooth", [True] * len(colors))

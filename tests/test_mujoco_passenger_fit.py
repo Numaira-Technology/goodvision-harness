@@ -51,11 +51,37 @@ def test_isolated_vertex_keeps_bind_weights():
 CHECK = """
 import bpy
 import bmesh
+from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.geometry import area_tri,barycentric_transform,intersect_point_tri_2d
 import numpy as np
 import sys
 sys.path.insert(0,sys.argv[-1])
 from passenger_fit import pose
+
+def check_fixation(eye,phone,glass):
+    # Reconstruct both sightlines from the actual UV triangles, independent
+    # of the rig's aiming function. Matching vergence alone can miss the screen.
+    m=eye.data
+    uv=m.uv_layers["Gaze"].data
+    pupil=Vector((724/1024,719/1024,0))
+    local=phone.matrix_world.inverted() @ eye.matrix_world
+    m.calc_loop_triangles()
+    for side in range(2):
+        mid=m.vertices[348+side*697].co
+        origin=local @ (mid+Vector((0,.012,.0012)))
+        hits=[]
+        for t in m.loop_triangles:
+            if t.vertices[0]//697!=side:continue
+            u=[uv[i].uv.to_3d() for i in t.loops]
+            if area_tri(*u)<1e-12:continue
+            if intersect_point_tri_2d(pupil.xy,*(p.xy for p in u)):
+                xyz=[m.vertices[i].co for i in t.vertices]
+                hits.append(local @ barycentric_transform(pupil,*u,*xyz))
+        assert hits and all((p-hits[0]).length<1e-5 for p in hits),side
+        ok,point,_,index=phone.ray_cast(origin,hits[0]-origin)
+        assert ok and index==glass.index and (point-glass.center).length<.003,side
+
 scene=bpy.context.scene
 o=scene.objects["Traveller.surface"]
 r=scene.objects["Traveller"]
@@ -168,6 +194,14 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
         # Front and rear fringes alone leave both temples on the smooth shell.
         locks_xyz=np.array([v.co[:] for v in locks.data.vertices])
         x,y,z=locks_xyz.T
+        assert locks.data.uv_layers["Strand direction"]
+        for mat in locks.data.materials:
+            bs=mat.node_tree.nodes["Principled BSDF"]
+            tangent=bs.inputs["Tangent"].links[0].from_node
+            assert tangent.uv_map=="Strand direction"
+            assert tangent.direction_type=="UV_MAP"
+        # The lock crosses the shoulder before it reaches the shirt.
+        assert np.count_nonzero((x<-.12)&(z<1.27)&(z>1.20)&(y<-.066))>1500
         # Temple strands alone leave a painted band along the part.
         assert np.count_nonzero((abs(x)<.018)&(y<0)&(z>1.62))>1000
         for sign in (-1,1):
@@ -196,10 +230,16 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
                and n.image.packed_file for n in eye.active_material.node_tree.nodes)
     uv=np.array([v.uv[:] for v in gaze.data])
     assert np.isfinite(uv).all()
+    normals=np.array([v.vector[:] for v in eye.data.attributes["Cornea normal"].data])
+    assert np.allclose(np.linalg.norm(normals,axis=1),1,atol=1e-5)
     if name=="stand":
         if initial is not None: assert np.allclose(uv,straight,atol=1e-6)
+        if initial is not None:assert np.allclose(normals,rest_normals,atol=1e-6)
         straight=uv
+        rest_normals=normals
     if name=="phone":
+        check_fixation(eye,phone,glass[0])
+        assert np.median(np.linalg.norm(normals-rest_normals,axis=1))>.02
         # At the centre of each eye the lid previously covered most of
         # the iris. Check the aperture relative to the fitted eye height.
         for side in range(2):

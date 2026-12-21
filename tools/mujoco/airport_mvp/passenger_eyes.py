@@ -1,7 +1,7 @@
 """Fit shallow tear-film surfaces to the registered portrait in bind space."""
 
 import random
-from math import pi, sin, sqrt
+from math import exp, pi, sin, sqrt
 
 import bpy
 from mathutils import Matrix, Vector
@@ -42,7 +42,7 @@ def add_glints(col, rig, body):
         if n.type == "TEX_IMAGE" and n.image and n.image.name.startswith("portrait")
     )
     tree.links.new(photo.outputs[0], bs.inputs[0])
-    bs.inputs["IOR"].default_value = 1.36
+    bs.inputs["IOR"].default_value = 1.376
 
     pts, faces, coords = [], [], []
     # Inner and outer corners are asymmetrical in the source portrait.
@@ -165,25 +165,20 @@ def shade_iris(o):
     tone = t.nodes.new("ShaderNodeHueSaturation")
     tone.inputs["Saturation"].default_value = 0.37
     t.links.new(photo.outputs[0], tone.inputs["Color"])
-    normals = []
     weight = []
     shadow = []
     for v in m.vertices:
         i, j = divmod(v.index % PATCH, 17)
         x = abs((i - 20) / 20)
         a = j / 16
-        mid = m.vertices[MIDPOINT + (v.index // PATCH) * PATCH].co
-        dx, _, dz = v.co - mid
-        normals.extend(Vector((dx, -0.012, dz - 0.0004)).normalized())
-        weight.append(min(1, max(0, (0.88 - x) * 3.25), a * 6, (1 - a) * 8))
-        shadow.append((0.16 + 0.37 * min(1, a * 1.7)) * (1 - 0.37 * x * x))
+        weight.append(min(1, max(0, (0.92 - x) * 3.25), a * 6, (1 - a) * 8))
+        shadow.append((0.32 + 0.43 * min(1, a * 1.7)) * (1 - 0.37 * x * x))
     iris = mix(tone.outputs[0], attr("Lid occlusion", shadow), mode="MULTIPLY")
     iris = mix(iris, (1, 0.815, 0.8, 1), mode="MULTIPLY")
-    iris = mix(iris, (0.0025, 0.0011, 0.0009, 1), mode="ADD")
-    a = m.attributes.new(name="Cornea normal", type="FLOAT_VECTOR", domain="POINT")
-    a.data.foreach_set("vector", normals)
+    iris = mix(iris, (0.004, 0.002, 0.0014, 1), mode="ADD")
+    cornea = m.attributes.new(name="Cornea normal", type="FLOAT_VECTOR", domain="POINT")
     n = t.nodes.new("ShaderNodeAttribute")
-    n.attribute_name = a.name
+    n.attribute_name = cornea.name
     trans = t.nodes.new("ShaderNodeVectorTransform")
     trans.vector_type = "NORMAL"
     trans.convert_from = "OBJECT"
@@ -191,8 +186,9 @@ def shade_iris(o):
     t.links.new(n.outputs["Vector"], trans.inputs[0])
     t.links.new(trans.outputs[0], bs.inputs["Normal"])
     t.links.new(mix(orig, iris, attr("Aperture", weight)), bs.inputs[0])
-    bs.inputs["Specular IOR Level"].default_value = 0.37
-    bs.inputs["Roughness"].default_value = 0.12
+    bs.inputs["Specular IOR Level"].default_value = 0.45
+    bs.inputs["Roughness"].default_value = 0.09
+    aim_eyes(o)
 
 
 def aim_eyes(o, target=None):
@@ -202,6 +198,7 @@ def aim_eyes(o, target=None):
         return
     local = o.matrix_world.inverted() @ Vector(target) if target is not None else None
     uv = []
+    normals = []
     for side in range(2):
         k = side * PATCH
         center = m.vertices[k + MIDPOINT].co.copy()
@@ -213,8 +210,15 @@ def aim_eyes(o, target=None):
         rot = forward.rotation_difference(Vector((0, -1, 0)))
         # MPFB brown_eye.png has a 240 px iris around (724, 305).
         for v in m.vertices[k : k + PATCH]:
-            x, _, z = rot @ (v.co - origin)
+            radius = v.co - origin
+            x, _, z = rot @ radius
+            # Rotate the corneal bulge with the iris. A fixed normal
+            # field leaves the reflection behind when the gaze drops.
+            radial = radius - forward * radius.dot(forward)
+            falloff = exp(-radial.length_squared / 0.0073**2)
+            normals.extend((radius + 0.52 * falloff * radial).normalized())
             uv.append(((724 + x * 20500) / 1024, 1 - (305 - z * 20500) / 1024))
+    m.attributes["Cornea normal"].data.foreach_set("vector", normals)
     for loop in m.loops:
         gaze.data[loop.index].uv = uv[loop.vertex_index]
     m.update()
@@ -255,7 +259,7 @@ def lid_grid(eye, side, center, sign):
                 q = sin(s * pi / 2)
                 r = min(1.0, (1 - q) / 0.3)
                 lift = max(0.06, (0.21 + 0.3 * sqrt(1 - (1 - r) ** 2)) * edge)
-                j = 6.75 * q
+                j = 5.6 * q
                 direction = normal(i, j, edge)
                 p = at(i, j) - Vector((0, 0, 0.15 * s * (1 - edge) * mm))
             points.append(p + direction * (lift * mm))
