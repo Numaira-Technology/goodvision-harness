@@ -278,8 +278,13 @@ class TravelerBody(people.CapsuleBody):
         ):
             prim.GetAttribute("goodvision:" + attr).Set(value)
         prim.SetCustomDataByKey("goodvision:sha256", assets.MODELS[model][2])
-        if "fall_seed" in (actor.get("event") or {}) and "skin" not in spec:
-            spec = dict(spec, blend_bends=True)
+        activity = actor.get("activity") or {}
+        kneeling = activity.get("type") == "kneeling_laces" and "keyframes" in activity
+        if "skin" not in spec:
+            if kneeling:
+                spec = dict(spec, blend_bends=True, kneeling=True)
+            elif "fall_seed" in (actor.get("event") or {}):
+                spec = dict(spec, blend_bends=True)
         recipe = json.dumps(spec, sort_keys=True)
         prim.SetCustomDataByKey("goodvision:appearance", recipe)
         scope = UsdGeom.Scope.Define(
@@ -305,7 +310,7 @@ class TravelerBody(people.CapsuleBody):
         avatar.fit(parts, source, names, bind, spec.get("build", 1.0))
         if spec.get("blend_bends"):
             for part in parts:
-                avatar.blend_bends(part, bind)
+                avatar.blend_bends(part, bind, kneeling=kneeling)
         if "pack" in spec:
             shirt = next(p for p in parts if p.name == "body")
             parts.append(daypack(shirt, bind, spec["pack"]))

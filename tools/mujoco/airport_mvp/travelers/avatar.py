@@ -163,8 +163,8 @@ def fit(parts, source, names, bind, build: float):
         part.joints = ids.astype(np.int32)
 
 
-def blend_bends(part: Part, bind) -> None:
-    """Spread a deep elbow or knee bend along the adjacent fabric."""
+def blend_bends(part: Part, bind, *, kneeling=False) -> None:
+    """Blend the fabric across folded joints once in the bind pose."""
     names = list(bind)
     weights = np.zeros((len(part.vertices), len(names)))
     rows = np.arange(len(weights))[:, None]
@@ -181,6 +181,33 @@ def blend_bends(part: Part, bind) -> None:
             alpha = np.clip(0.5 - z / (2 * span), 0, 1)
             total = weights[:, i] + weights[:, j]
             weights[:, i], weights[:, j] = total * (1 - alpha), total * alpha
+    if kneeling:
+        # The jacket hem needs to follow the raised thigh on its own side.
+        _, y, z = part.vertices.T
+        hips = [names.index(n) for n in ("pelvis", "thigh_l", "thigh_r")]
+        left = np.clip(0.5 + y / (2 * bind["thigh_l"][1]), 0, 1)
+        leg = np.clip(0.5 + (bind["pelvis"][2] - z) / 0.44, 0, 1)
+        fractions = np.column_stack((1 - leg, leg * left, leg * (1 - left)))
+        existing = weights[:, hips]
+        target = fractions * existing.sum(axis=1, keepdims=True)
+        weights[:, hips] += np.clip((z - 0.54) / 0.15, 0, 1)[:, None] * (
+            target - existing
+        )
+        # Fade the sleeve into the shoulder above the elbow as both arms reach down.
+        chest = names.index("chest")
+        for sign, joint in ((1, "upperarm_l"), (-1, "upperarm_r")):
+            arm = names.index(joint)
+            rise = z - bind[joint][2]
+            mix = (
+                np.clip((rise + 0.175) / 0.11, 0, 1)
+                * (sign * y > 0.065)
+                * (rise < 0.052)
+            )
+            total = weights[:, chest] + weights[:, arm]
+            across = np.clip(0.5 + (sign * y - 0.135) / 0.16, 0, 1)
+            sleeve = np.minimum(across, np.clip(0.5 - rise / 0.29, 0, 1))
+            weights[:, arm] += mix * (total * sleeve - weights[:, arm])
+            weights[:, chest] = total - weights[:, arm]
     part.joints = np.argsort(-weights, axis=1)[:, :4].astype(np.int32)
     w = np.take_along_axis(weights, part.joints, axis=1)
     part.weights = w / w.sum(axis=1, keepdims=True)
