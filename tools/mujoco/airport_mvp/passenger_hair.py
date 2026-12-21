@@ -251,6 +251,27 @@ def add_locks(col, rig, body):
                     else rng.uniform(0.00007, 0.00014),
                     rng.choices([0, 1, 2], weights=[5, 4, 1])[0],
                 )
+    # Short sideburns follow the skin in front of the exposed ear.
+    for _group in range(22):
+        start = rng.uniform(-0.067, -0.049)
+        stop = rng.uniform(-0.045, -0.032)
+        length = rng.uniform(0.033, 0.058)
+        for _thread in range(6):
+            pts = []
+            drift = rng.gauss(0, 0.0018)
+            lift = rng.uniform(0.0003, 0.0015)
+            for i in range(21):
+                t = i / 20
+                y = start + (stop - start) * t * (2 - t) + drift * t
+                z = 1.549 - length * t
+                p, normal, _, _ = bvh.ray_cast((0.2, y, z), (-1, 0, 0), 0.17)
+                if p is None:
+                    break
+                pts.append(
+                    (p + normal * (lift * math.sin(t * math.pi) - 0.0001), normal)
+                )
+            if len(pts) > 14:
+                strand(pts, rng.uniform(0.000045, 0.000095), rng.choice((0, 0, 1)))
     data = bpy.data.meshes.new("Shoulder strands")
     data.from_pydata(vertices, [], faces)
     data.update()

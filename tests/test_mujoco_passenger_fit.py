@@ -86,6 +86,24 @@ def clearance(surface,p):
     point,normal,_,_=surface.find_nearest(p)
     return (p-point).dot(normal)
 
+def check_ear(ear, graph, scalp):
+    assert ear.parent==r and ear.parent_type=="BONE" and ear.parent_bone=="head"
+    assert not ear.hide_render and ear.data.uv_layers.active
+    # Check the subdivided edge too. The base mesh may be tucked in while
+    # the smoothed surface pulls away during a turn.
+    ev=ear.evaluated_get(graph)
+    local=o.matrix_world.inverted() @ ev.matrix_world
+    for mesh in (ear.data, ev.data):
+        bm=bmesh.new()
+        bm.from_mesh(mesh)
+        rim=[v.index for v in bm.verts if v.is_boundary]
+        bm.free()
+        gaps=np.array([clearance(scalp,local @ v.co) for v in mesh.vertices])
+        assert rim and gaps[rim].max()<-.0005, "Bury the open ear edge in the head"
+        assert .003<np.median(gaps)<.014 and gaps.max()<.019, (
+            "Fit the MPFB base mesh before applying stature keys"
+        )
+
 def check_collar(band,graph,surface):
     ev=band.evaluated_get(graph)
     local=o.matrix_world.inverted() @ ev.matrix_world
@@ -278,6 +296,7 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
     fibres=locks.evaluated_get(graph)
     scalp=BVHTree.FromObject(o,graph)
     check_collar(band,graph,scalp)
+    check_ear(scene.objects["Traveller.ear"], graph, scalp)
     transform=o.matrix_world.inverted() @ fibres.matrix_world
     gaps=[scalp.find_nearest(transform @ v.co)[3]
           for v in fibres.data.vertices[:][::67]]

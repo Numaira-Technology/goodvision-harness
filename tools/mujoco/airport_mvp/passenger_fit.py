@@ -394,6 +394,7 @@ def hands(rig, obj, col, donor):
     bm.free()
     obj.data.update()
     bpy.context.scene.collection.children.unlink(old)
+    return skin.data
 
 
 def fade_seams(obj):
@@ -704,16 +705,17 @@ def fit(source, donor):
         cut(obj.data, sign, 0.595, 1.206)
     cut(obj.data, 0, -0.01, 0.753)
     rig = make_rig(col)
-    hands(rig, obj, col, donor)
+    donor_mesh = hands(rig, obj, col, donor)
     fade_seams(obj)
     bind(obj, rig)
     round_seams(obj.data)
+    from passenger_ear import fit_ear
     from passenger_eyes import add_glints
     from passenger_hair import add_locks
     from passenger_hands import detail_hands
 
-    add_locks(col, rig, obj)
-    add_glints(col, rig, obj)
+    locks = add_locks(col, rig, obj)
+    eyes = add_glints(col, rig, obj)
     hand_tone(col)
     from passenger_collar import add_collar
     from passenger_knit import fit_sweater
@@ -726,6 +728,7 @@ def fit(source, donor):
     ease_joints(obj)
     add_collar(obj, rig, col)
     fit_skin(obj.data)
+    fit_ear(col, obj, eyes, locks, donor_mesh)
     for o in dst.objects:
         if o.type == "CURVE":
             o.parent = rig
