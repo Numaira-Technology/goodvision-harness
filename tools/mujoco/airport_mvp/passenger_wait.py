@@ -124,7 +124,7 @@ def wait_pose(r, key, turn):
     turn("clavicle_l", "Z", -9)
     for side, pt, angle in [
         ("r", (-0.118, 0.028, 0.091), -9),
-        ("l", (0.133, -0.076, 0.091), 19),
+        ("l", (0.067, -0.096, 0.091), 19),
     ]:
         solve(
             "thigh_" + side,
@@ -163,7 +163,7 @@ def wait_pose(r, key, turn):
         turn("head", "Z", -7)
         turn("head", "Y", 10)
         solve(
-            "upperarm_l", "lowerarm_l", "hand_l", (0.111, -0.326, 1.124), (0.535, 0, -1)
+            "upperarm_l", "lowerarm_l", "hand_l", (0.106, -0.285, 1.115), (0.25, 0, -1)
         )
 
         def orient(x, y, z):

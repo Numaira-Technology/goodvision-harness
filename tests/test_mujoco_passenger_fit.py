@@ -184,6 +184,24 @@ for m in o.modifiers:
     if m.type=='SUBSURF':m.show_viewport=False
 edges=np.array([e.vertices[:] for e in o.data.edges])
 rest=np.array([v.co for v in o.data.vertices])
+o.data.calc_loop_triangles()
+triangles=np.array([t.vertices[:] for t in o.data.loop_triangles])
+def check_waiting_pose(points):
+    # The staggered legs overlap in front projection. Compare triangle
+    # surfaces below the crotch rather than axis-aligned bounding boxes.
+    def surface(mask):
+        faces=triangles[mask[triangles].all(axis=1)]
+        assert len(faces)>100
+        return BVHTree.FromPolygons(points,faces,all_triangles=True)
+    x,_,z=rest.T
+    left=surface((z<.69)&(x>0))
+    right=surface((z<.69)&(x<0))
+    assert not left.overlap(right), "Separate the trouser legs and shoes"
+    cuff=(z>.81)&(z<1.13)
+    sleeve=surface(cuff&(x>.178))
+    torso=surface(cuff&(abs(x)<.136))
+    assert not sleeve.overlap(torso), "Move the elbow out of the sweater"
+
 def length(a):
     return np.linalg.norm(a[edges[:,0]]-a[edges[:,1]],axis=1)
 def mesh(obj):
@@ -312,6 +330,7 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
         initial=a
         for sign in (-1,1):assert abs(a[sign*a[:,0]>.01,2].min())<.006
     elif name in ("glance","phone"):
+        check_waiting_pose(points)
         for sign in (-1,1):
             assert abs(points[sign*points[:,0]>.01,2].min())<.001
         if name=="glance":
