@@ -235,7 +235,7 @@ def check_skin():
 
 check_skin()
 
-def check_waiting_pose(points):
+def check_waiting_pose(points,soles):
     # The staggered legs overlap in front projection. Compare triangle
     # surfaces below the crotch rather than axis-aligned bounding boxes.
     def surface(mask):
@@ -245,7 +245,11 @@ def check_waiting_pose(points):
     x,_,z=rest.T
     left=surface((z<.69)&(x>0))
     right=surface((z<.69)&(x<0))
-    assert not left.overlap(right), "Separate the trouser legs and shoes"
+    a,b=[BVHTree.FromPolygons(pts,[p.vertices[:] for p in shoe.data.polygons])
+         for pts,shoe in zip(soles,shoes)]
+    assert not left.overlap(right), "Separate the trouser legs"
+    assert not a.overlap(b), "Separate the shoes"
+    assert not a.overlap(right) and not b.overlap(left), "Check opposite cuffs"
     cuff=(z>.81)&(z<1.13)
     sleeve=surface(cuff&(x>.178))
     torso=surface(cuff&(abs(x)<.136))
@@ -256,6 +260,31 @@ def length(a):
 def mesh(obj):
     ev=obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
     return np.array([ev.matrix_world@v.co for v in ev.data.vertices])
+shoes=[scene.objects["Traveller.shoe_"+side] for side in ("l","r")]
+assert shoes[0].data==shoes[1].data
+for shoe,side in zip(shoes,("l","r")):
+    assert shoe.parent==r and shoe.parent_type=="BONE"
+    assert shoe.parent_bone=="foot_"+side
+    assert {"Tread","Cord"}.issubset({m.name for m in shoe.data.materials})
+assert rest[:,2].min()>.02, "Remove the original baked shoes below the cuffs"
+# Keep an independent swatch and fade its colour into the inseam.
+# Interpolating atlas coordinates leaves a jagged stripe around each calf.
+hem=np.array([v.vector[:] for v in o.data.attributes["Rolled denim"].data])
+u,v,w=hem[rest[:,2]<.12].T
+assert w.min()>.99 and u.min()>.145 and u.max()<.24
+assert v.min()>.071 and v.max()<.25
+assert np.all(hem[rest[:,2]>.19,2]==0)
+# A later sleeve patch once disconnected the entire ankle shader.
+nodes=o.data.materials[0].node_tree.nodes
+pending=[nodes["Principled BSDF"].inputs["Base Color"].links[0].from_node]
+seen=set()
+while pending:
+    node=pending.pop()
+    if node not in seen:
+        seen.add(node)
+        pending.extend(l.from_node for s in node.inputs for l in s.links)
+assert any(n.type=="ATTRIBUTE" and n.attribute_name=="Rolled denim" for n in seen)
+assert np.count_nonzero((hem[:,2]>.01)&(hem[:,2]<.99))>30
 wheels=[o for o in scene.objects if o.name.split(".")[0]=="Tyre"]
 assert len(wheels)==8
 for w in wheels:
@@ -388,15 +417,21 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
     # The underarm previously lengthened 54 mm while gripping the phone.
     seam=(abs(abs(x)-.143)<.05)&(abs(z-1.16)<.08)
     assert stretch[seam[edges].all(axis=1)].max()<.020, name
+    soles=[mesh(shoe) for shoe in shoes]
+    floors=[pts[:,2].min() for pts in soles]
+    if name in ("stand","sign","glance","phone"):
+        assert max(map(abs,floors))<.0005,(name,floors)
+        for shoe,pts in zip(shoes,soles):
+            base=np.array([v.co.z<.0001 for v in shoe.data.vertices])
+            assert np.ptp(pts[base,2])<.0005, "Plant the full sole, not one edge"
+    if name=="flex":
+        assert floors[0]>.07 and abs(floors[1])<.0005, floors
     if name=="stand":
         a=points.copy()
         if initial is not None:assert np.allclose(a,initial,atol=1e-5)
         initial=a
-        for sign in (-1,1):assert abs(a[sign*a[:,0]>.01,2].min())<.006
     elif name in ("glance","phone"):
-        check_waiting_pose(points)
-        for sign in (-1,1):
-            assert abs(points[sign*points[:,0]>.01,2].min())<.001
+        check_waiting_pose(points,soles)
         if name=="glance":
             feet=[r.pose.bones["foot_"+side].matrix.copy() for side in ("l","r")]
         else:
@@ -420,7 +455,6 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
             assert direction @ screen_normal > .9*np.linalg.norm(direction)
     elif name=="sign":
         assert r.pose.bones["foot_l"].head.y < r.pose.bones["foot_r"].head.y - .08
-        for sign in (-1,1):assert abs(points[sign*points[:,0]>.01,2].min())<.006
     else:
         assert r.pose.bones["hand_l"].head.z>1.15
         if name=="flex":assert r.pose.bones["foot_l"].head.z>.17
@@ -437,7 +471,7 @@ import passenger_views
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from mathutils import Vector
-bottom=np.concatenate([mesh(w) for w in wheels])
+bottom=np.concatenate([mesh(w) for w in wheels+shoes])
 checked=[]
 def frame(scene,path,eye,target,lens,width,height):
     rot=(Vector(target)-Vector(eye)).to_track_quat("-Z","Y").to_matrix()

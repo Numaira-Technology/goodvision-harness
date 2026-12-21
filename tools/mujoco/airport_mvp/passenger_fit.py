@@ -706,9 +706,13 @@ def fit(source, donor):
     cut(obj.data, 0, -0.01, 0.753)
     rig = make_rig(col)
     donor_mesh = hands(rig, obj, col, donor)
+    from passenger_shoes import blend_hem, fit_shoes
+
+    fit_shoes(col, rig, obj)
     fade_seams(obj)
     bind(obj, rig)
     round_seams(obj.data)
+    blend_hem(obj.data)
     from passenger_ear import fit_ear
     from passenger_eyes import add_glints
     from passenger_hair import add_locks
@@ -742,7 +746,7 @@ def fit(source, donor):
 
 def pose(rig, key):
     from passenger_eyes import aim_eyes, set_lids
-    from passenger_wait import switch_phone, wait_pose
+    from passenger_wait import plant_foot, switch_phone, wait_pose
 
     switch_phone(rig, key == "phone")
     for b in rig.pose.bones:
@@ -769,11 +773,6 @@ def pose(rig, key):
         rotate("calf_l", "X", 68)
         rotate("foot_l", "X", -34)
     if key in ("stand", "sign", "glance", "phone"):
-        rotate("thigh_l", "X", -3)
-        rotate("thigh_l", "Y", -2)
-        rotate("foot_l", "X", 3)
-        rotate("foot_l", "Z", 1)
-        rotate("foot_r", "Z", 2)
         rotate("upperarm_l", "Y", -1.5)
         rotate("lowerarm_l", "X", -18)
         rotate("lowerarm_l", "Y", 7)
@@ -782,6 +781,9 @@ def pose(rig, key):
         rotate("head", "Z", 18)
     if key in ("glance", "phone"):
         wait_pose(rig, key, rotate)
+    if key == "stand":
+        plant_foot(rig.pose.bones, "l", (0.100, 0.012, 0.091), 1)
+        plant_foot(rig.pose.bones, "r", (-0.075, 0.05, 0.091), 2)
     if key == "sign":
         # Keep the right arm fixed to the luggage during a glance at signage.
         rotate("neck_01", "Z", 5)
@@ -789,13 +791,8 @@ def pose(rig, key):
         rotate("neck_01", "X", -7)
         rotate("head", "X", -7)
         rotate("head", "Y", -6)
-        rotate("thigh_l", "X", -7)
-        rotate("calf_l", "X", 8)
-        rotate("foot_l", "X", -1)
-        rotate("foot_l", "Z", 12)
-        rotate("thigh_r", "X", 4)
-        rotate("foot_r", "X", -4)
-        rotate("foot_r", "Z", -12)
+        plant_foot(rig.pose.bones, "l", (0.100, -0.033, 0.091), 13)
+        plant_foot(rig.pose.bones, "r", (-0.075, 0.063, 0.091), -10)
         rotate("upperarm_l", "X", 9)
         rotate("lowerarm_l", "X", -5)
         rotate("upperarm_l", "Y", -2)

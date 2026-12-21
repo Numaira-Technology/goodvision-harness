@@ -82,34 +82,51 @@ def switch_phone(rig, enabled):
     children["Hand_l"].data.shape_keys.key_blocks["Phone grip"].value = float(enabled)
 
 
+def solve(b, name, nextname, tip, point, pole):
+    update = bpy.context.view_layer.update
+    a = b[name]
+    f = b[nextname]
+    origin = a.head.copy()
+    delta = Vector(point) - origin
+    length = delta.length
+    direction = delta.normalized()
+    along = (length**2 + a.length**2 - f.length**2) / (2 * length)
+    reach = a.length**2 - along**2
+    if reach < 0:
+        raise ValueError(f"{tip} cannot reach its target on this skeleton")
+    radial = Vector(pole) - direction * Vector(pole).dot(direction)
+    intermediate = origin + direction * along + radial.normalized() * math.sqrt(reach)
+    for bone, target in [(a, intermediate), (f, Vector(point))]:
+        d = bone.vector.rotation_difference(target - bone.head)
+        m = d.to_matrix().to_4x4() @ bone.matrix
+        m.translation = bone.head
+        bone.matrix = m
+        update()
+
+
+def plant_foot(b, side, pt, angle):
+    update = bpy.context.view_layer.update
+    solve(
+        b,
+        "thigh_" + side,
+        "calf_" + side,
+        "foot_" + side,
+        pt,
+        (0.15 if side == "l" else -0.16, -1, 0),
+    )
+    foot = b["foot_" + side]
+    mat = Matrix.Rotation(math.radians(angle), 4, "Z") @ foot.bone.matrix_local
+    mat.translation = foot.head
+    foot.matrix = mat
+    update()
+
+
 def wait_pose(r, key, turn):
     b = r.pose.bones
     # Work from the standing grip. Solve the elbow after shifting the pelvis
     # and keep the entire wrist transform fixed, including the knuckle angle.
     wrist = b["hand_r"].matrix.copy()
     update = bpy.context.view_layer.update
-
-    def solve(name, nextname, tip, point, pole):
-        a = b[name]
-        f = b[nextname]
-        origin = a.head.copy()
-        delta = Vector(point) - origin
-        length = delta.length
-        direction = delta.normalized()
-        along = (length**2 + a.length**2 - f.length**2) / (2 * length)
-        reach = a.length**2 - along**2
-        if reach < 0:
-            raise ValueError(f"{tip} cannot reach its target on this skeleton")
-        radial = Vector(pole) - direction * Vector(pole).dot(direction)
-        intermediate = (
-            origin + direction * along + radial.normalized() * math.sqrt(reach)
-        )
-        for bone, target in [(a, intermediate), (f, Vector(point))]:
-            d = bone.vector.rotation_difference(target - bone.head)
-            m = d.to_matrix().to_4x4() @ bone.matrix
-            m.translation = bone.head
-            bone.matrix = m
-            update()
 
     p = b["pelvis"].matrix.copy()
     p.translation += Vector((-0.054, -0.007, -0.011))
@@ -126,19 +143,8 @@ def wait_pose(r, key, turn):
         ("r", (-0.118, 0.028, 0.091), -9),
         ("l", (0.067, -0.096, 0.091), 19),
     ]:
-        solve(
-            "thigh_" + side,
-            "calf_" + side,
-            "foot_" + side,
-            pt,
-            (0.15 if side == "l" else -0.16, -1, 0),
-        )
-        foot = b["foot_" + side]
-        mat = Matrix.Rotation(math.radians(angle), 4, "Z") @ foot.bone.matrix_local
-        mat.translation = foot.head
-        foot.matrix = mat
-        update()
-    solve("upperarm_r", "lowerarm_r", "hand_r", wrist.translation, (-0.35, 1, -0.5))
+        plant_foot(b, side, pt, angle)
+    solve(b, "upperarm_r", "lowerarm_r", "hand_r", wrist.translation, (-0.35, 1, -0.5))
     b["hand_r"].matrix = wrist
     update()
     if key == "glance":
@@ -146,6 +152,7 @@ def wait_pose(r, key, turn):
         turn("head", "Z", 11)
         turn("head", "X", -3)
         solve(
+            b,
             "upperarm_l",
             "lowerarm_l",
             "hand_l",
@@ -163,7 +170,12 @@ def wait_pose(r, key, turn):
         turn("head", "Z", -8)
         turn("head", "Y", 13)
         solve(
-            "upperarm_l", "lowerarm_l", "hand_l", (0.106, -0.285, 1.115), (0.25, 0, -1)
+            b,
+            "upperarm_l",
+            "lowerarm_l",
+            "hand_l",
+            (0.106, -0.285, 1.115),
+            (0.25, 0, -1),
         )
 
         def orient(x, y, z):
