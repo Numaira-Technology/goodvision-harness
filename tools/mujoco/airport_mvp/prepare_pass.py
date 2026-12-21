@@ -1,8 +1,9 @@
-"""Stage a side fall and a shoe tie at one mark on an existing Go1 walk.
+"""Stage matched actions at one mark on an existing Go1 walk.
 
-Use a single-fall scenario and a 12 s stretch of the +Y aisle. Both scenes
-reuse the recorded camera, cast, clock and background traffic. Choose a clear
-mark (metres in the layout) and check visibility in the rendered video.
+Use a single-fall scenario and a 12 s stretch of the +Y aisle. All scenes
+reuse the recorded camera, cast, clock and background traffic. Use --occlusion
+for three actions with the same approach and heading. After recording, run
+clear_view.py on each world to generate the corresponding control.
 """
 
 from __future__ import annotations
@@ -17,7 +18,15 @@ from pathlib import Path
 from travelers.assets import seeded_cast
 
 
-def prepare(scene: Path, out: Path, start: float, x: float, y: float) -> None:
+def prepare(
+    scene: Path,
+    out: Path,
+    start: float,
+    x: float,
+    y: float,
+    *,
+    occlusion: bool = False,
+) -> None:
     with (scene / "go1/robot-trace.csv").open(newline="") as file:
         trace = csv.DictReader(file)
         rows = [r for r in trace if start <= float(r["t_s"]) < start + 12]
@@ -37,7 +46,7 @@ def prepare(scene: Path, out: Path, start: float, x: float, y: float) -> None:
     actors = json.loads((scene / "people.json").read_text())
     lead = next(a for a in actors["actors"] if a["name"] == name)
     onset = start + 1.6
-    lead.update(x=x, y=y, yaw_deg=10)
+    lead.update(x=x, y=y, yaw_deg=-90 if occlusion else 10)
     lead["event"]["start_s"] = onset
     event.update(
         x=x,
@@ -54,15 +63,17 @@ def prepare(scene: Path, out: Path, start: float, x: float, y: float) -> None:
         writer = csv.DictWriter(file, fieldnames=rows[0].keys())
         writer.writeheader()
         writer.writerows(rows)
-    for action in ("fall", "laces"):
+    actions = ("fall", "laces", "bend") if occlusion else ("fall", "laces")
+    for action in actions:
         target = out / action
         target.mkdir()
         if action == "fall":
             cast[name] = dict(role, fall_style="side")
         else:
-            lead.pop("event")
+            lead.pop("event", None)
             lead["yaw_deg"] = -90
-            cast[name] = dict(role, action=dict(type="kneeling_laces", start_s=onset))
+            kind = "kneeling_laces" if action == "laces" else action
+            cast[name] = dict(role, action=dict(type=kind, start_s=onset))
             events["events"] = []
             info["events"] = []
         for filename in ("layout.json", "route.json"):
@@ -80,5 +91,10 @@ if __name__ == "__main__":
     parser.add_argument(
         "--mark", nargs=2, type=float, required=True, metavar=("X", "Y")
     )
+    parser.add_argument(
+        "--occlusion",
+        action="store_true",
+        help="Stage a fall, waist bend and shoe tie with the same approach and heading",
+    )
     args = parser.parse_args()
-    prepare(args.scene, args.out, args.start, *args.mark)
+    prepare(args.scene, args.out, args.start, *args.mark, occlusion=args.occlusion)

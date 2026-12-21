@@ -477,6 +477,22 @@ def _kneel(q, t, knee=0.354, toe=0.19, hand=0.036):
     return shift, h - 0.92
 
 
+def _waist_bend(q, t):
+    """Look down, hinge forward with both feet planted, then straighten."""
+    lean = _ease(t, 0.08, 1.35) * (1 - _ease(t, 3.85, 5.35))
+    look = _ease(t, 0, 0.55) * (1 - _ease(t, 3.63, 4.76))
+    x, h = -0.18 * lean, 0.92 - 0.075 * lean
+    pitch = 0.02 + 1.35 * lean
+    q["chest"] = _q(pitch, yaw=0.10 * lean)
+    q["head"] = _q(0.40 * look - 0.27 * lean)
+    for s, sign in SIDES:
+        _foot(q, s, -x, h - 0.09)
+        q["upperarm_" + s] = _q(0.09 - pitch + sign * 0.12 * lean, sign * 0.12)
+        q["forearm_" + s] = _q(-0.27 + 0.13 * lean)
+    _bend(q, 0.55 * lean)
+    return x, h - 0.92
+
+
 def _squat(q, t):
     # Stop to rest, lowering the hips between the heels. Both soles stay flat.
     depth = _ease(t, 0.10, 1.21) * (1.0 - _ease(t, 2.12, 3.31))
@@ -495,6 +511,7 @@ def _squat(q, t):
 
 ACTIONS = {
     "kneel": (_kneel, 4.2),
+    "bend": (_waist_bend, 5.5),
     "squat": (_squat, 3.4),
     "laces": (_laces, 3.9),
     "kneeling_laces": (_kneeling_laces, 6.5),
@@ -591,7 +608,7 @@ class TravelerMotion(people.ScriptedMotion):
                 q,
                 1.0 + elapsed / walk_in,
                 full_stride=act.get("fall_style") == "side"
-                or act["type"] == "kneeling_laces",
+                or act["type"] in {"kneeling_laces", "bend"},
             )
         elif elapsed > 0:
             u = elapsed / act["duration_s"]
