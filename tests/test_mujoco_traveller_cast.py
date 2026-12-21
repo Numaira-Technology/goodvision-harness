@@ -77,6 +77,16 @@ for k,look in CAST.items():
         assert any(i.name.startswith(prefix) for i in images)
         assert all(i.packed_file for i in images)
     top=by_name[look.costume[-2]]
+    if k=="B":
+        def surface(obj):
+            ev=obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+            verts=[ev.matrix_world@v.co for v in ev.data.vertices]
+            return BVHTree.FromPolygons(verts,
+                                        [p.vertices[:] for p in ev.data.polygons])
+        shoes=by_name[look.costume[-1]]
+        pants=by_name[look.costume[0]]
+        assert max(v.z for v in points(shoes)) > min(v.z for v in points(pants))+.01
+        assert not surface(shoes).overlap(surface(pants)), "Fit socks inside cuffs"
     if hybrid and k=="B":
         strap=next(o for o in col.objects if o.name.startswith("Webbing")
                    and o.data.splines[0].bezier_points[0].co.x>0)

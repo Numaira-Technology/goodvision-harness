@@ -201,6 +201,12 @@ def build(base, destination, role):
         point_bone(rig, "thigh_" + side, direction)
         point_bone(rig, "foot_" + side, axis)
     # MPFB's deletion mask removes body faces but cannot resolve overlapping clothes.
+    if role == "B":
+        # The Oxford mesh includes a tall sock that pokes through the ankle
+        # folds. Keep its rim above the hem but below the narrowest fold.
+        for vert in garments[-1].data.vertices:
+            if vert.co.z > 0.08:
+                vert.co.z = 0.08 + 0.18 * (vert.co.z - 0.08)
     if role in "AC":
         pants, top, _ = garments
         for vert in pants.data.vertices:
