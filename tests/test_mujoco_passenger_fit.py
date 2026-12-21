@@ -253,10 +253,13 @@ print("Fitted rig OK")
 """
 
 
-def test_fitted_rig():
+def test_fitted_rig(tmp_path):
     scene = os.environ.get("FITTED_RIG")
     if not scene:
         pytest.skip("Set FITTED_RIG to the standalone rig.blend file")
+    # Blender echoes failed --python-expr scripts, burying the traceback.
+    check = tmp_path / "check.py"
+    check.write_text(CHECK, encoding="utf-8")
     p = subprocess.run(
         [
             os.getenv("BLENDER", "blender"),
@@ -265,8 +268,8 @@ def test_fitted_rig():
             "--disable-autoexec",
             "--python-exit-code",
             "1",
-            "--python-expr",
-            CHECK,
+            "--python",
+            str(check),
             "--",
             str(SOURCE),
         ],

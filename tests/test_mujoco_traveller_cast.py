@@ -122,10 +122,13 @@ print('Four rigs OK')
 """
 
 
-def test_packed_cast():
+def test_packed_cast(tmp_path):
     file = os.getenv("CAST_BLEND")
     if not file:
         pytest.skip("Set CAST_BLEND to the saved comparison scene")
+    # Blender echoes failed --python-expr scripts, burying the traceback.
+    check = tmp_path / "check.py"
+    check.write_text(CHECK, encoding="utf-8")
     result = subprocess.run(
         [
             os.getenv("BLENDER", "blender"),
@@ -134,8 +137,8 @@ def test_packed_cast():
             "--disable-autoexec",
             "--python-exit-code",
             "1",
-            "--python-expr",
-            CHECK,
+            "--python",
+            str(check),
             "--",
             str(SOURCE),
         ],
