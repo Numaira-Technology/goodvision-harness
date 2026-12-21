@@ -7,7 +7,7 @@ from pathlib import Path
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 NAME = "chinese-woman-in-casual-clothes"
 
@@ -678,6 +678,7 @@ def fit(source, donor):
 
 
 def pose(rig, key):
+    from passenger_eyes import aim_eyes
     from passenger_wait import switch_phone, wait_pose
 
     switch_phone(rig, key == "phone")
@@ -739,6 +740,18 @@ def pose(rig, key):
         rotate("hand_l", "Z", 21)
         rotate("hand_l", "X", 12)
         rotate("hand_l", "Y", -10)
+
+    children = {
+        o.name.split(".")[0]: o for o in rig.children if o.parent_bone == "hand_l"
+    }
+    eyes = next(o for o in rig.children if o.name.startswith("Traveller.eyes"))
+    target = None
+    if key == "phone":
+        target = children["Phone"].matrix_world.translation
+    elif key in ("sign", "glance"):
+        # A distant flight board, relative to the passenger's spot in the hall.
+        target = rig.matrix_world @ Vector((5, -6, 3.22))
+    aim_eyes(eyes, target)
 
 
 if __name__ == "__main__":

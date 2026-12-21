@@ -82,6 +82,20 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
     # including the fibres. Check in world space after each change of pose.
     assert len(gaps)>0 and np.percentile(gaps,99)<.014 and max(gaps)<.022
     eye=scene.objects["Traveller.eyes"]
+    gaze=eye.data.uv_layers["Gaze"]
+    assert gaze and eye.data.uv_layers["Portrait"]
+    assert any(n.type=="TEX_IMAGE" and n.image.name.startswith("brown_eye")
+               and n.image.packed_file for n in eye.active_material.node_tree.nodes)
+    uv=np.array([v.uv[:] for v in gaze.data])
+    assert np.isfinite(uv).all()
+    if name=="stand":
+        if initial is not None: assert np.allclose(uv,straight,atol=1e-6)
+        straight=uv
+    if name=="phone":
+        # Opposite horizontal offsets converge on the phone. A single
+        # offset for both pupils sends the eyes toward a distant target.
+        dx=(uv-straight)[:,0].reshape(2,-1).mean(axis=1)
+        assert dx[0]<-.002 and dx[1]>.002, dx
     assert eye.parent_bone==scene.objects["Traveller.lashes"].parent_bone=="head"
     to_local=o.matrix_world.inverted() @ eye.matrix_world
     offsets=[scalp.find_nearest(to_local @ v.co)[3] for v in eye.data.vertices]

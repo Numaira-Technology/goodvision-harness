@@ -3,7 +3,7 @@
 import random
 
 import bpy
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 
@@ -41,9 +41,7 @@ def add_glints(col, rig, body):
         if n.type == "TEX_IMAGE" and n.image and n.image.name.startswith("portrait")
     )
     tree.links.new(photo.outputs[0], bs.inputs[0])
-    bs.inputs["Roughness"].default_value = 0.175
     bs.inputs["IOR"].default_value = 1.36
-    bs.inputs["Specular IOR Level"].default_value = 0.33
     centers = ((-1, 326), (1, 513))
     pts, faces, coords = [], [], []
     # Inner and outer corners are asymmetrical in the source portrait.
@@ -119,4 +117,101 @@ def add_glints(col, rig, body):
     lashes.parent_type = "BONE"
     lashes.parent_bone = "head"
     lashes.matrix_parent_inverse = o.matrix_parent_inverse.copy()
+    shade_iris(o)
     return o
+
+
+# Iris texture coordinates follow the projected 12 mm eyeball. The tear
+# film stays with the eyelids, so the catchlight depends on the environment.
+PATCH = 41 * 17
+MIDPOINT = PATCH // 2
+
+
+def shade_iris(o):
+    m = o.data
+    t = m.materials[0].node_tree
+    bs = t.nodes["Principled BSDF"]
+    orig = bs.inputs[0].links[0].from_socket
+    portrait = t.nodes.new("ShaderNodeUVMap")
+    portrait.uv_map = "Portrait"
+    t.links.new(portrait.outputs[0], orig.node.inputs["Vector"])
+    m.uv_layers.new(name="Gaze", do_init=False)
+
+    def attr(name, values):
+        a = m.attributes.new(name=name, type="FLOAT", domain="POINT")
+        a.data.foreach_set("value", values)
+        n = t.nodes.new("ShaderNodeAttribute")
+        n.attribute_name = name
+        return n.outputs["Fac"]
+
+    def mix(a, b, fac=1, mode="MIX"):
+        n = t.nodes.new("ShaderNodeMixRGB")
+        n.blend_type = mode
+        for socket, val in zip(n.inputs, [fac, a, b], strict=True):
+            if isinstance(val, bpy.types.NodeSocket):
+                t.links.new(val, socket)
+            else:
+                socket.default_value = val
+        return n.outputs[0]
+
+    u = t.nodes.new("ShaderNodeUVMap")
+    u.uv_map = "Gaze"
+    photo = t.nodes.new("ShaderNodeTexImage")
+    photo.image = next(i for i in bpy.data.images if i.name.startswith("brown_eye"))
+    t.links.new(u.outputs[0], photo.inputs["Vector"])
+    tone = t.nodes.new("ShaderNodeHueSaturation")
+    tone.inputs["Saturation"].default_value = 0.37
+    t.links.new(photo.outputs[0], tone.inputs["Color"])
+    normals = []
+    weight = []
+    shadow = []
+    for v in m.vertices:
+        i, j = divmod(v.index % PATCH, 17)
+        x = abs((i - 20) / 20)
+        a = j / 16
+        mid = m.vertices[MIDPOINT + (v.index // PATCH) * PATCH].co
+        dx, _, dz = v.co - mid
+        normals.extend(Vector((dx, -0.012, dz - 0.0004)).normalized())
+        weight.append(min(1, max(0, (0.88 - x) * 3.25), a * 6, (1 - a) * 8))
+        shadow.append((0.16 + 0.37 * min(1, a * 1.7)) * (1 - 0.37 * x * x))
+    iris = mix(tone.outputs[0], attr("Lid occlusion", shadow), mode="MULTIPLY")
+    iris = mix(iris, (1, 0.815, 0.8, 1), mode="MULTIPLY")
+    iris = mix(iris, (0.0025, 0.0011, 0.0009, 1), mode="ADD")
+    a = m.attributes.new(name="Cornea normal", type="FLOAT_VECTOR", domain="POINT")
+    a.data.foreach_set("vector", normals)
+    n = t.nodes.new("ShaderNodeAttribute")
+    n.attribute_name = a.name
+    trans = t.nodes.new("ShaderNodeVectorTransform")
+    trans.vector_type = "NORMAL"
+    trans.convert_from = "OBJECT"
+    trans.convert_to = "WORLD"
+    t.links.new(n.outputs["Vector"], trans.inputs[0])
+    t.links.new(trans.outputs[0], bs.inputs["Normal"])
+    t.links.new(mix(orig, iris, attr("Aperture", weight)), bs.inputs[0])
+    bs.inputs["Specular IOR Level"].default_value = 0.37
+    bs.inputs["Roughness"].default_value = 0.12
+
+
+def aim_eyes(o, target=None):
+    m = o.data
+    gaze = m.uv_layers.get("Gaze")
+    if gaze is None:
+        return
+    local = o.matrix_world.inverted() @ Vector(target) if target is not None else None
+    uv = []
+    for side in range(2):
+        k = side * PATCH
+        center = m.vertices[k + MIDPOINT].co.copy()
+        center.z += 0.0012
+        origin = center + Vector((0, 0.012, 0))
+        forward = (
+            (local - origin).normalized() if local is not None else Vector((0, -1, 0))
+        )
+        rot = forward.rotation_difference(Vector((0, -1, 0)))
+        # MPFB brown_eye.png has a 240 px iris around (724, 305).
+        for v in m.vertices[k : k + PATCH]:
+            x, _, z = rot @ (v.co - origin)
+            uv.append(((724 + x * 20500) / 1024, 1 - (305 - z * 20500) / 1024))
+    for loop in m.loops:
+        gaze.data[loop.index].uv = uv[loop.vertex_index]
+    m.update()
