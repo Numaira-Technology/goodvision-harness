@@ -575,6 +575,72 @@ def fade_seams(obj):
         m.node_tree.links.new(bump.outputs[0], shader.inputs["Normal"])
 
 
+def ease_underarms(o):
+    # Diffuse along the mesh, never across the gap between sleeve and chest.
+    # Do this after knit UVs are classified by the original arm weights.
+    m = o.data
+    co = np.array([v.co[:] for v in m.vertices])
+    x, _, z = co.T
+    ix = np.where(
+        (np.abs(x) > 0.085) & (np.abs(x) < 0.232) & (z > 1.074) & (z < 1.302)
+    )[0]
+    ids = np.full(len(x), -1)
+    ids[ix] = np.arange(len(ix))
+    edge = ids[np.array([e.vertices[:] for e in m.edges])]
+    e = edge[(edge >= 0).all(axis=1)]
+    i, j = np.vstack((e, e[:, ::-1])).T
+    c = co[ix]
+    inv = 1 / np.maximum(np.linalg.norm(c[i] - c[j], axis=1), 0.005)
+    inv /= np.bincount(i, inv, minlength=len(ix))[i]
+
+    def fade(t):
+        a = np.clip(t, 0, 1)
+        return a * a * (3 - 2 * a)
+
+    gain = (
+        0.74
+        * fade((0.077 - np.abs(np.abs(c[:, 0]) - 0.15)) / 0.046)
+        * fade((0.114 - np.abs(c[:, 2] - 1.188)) / 0.058)
+    )
+    w = np.zeros((len(ix), len(o.vertex_groups)))
+    for row, v in enumerate(ix):
+        for g in m.vertices[v].groups:
+            w[row, g.group] = g.weight
+    first = w.copy()
+    for _ in range(20):
+        near = np.zeros_like(w)
+        np.add.at(near, i, inv[:, None] * w[j])
+        w += gain[:, None] * (near - w)
+    for row, v in enumerate(ix):
+        if gain[row] == 0:
+            continue
+        weights = w[row].copy()
+        weights[weights < 0.0001] = 0
+        weights /= weights.sum()
+        for k in np.flatnonzero(first[row] + weights):
+            group = o.vertex_groups[k]
+            if weights[k]:
+                group.add([int(v)], weights[k], "REPLACE")
+            else:
+                group.remove([int(v)])
+
+    group = o.vertex_groups.new(name="Underarm seam")
+    for v in o.data.vertices:
+        x, _, z = v.co
+        dist = ((abs(x) - 0.143) / 0.059) ** 2 + ((z - 1.154) / 0.097) ** 2
+        if dist < 1:
+            group.add([v.index], (1 - dist) ** 1.25, "REPLACE")
+    mod = o.modifiers.new("Underarm", "CORRECTIVE_SMOOTH")
+    mod.vertex_group = group.name
+    mod.iterations = 48
+    mod.factor = 0.66
+    mod.smooth_type = "LENGTH_WEIGHTED"
+    mod.use_only_smooth = True
+    # The two cut panels pinch under load even with smooth bone weights.
+    # Relax their edges after skinning and before subdivision.
+    o.modifiers.move(len(o.modifiers) - 1, 1)
+
+
 def round_seams(mesh):
     # Bind before smoothing. Otherwise a vertex near the armpit can move
     # across the cutting plane and inherit weights from the opposite panel.
@@ -670,6 +736,7 @@ def fit(source, donor):
     fit_phone(col, rig)
     detail_hands(col)
     fit_sweater(obj)
+    ease_underarms(obj)
     for o in dst.objects:
         if o.type == "CURVE":
             o.parent = rig

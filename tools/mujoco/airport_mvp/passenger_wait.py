@@ -8,7 +8,9 @@ from passenger_phone import build_phone
 
 
 def fit_phone(collection, rig):
-    tuck(collection.objects["Traveller.surface"])
+    surface = collection.objects["Traveller.surface"]
+    surface.shape_key_add(name="Basis")
+    surface.shape_key_add(name="Sleeve ease")
     hand = collection.objects["Hand_l"]
     anchor = (
         hand.matrix_world.inverted() @ rig.matrix_world @ rig.pose.bones["hand_l"].head
@@ -176,21 +178,3 @@ def wait_pose(r, key, turn):
         m.translation = b["hand_l"].head
         b["hand_l"].matrix = m
         update()
-
-
-def tuck(o):
-    # Correct the fused armpit only when the forearm crosses the body.
-    # Applying the same correction in the bind pose pinches the relaxed sleeve.
-    o.shape_key_add(name="Basis")
-    key = o.shape_key_add(name="Sleeve ease")
-    for v in o.data.vertices:
-        x, y, z = v.co
-        if not (1.045 < z < 1.27 and 0.108 < x < 0.22):
-            continue
-        upper = sum(
-            g.weight for g in v.groups if o.vertex_groups[g.group].name == "upperarm_l"
-        )
-        distance = ((x - 0.139) / 0.040) ** 2 + ((z - 1.151) / 0.063) ** 2
-        a = max(0, 1 - distance) ** 1.5 * upper
-        key.data[v.index].co.x += 0.035 * a
-        key.data[v.index].co.y -= 0.4 * a * y

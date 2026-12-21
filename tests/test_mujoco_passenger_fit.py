@@ -25,7 +25,10 @@ bm.from_mesh(o.data)
 assert all(e.is_manifold for e in bm.edges)
 bm.free()
 for v in o.data.vertices:
-    assert abs(sum(g.weight for g in v.groups)-1)<1e-5
+    bones=[g for g in v.groups if o.vertex_groups[g.group].name in r.data.bones]
+    assert abs(sum(g.weight for g in bones)-1)<1e-5
+assert o.modifiers[0].type=="ARMATURE" and o.modifiers[1].type=="CORRECTIVE_SMOOTH"
+assert o.modifiers[1].vertex_group=="Underarm seam"
 drape=o.data.shape_keys.key_blocks["Knit drape"]
 assert drape.value==1
 fold=np.array([(a.co-v.co).length for a,v in zip(drape.data,o.data.vertices)])
@@ -153,6 +156,10 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
     # The original weight transfer pulled hip vertices over half a metre
     # towards the raised wrist. Fail that regression even without rendering.
     assert stretch.max()<.065
+    # The inner seam previously lengthened 54 mm while gripping the phone.
+    x,_,z=rest.T
+    seam=(abs(abs(x)-.143)<.05)&(abs(z-1.16)<.08)
+    assert stretch[seam[edges].all(axis=1)].max()<.020, name
     if name=="stand":
         a=points.copy()
         if initial is not None:assert np.allclose(a,initial,atol=1e-5)
