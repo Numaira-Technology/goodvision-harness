@@ -39,6 +39,18 @@ outside=(z<.79)|(z>1.31)
 assert np.all(mask[outside]==0) and np.all(fold[outside]==0)
 assert np.count_nonzero(mask>.95)>120
 assert o.data.uv_layers['Stitches'] and o.data.uv_layers.active.name!='Stitches'
+# Faces closing the two sleeve cuts once had an untextured material.
+assert all(p.material_index==0 for p in o.data.polygons if .86<p.center.z<1.18)
+coverage=np.array([a.value for a in o.data.attributes["Knit coverage"].data])
+panel=np.array([a.value for a in o.data.attributes["panel"].data])
+patched=(abs(panel)==1)&(z>.86)&(z<1.16)
+assert patched.sum()>100 and coverage[patched].min()>.99
+strip=o.data.uv_layers["Fabric strip"]
+coords=np.array([l.uv[:] for l in strip.data])
+assert np.isfinite(coords).all() and np.ptp(coords[:,0])>5
+assert np.all((coords[:,1]>.5)&(coords[:,1]<.75))
+assert any(n.type=="MATH" and n.operation=="PINGPONG"
+           for n in o.data.materials[0].node_tree.nodes)
 # The lower half of this garment atlas is denim. Both sleeves used
 # to pick it up when the wrists were cut free of the hip.
 for sign in (-1,1):

@@ -561,18 +561,6 @@ def fade_seams(obj):
     bm.to_mesh(mesh)
     bm.free()
     mesh.update()
-    for m in (mat, mesh.materials[2]):
-        shader = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-        if m == mat:
-            continue
-        shader.inputs["Base Color"].default_value = (0.49, 0.46, 0.41, 1)
-        noise = m.node_tree.nodes.new("ShaderNodeTexNoise")
-        noise.inputs["Scale"].default_value = 410
-        bump = m.node_tree.nodes.new("ShaderNodeBump")
-        bump.inputs["Distance"].default_value = 0.001
-        bump.inputs["Strength"].default_value = 0.32
-        m.node_tree.links.new(noise.outputs[0], bump.inputs["Height"])
-        m.node_tree.links.new(bump.outputs[0], shader.inputs["Normal"])
 
 
 def ease_underarms(o):

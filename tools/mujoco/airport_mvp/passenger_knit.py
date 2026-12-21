@@ -3,6 +3,7 @@
 from math import atan2, cos, exp, pi, sin
 
 from mathutils import Vector
+from traveller_fabric import fabric_strip
 
 
 def smooth(x, lo, hi):
@@ -62,6 +63,14 @@ def fit_sweater(o):
     shape = o.shape_key_add(name="Knit drape", from_mix=False)
     mask = []
     xy = []
+    rings = []
+    cover = []
+    panels = set()
+    for face in m.polygons:
+        if face.material_index == 2:
+            panels.update(face.vertices)
+            face.material_index = 0
+    seam_fade = m.attributes["Seam fade"].data
     occlusion = []
     for v in m.vertices:
         x, y, z = v.co
@@ -103,7 +112,16 @@ def fit_sweater(o):
         shadow = 0.95 + 0.26 * min(0, a / 0.007) + 0.08 * min(1, max(0, a / 0.009))
         occlusion.append(1 + (max(0.70, shadow) - 1) * amount)
         mask.append(amount)
-        xy.append((atan2(dx, -dy), 0.059 if arm else 0.149, z))
+        angle = atan2(dx, -dy)
+        xy.append((angle, 0.059 if arm else 0.149, z))
+        # The sleeve cuff sits lower than the ribbed waistband in the plate.
+        row = 1357 - (z - 0.006) * 783 - (34 * smooth(z, 1.02, 0.84) if arm else 0)
+        rings.append((angle, 1 - min(701, max(360, row)) / 1409, 1 if arm else 3))
+        side = max(smooth(abs(sin(angle)), 0.52, 0.94), seam_fade[v.index].value)
+        rear = 0.87 * smooth(dy, 0.005, 0.055 if arm else 0.07)
+        bottom = smooth(z, 0.798, 0.825) if arm else smooth(z, 0.829, 0.862)
+        blend = max(side, rear) * bottom * smooth(z, 1.238, 1.17)
+        cover.append(1.0 if v.index in panels else blend)
     shape.value = 1
     active = m.uv_layers.active_index
     uv = m.uv_layers.new(name="Stitches", do_init=False)
@@ -126,6 +144,26 @@ def fit_sweater(o):
     tex = t.nodes.new("ShaderNodeUVMap")
     tex.uv_map = "Stitches"
     bs = t.nodes.get("Principled BSDF")
+    atlas = next(
+        node.image
+        for node in t.nodes
+        if node.type == "TEX_IMAGE"
+        and node.image
+        and node.image.name.startswith("textile")
+    )
+    # Columns 265..371 avoid both the hair and the adjacent sleeve.
+    strip = fabric_strip(m, t, atlas, rings, 265 / 1116, 371 / 1116)
+    m.attributes.new(
+        name="Knit coverage", type="FLOAT", domain="POINT"
+    ).data.foreach_set("value", cover)
+    attr = t.nodes.new("ShaderNodeAttribute")
+    attr.attribute_name = "Knit coverage"
+    blend = t.nodes.new("ShaderNodeMixRGB")
+    color = bs.inputs["Base Color"]
+    t.links.new(attr.outputs["Fac"], blend.inputs[0])
+    t.links.new(color.links[0].from_socket, blend.inputs[1])
+    t.links.new(strip, blend.inputs[2])
+    t.links.new(blend.outputs[0], color)
     add_knit(t, bs, n.outputs["Fac"], tex.outputs[0])
     m.attributes.new(name="Creases", type="FLOAT", domain="POINT").data.foreach_set(
         "value", occlusion
