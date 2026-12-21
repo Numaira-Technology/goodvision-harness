@@ -171,6 +171,9 @@ assert all(e.is_contiguous for e in bm.edges)
 bm.clear()
 bm.from_mesh(o.data)
 assert all(e.is_manifold for e in bm.edges)
+for e in bm.edges:
+    if all(.12<abs(v.co.x)<.19 and .65<v.co.z<.8 for v in e.verts):
+        assert e.calc_face_angle()<np.pi/2, "Remove folded remnants of the fused hands"
 # A painted mouth can look plausible head-on even when the skin is flat.
 # Cast across the fitted lip seam and sample the profile on both sides.
 profile=BVHTree.FromBMesh(bm)

@@ -568,9 +568,55 @@ def fade_seams(obj):
             use_axis_y=True,
             use_axis_z=True,
         )
+    mend_denim(bm)
     bm.to_mesh(mesh)
     bm.free()
     mesh.update()
+
+
+def mend_denim(bm):
+    # After the hands are separated, the old fingertips leave a folded
+    # double layer in the jeans. Smoothing alone preserves the fold.
+    bm.normal_update()
+
+    def hip(v):
+        return 0.12 < abs(v.co.x) < 0.19 and 0.65 < v.co.z < 0.80
+
+    folds = {
+        v
+        for e in bm.edges
+        if all(hip(a) for a in e.verts) and e.calc_face_angle(0) > math.radians(40)
+        for v in e.verts
+    }
+    if not folds:
+        return
+    if any(not e.is_manifold for e in bm.edges):
+        raise ValueError("Close existing boundaries before patching the jeans")
+    bmesh.ops.delete(bm, geom=list(folds), context="VERTS")
+    # A triangle attached only at a corner prevents a closed boundary loop.
+    bmesh.ops.delete(bm, geom=[e for e in bm.edges if e.is_wire], context="EDGES")
+    bmesh.ops.delete(
+        bm,
+        geom=[f for f in bm.faces if all(e.is_boundary for e in f.edges)],
+        context="FACES",
+    )
+    panels = bmesh.ops.holes_fill(
+        bm, edges=[e for e in bm.edges if e.is_boundary], sides=0
+    )["faces"]
+    rim = {v for f in panels for v in f.verts}
+    bmesh.ops.triangulate(bm, faces=panels, ngon_method="BEAUTY")
+    for _ in range(6):
+        bmesh.ops.smooth_vert(
+            bm,
+            verts=list(rim),
+            factor=0.48,
+            use_axis_x=True,
+            use_axis_y=True,
+            use_axis_z=True,
+        )
+    bm.normal_update()
+    if any(not e.is_manifold for e in bm.edges):
+        raise ValueError("Check the denim patch for open or overlapping edges")
 
 
 def ease_joints(o):
