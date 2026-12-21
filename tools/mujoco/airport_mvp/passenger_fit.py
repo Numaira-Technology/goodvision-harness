@@ -404,9 +404,12 @@ def fade_seams(obj):
     uv = mesh.uv_layers.new(name="Denim sample", do_init=False)
     for loop in mesh.loops:
         x, y, z = mesh.vertices[loop.vertex_index].co
+        # The ankle used to sample below the atlas, and the knee picked
+        # up the shoe. Use a continuous strip within the jeans instead.
+        sample_z = z - 0.19 if z >= 0.52 else 0.33 + (0.52 - z) * 0.58
         uv.data[loop.index].uv = (
             (385 + (0.092 + (y + 0.01) * 0.54) * 1042) / 1520,
-            1 - (1850 - (z - 0.19) * 1067) / 1920,
+            1 - (1850 - sample_z * 1067) / 1920,
         )
     field = mesh.attributes.new(name="Seam fade", type="FLOAT", domain="POINT")
     for v in mesh.vertices:
@@ -506,7 +509,7 @@ def fade_seams(obj):
                 or any(cuff(mesh.vertices[i]) for i in poly.vertices)
                 else 1
             )
-            if poly.material_index == 1 and poly.center.z > 0.205:
+            if poly.material_index == 1:
                 poly.material_index = 0
                 for i in poly.vertices:
                     hip.data[i].value = 1
@@ -726,5 +729,9 @@ if __name__ == "__main__":
             part.scale.z *= (part.dimensions.z + shift.z) / part.dimensions.z
         if part.name.startswith("Handle"):
             part.location.z += shift.z
+    bpy.context.view_layer.update()
+    from passenger_case import refine_case
+
+    refine_case(col)
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=out)

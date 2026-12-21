@@ -55,6 +55,12 @@ def length(a):
 def mesh(obj):
     ev=obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
     return np.array([ev.matrix_world@v.co for v in ev.data.vertices])
+wheels=[o for o in scene.objects if o.name.split(".")[0]=="Tyre"]
+assert len(wheels)==8
+for w in wheels:
+    assert abs(mesh(w)[:,2].min())<.0005
+assert not any(p.material_index == 1 and p.center.z<.21
+               for p in o.data.polygons), "Missing ankle texture"
 handle=next(a for a in scene.objects if a.name.startswith("Handle"))
 initial=None
 for name in ('stand','sign','gesture','flex','stand'):
