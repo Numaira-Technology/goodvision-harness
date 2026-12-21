@@ -76,6 +76,11 @@ for name in ('stand','sign','gesture','flex','stand'):
     # A previous suitcase alignment offset every unparented mesh,
     # including the fibres. Check in world space after each change of pose.
     assert len(gaps)>0 and np.percentile(gaps,99)<.014 and max(gaps)<.022
+    eye=scene.objects["Traveller.eyes"]
+    assert eye.parent_bone==scene.objects["Traveller.lashes"].parent_bone=="head"
+    to_local=o.matrix_world.inverted() @ eye.matrix_world
+    offsets=[scalp.find_nearest(to_local @ v.co)[3] for v in eye.data.vertices]
+    assert .0005<max(offsets)<.002, "Corneal shells must follow the head"
     points=mesh(o)
     stretch=length(points)-length(rest)
     print(name,stretch.max(),flush=True)

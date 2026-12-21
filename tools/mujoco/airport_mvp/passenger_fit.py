@@ -420,6 +420,14 @@ def fade_seams(obj):
             * smooth(z, 0.575, 0.669)
             * (1 - smooth(z, 0.815, 0.827))
         )
+        # Avoid a hard boundary where the closed inseam meets the original UVs.
+        if 0.07 < z < 0.35:
+            hip.data[v.index].value = max(
+                hip.data[v.index].value,
+                (1 - smooth(abs(x), 0.006, 0.043))
+                * smooth(z, 0.07, 0.12)
+                * (1 - smooth(z, 0.24, 0.35)),
+            )
         field.data[v.index].value = (
             (1 - smooth(distance, 0.007, 0.031))
             * smooth(z, 0.779, 0.832)
@@ -638,9 +646,11 @@ def fit(source, donor):
     fade_seams(obj)
     bind(obj, rig)
     round_sleeves(obj.data)
+    from passenger_eyes import add_glints
     from passenger_hair import add_locks
 
     add_locks(col, rig, obj)
+    add_glints(col, rig, obj)
     hand_tone(col)
     for o in dst.objects:
         if o.type == "CURVE":
