@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>翔安 · 人物动作实验</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#f7f7f3;color:#182e30;font:15px/1.6 "PingFang SC",sans-serif;--sea:#125d53}main{max-width:1850px;width:94%;margin:0 auto;padding:18px 0}
+    header,.row,nav,.group,footer,.time{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header,.row,footer{justify-content:space-between}
+    header{border-bottom:1px solid #c9d4ce;padding-bottom:13px}header b{letter-spacing:.05em}small,footer,summary{font-size:13px;color:#637771}
+    b i{display:inline-block;width:11px;height:11px;background:#dd783b;border-radius:50%;margin-right:12px}
+    button{border:1px solid #c8d4d0;border-radius:8px;padding:7px 13px;background:white;cursor:pointer;color:#263f40;font:inherit}button:hover{border-color:var(--sea)}button.on{background:var(--sea);border-color:var(--sea);color:white}nav{margin:15px 0}nav button{font-weight:550}nav span{font:13px monospace;margin-right:8px;opacity:.67}
+    h1{font-size:clamp(21px,2vw,30px);margin:0;letter-spacing:.01em}.stage{position:relative;margin:12px 0;border-radius:14px;overflow:hidden;isolation:isolate;height:clamp(360px,min(58vh,46vw),800px);background:#dfebe9}
+    canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+    .tag{position:absolute;top:14px;left:14px;background:#1f3031e8;color:#fff;padding:6px 13px;border-radius:7px;pointer-events:none}.next{left:calc(50% + 15px);background:#12594eea}
+    .stage.split:after{content:"";position:absolute;left:50%;border-right:3px solid #f7f7f3;top:0;bottom:0;pointer-events:none}
+    .time{flex-wrap:nowrap}.time input{min-width:64px;flex:1;accent-color:var(--sea)}output{font:14px monospace}.time button{white-space:nowrap}#play{min-width:78px}p{margin:0}#cue{font-size:16px;margin:14px 0;color:#36534e}footer{border-top:1px solid #c9d4ce;padding:10px 0}details{margin-top:8px}summary{cursor:pointer}pre{white-space:pre-wrap;font-size:12px}a{color:var(--sea)}#load{position:absolute;inset:40% auto auto 45%;font-size:18px}
+    @media(max-width:780px){body{font-size:13px}main{width:96%;padding:9px 0}header small,nav span{display:none}nav{gap:5px;margin:9px 0}.row{gap:6px}button{padding:5px 8px}.tag{font-size:12px;padding:4px 7px;top:7px;left:6px}.next{left:calc(50% + 7px)}.time{gap:4px}#play{min-width:50px}#cue{font-size:14px}.stage{height:clamp(280px,48vh,440px)}output{font-size:12px}}
+  </style>
+  <main>
+    <header>
+      <b><i></i>翔安出发厅　/　人物动作实验</b><small>Three.js　·　Rocketbox 原角色　·　简化测试场景</small>
+    </header>
+    <nav id="modes"></nav>
+    <div class="row">
+      <h1 id="title"></h1>
+      <div class="group" id="views"></div>
+    </div>
+    <div class="stage split" id="stage">
+      <canvas></canvas><span class="tag" id="left"></span><span class="tag next" id="right"></span>
+      <div id="load">载入人物…</div>
+    </div>
+    <div class="time">
+      <button id="play">暂停</button><button id="replay">重播</button
+      ><input type="range" step=".01" min="0" max="8" value="0" aria-label="动作时间" /><output></output
+      ><button id="slow">0.5×</button>
+    </div>
+    <p id="cue"></p>
+    <footer>
+      <span>拖动旋转视角，滚轮缩放　·　空格暂停，方向键逐帧</span
+      ><span>同一角色和相机　/　动作设计评审，未运行事件识别</span>
+    </footer>
+    <details>
+      <summary>制作说明和模型许可</summary>
+      <p>
+        沿用航站楼动作素材，用 Blender
+        导出关节与蒙皮，浏览器采样并叠加动作。对照侧使用原有的基础片段，未重放整条机场影片。跌倒对照是两条程序化动作，用于检查是否容易混淆。场地采用简化布景，未模拟碰撞、布料或真实受力。
+      </p>
+      <pre>/* LICENSE */</pre>
+    </details>
+  </main>
+  <script>
+    /* THREE */
+  </script>
+  <script>
+    const clips=/* CAST */;
+    /* MOTION */
+  </script>
+</html>

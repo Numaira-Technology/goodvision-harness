@@ -167,6 +167,18 @@ def gallery(folder, cameras, digest):
         )
 
 
+def three_script(archive):
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != THREE_SHA256:
+        raise ValueError("Use three-0.180.0.tgz from registry.npmjs.org")
+    with tarfile.open(archive) as tgz:
+        license_text = tgz.extractfile("package/LICENSE").read().decode()
+        library = tgz.extractfile("package/build/three.cjs").read().decode()
+    return (
+        f"/* {license_text} */\nconst THREE={{}};"
+        f"(function(exports){{{library}}})(THREE);"
+    )
+
+
 def build_html(archive, clip, layout, images, stills=None, *, driver=None):
     tags = []
     for i, path in enumerate(images):
@@ -176,18 +188,10 @@ def build_html(archive, clip, layout, images, stills=None, *, driver=None):
     if stills:
         tags.extend(gallery(stills, cameras, clip["world_sha256"]))
     textures = "".join(tags)
-    if hashlib.sha256(archive.read_bytes()).hexdigest() != THREE_SHA256:
-        raise ValueError("Use three-0.180.0.tgz from registry.npmjs.org")
-    with tarfile.open(archive) as tgz:
-        license_text = tgz.extractfile("package/LICENSE").read().decode()
-        library = tgz.extractfile("package/build/three.cjs").read().decode()
     payload = json.dumps(
         dict(clip, layout=layout, cameras=cameras), separators=(",", ":")
     ).replace("<", r"\u003c")
-    engine = (
-        f"/* {license_text} */\nconst THREE={{}};"
-        f"(function(exports){{{library}}})(THREE);"
-    )
+    engine = three_script(archive)
     controls = driver or (
         '\nif (location.hash === "#patrol" || /^#\\d+,\\d+$/.test(location.hash)) {\n'
         + 'document.body.classList.add("patrol");\n'

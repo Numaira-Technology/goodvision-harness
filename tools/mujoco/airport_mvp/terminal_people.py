@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from face_mesh import skin_visibility
 
 ROOT = Path("outputs/mujoco/assets/rocketbox")
+STUDY = "--motion-study" in sys.argv
 OUT = Path(sys.argv[-1])
 OUT.mkdir(exist_ok=True, parents=True)
 
@@ -583,6 +584,30 @@ def sample(actor, motion, pull=False, task=None, suffix=""):
 
     props, torso = [], []
     released = []
+    skin = {}
+    if STUDY:
+        # Use the same capture as the vertex bake. World-space deltas keep
+        # FBX pre-rotations out of the browser's two-link IK.
+        names = [g.name for g in obj.vertex_groups]
+        bones = [rig.pose.bones[name] for name in names]
+        joints = np.zeros((len(geo.vertices), 4), dtype=np.uint16)
+        weights = np.zeros_like(joints, dtype=np.float32)
+        for vertex in geo.vertices:
+            groups = sorted(vertex.groups, key=lambda g: -g.weight)[:4]
+            for col, g in enumerate(groups):
+                joints[vertex.index, col] = g.group
+                weights[vertex.index, col] = g.weight
+        weights /= weights.sum(axis=1, keepdims=True)
+        rest = [rig.matrix_world @ b.bone.matrix_local for b in bones]
+        skin = dict(
+            bones=[name.removeprefix("Bip01 ") for name in names],
+            parents=[names.index(b.parent.name) if b.parent else -1 for b in bones],
+            rest=[list(m.translation) for m in rest],
+            bind_xyz=bind_xyz,
+            joints=joints,
+            weights=weights,
+            poses=[],
+        )
     verts, travel, hands, floors = [], [], [], []
     walking = motion.startswith("walk")
     samples = range(0, 121, 30) if task else range(length + 1 if walking else 121)
@@ -625,6 +650,26 @@ def sample(actor, motion, pull=False, task=None, suffix=""):
         xyz[:, 1] -= y
         floor = xyz[:, 2].min()
         floors.append(floor)
+        if skin:
+            frame = []
+            for bone, bind_matrix in zip(bones, rest, strict=True):
+                matrix = rig.matrix_world @ bone.matrix
+                rotation = (
+                    matrix.to_quaternion() @ bind_matrix.to_quaternion().inverted()
+                )
+                pt = matrix.translation
+                frame.append(
+                    [
+                        pt.x,
+                        pt.y - y,
+                        pt.z - floor,
+                        rotation.x,
+                        rotation.y,
+                        rotation.z,
+                        rotation.w,
+                    ]
+                )
+            skin["poses"].append(frame)
         pivot = rig.matrix_world @ head.head
         head_pivots.append((pivot.x, pivot.y - y, pivot.z - floor))
         torso.append(attachment(y, floor))
@@ -678,10 +723,11 @@ def sample(actor, motion, pull=False, task=None, suffix=""):
         pull=pull,
         handle=handle,
         walking=walking,
+        **skin,
     )
 
 
-for gender in "mf":
+def sample_cast(gender):
     for n in range(1, 13):
         actor = gender + f"{n:02}"
         if actor in {"f06", "f10"}:
@@ -730,3 +776,15 @@ for gender in "mf":
                 sample(actor, "idle_neutral_0" + str(n % 2 + 1), task=task)
         elif "--queue" not in sys.argv:
             sample(actor, motion, actor in ("m07", "f08", "m05"))
+
+
+if STUDY:
+    sample("f05", "idle_neutral_02", task="hold")
+    sample("m04", "idle_neutral_01", task="phone")
+    sample("m05", "walk_neutral_02", pull=True)
+    sample("f07", "walk_neutral_01")
+    sample("m03", "idle_neutral_02")
+    sample("f07", "idle_neutral_02", suffix="_idle")
+else:
+    for gender in "mf":
+        sample_cast(gender)
