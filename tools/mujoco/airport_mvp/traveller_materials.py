@@ -63,7 +63,10 @@ def layer(obj, index, height, folder, kind):
         v = 0.5 + (0.9 - z) * 1920 / 4.08 / 930
         alpha = 0.88 * fade(front, 0.1, 0.65)
         # The source photograph includes hands in front of the hip fabric.
-        if kind == "bottom" or (index == 3 and kind == "top"):
+        if kind == "top" and index == 2:
+            # The long burgundy hem falls below both thumbs in the plate.
+            alpha *= 1 - fade(abs(x), 0.085, 0.127) * fade(z, 0.90, 0.84)
+        elif kind == "bottom" or (index == 3 and kind == "top"):
             alpha *= 1 - fade(abs(x), 0.105, 0.148) * fade(z, 0.62, 0.72) * fade(
                 z, 0.99, 0.89
             )

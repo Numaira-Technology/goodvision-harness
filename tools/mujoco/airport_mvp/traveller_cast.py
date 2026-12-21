@@ -332,6 +332,9 @@ def build(base, destination, role):
             [(0.47, 0.83, 0.12), (-0.22, 0.78, 0.34), (-0.15, 0.09, 0.79)], 1
         ):
             point_bone(rig, f"thumb_0{j}_l", direction)
+    if role == "C":
+        # Leave room for the flared hem when the right hand hangs loose.
+        point_bone(rig, "lowerarm_r", (-0.14, -0.36, -1))
     if role == "D":
         point_bone(rig, "lowerarm_l", (0.03, -0.45, -1))
         point_bone(rig, "upperarm_r", (-0.20, -0.23, -1))

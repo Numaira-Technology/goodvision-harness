@@ -29,6 +29,12 @@ sys.path.insert(0,sys.argv[-1])
 from traveller_cast import CAST,points,point_bone
 from mathutils.bvhtree import BVHTree
 
+def surface(obj):
+    ev=obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    verts=[ev.matrix_world@v.co for v in ev.data.vertices]
+    return BVHTree.FromPolygons(verts,
+                                [p.vertices[:] for p in ev.data.polygons])
+
 def gaps(source,target,predicate):
     graph=bpy.context.evaluated_depsgraph_get()
     ev=target.evaluated_get(graph)
@@ -77,12 +83,23 @@ for k,look in CAST.items():
         assert any(i.name.startswith(prefix) for i in images)
         assert all(i.packed_file for i in images)
     top=by_name[look.costume[-2]]
+    if k=="C":
+        ev=body.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        hits=surface(body).overlap(surface(top))
+        contacts=[ev.matrix_world@ev.data.polygons[i].center for i,_ in hits]
+        assert not any(p.x<-.14 and .55<p.z<.80 for p in contacts), (
+            "Move the right forearm clear of the long sweater hem"
+        )
+        # Both hands are visible on the fitting plate over the burgundy hem.
+        # Neither should remain on the garment when the rig raises an arm.
+        fabric=top.data.uv_layers["Fabric"].data
+        weights=top.data.attributes["Fabric mix"].data
+        for side in (-1,1):
+            hem=[weights[l.vertex_index].value for l in top.data.loops
+                 for u,v in [fabric[l.index].uv]
+                 if .14<side*(4*u-2.5)<.25 and .36<v<.46]
+            assert hem and max(hem)<.01, "Mask the hands on the sweater plate"
     if k=="B":
-        def surface(obj):
-            ev=obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
-            verts=[ev.matrix_world@v.co for v in ev.data.vertices]
-            return BVHTree.FromPolygons(verts,
-                                        [p.vertices[:] for p in ev.data.polygons])
         shoes=by_name[look.costume[-1]]
         pants=by_name[look.costume[0]]
         assert max(v.z for v in points(shoes)) > min(v.z for v in points(pants))+.01
