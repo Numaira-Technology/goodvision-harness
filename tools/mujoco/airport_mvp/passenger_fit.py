@@ -438,6 +438,37 @@ def fade_seams(obj):
     link(den.outputs[0], color)
     mesh.uv_layers.active_index = 0
     mesh.uv_layers[0].active_render = True
+    # Use a clean section of the sweater's actual ribbing over the side patches.
+    hem = mesh.uv_layers.new(name="Side knit", do_init=False)
+    for loop in mesh.loops:
+        x, y, z = mesh.vertices[loop.vertex_index].co
+        hem.data[loop.index].uv = (
+            (385 + y * 845) / 1520,
+            1 - (1850 - (z - 0.006) * 1067) / 1920,
+        )
+    uvnode = tree.nodes.new("ShaderNodeUVMap")
+    uvnode.uv_map = hem.name
+    sample = tree.nodes.new("ShaderNodeTexImage")
+    sample.image = tex.image
+    link(uvnode.outputs[0], sample.inputs[0])
+    fac = mesh.attributes.new(name="Side hem", type="FLOAT", domain="POINT")
+    for v in mesh.vertices:
+        x, y, z = v.co
+        fac.data[v.index].value = (
+            smooth(abs(x), 0.124, 0.17)
+            * (1 - smooth(z, 0.855, 0.92))
+            * smooth(z, 0.775, 0.791)
+            * (1 - smooth(abs(x), 0.19, 0.206))
+        )
+    amt = tree.nodes.new("ShaderNodeAttribute")
+    amt.attribute_name = fac.name
+    cloth = tree.nodes.new("ShaderNodeMixRGB")
+    link(amt.outputs["Fac"], cloth.inputs[0])
+    link(den.outputs[0], cloth.inputs[1])
+    link(sample.outputs[0], cloth.inputs[2])
+    link(cloth.outputs[0], color)
+    mesh.uv_layers.active_index = 0
+    mesh.uv_layers[0].active_render = True
     for poly in mesh.polygons:
         if poly.material_index:
             poly.material_index = 2 if poly.center.z > 0.789 else 1
@@ -455,6 +486,12 @@ def fade_seams(obj):
                 * (1 - smooth(z, 0.778, 0.809))
             )
             v.co.x *= 1 - 0.071 * w
+    # Collapse the residual lip from the old hand into the fitted side seam.
+    for v in mesh.vertices:
+        x, y, z = v.co
+        if 0.65 < z < 0.799 and abs(x) > 0.14:
+            width = 0.18 - 0.025 * (y / 0.11) ** 2
+            v.co.x = math.copysign(min(abs(x), max(0.148, width)), x)
     for m in (mat, mesh.materials[2]):
         shader = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
         if m == mat:
@@ -467,6 +504,19 @@ def fade_seams(obj):
         bump.inputs["Strength"].default_value = 0.32
         m.node_tree.links.new(noise.outputs[0], bump.inputs["Height"])
         m.node_tree.links.new(bump.outputs[0], shader.inputs["Normal"])
+
+
+def hand_tone(col):
+    # Both hands share the same donor skin.
+    mat = col.objects["Hand_l"].data.materials[0]
+    tree = mat.node_tree
+    color = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED").inputs[0]
+    mix = tree.nodes.new("ShaderNodeMixRGB")
+    mix.blend_type = "MULTIPLY"
+    mix.inputs[0].default_value = 1
+    mix.inputs[2].default_value = (0.70, 0.63, 0.61, 1)
+    tree.links.new(color.links[0].from_socket, mix.inputs[1])
+    tree.links.new(mix.outputs[0], color)
 
 
 def fit(source, donor):
@@ -502,6 +552,7 @@ def fit(source, donor):
     hands(rig, obj, col, donor)
     fade_seams(obj)
     bind(obj, rig)
+    hand_tone(col)
     for o in dst.objects:
         if o.type == "CURVE":
             o.parent = rig
@@ -538,11 +589,11 @@ def pose(rig, key):
         rotate("calf_l", "X", 68)
         rotate("foot_l", "X", -34)
     if key == "stand":
-        rotate("thigh_l", "X", -6)
-        rotate("thigh_l", "Y", -4)
-        rotate("foot_l", "X", 6)
-        rotate("foot_l", "Z", 3)
-        rotate("foot_r", "Z", 0)
+        rotate("thigh_l", "X", -3)
+        rotate("thigh_l", "Y", -2)
+        rotate("foot_l", "X", 3)
+        rotate("foot_l", "Z", 1)
+        rotate("foot_r", "Z", 2)
         rotate("upperarm_l", "Y", -1.5)
         rotate("lowerarm_l", "X", -18)
         rotate("lowerarm_l", "Y", 7)
