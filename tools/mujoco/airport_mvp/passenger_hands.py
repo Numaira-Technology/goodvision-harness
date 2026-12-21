@@ -1,4 +1,4 @@
-"""Bind-space shading for the MPFB donor hands and fingernails."""
+"""Fit the carry-on grip and shade the MPFB donor hands in bind space."""
 
 import bpy
 import numpy as np
@@ -7,6 +7,75 @@ FINGERS = ("thumb", "index", "middle", "ring", "pinky")
 NAIL_SLOT = 3
 # MCP, PIP, DIP gains and longitudinal/lateral Gaussian widths in metres.
 JOINTS = ((0.80, 0.0085, 0.0090), (1.00, 0.0070, 0.0110), (0.55, 0.0045, 0.0100))
+
+
+# MPFB pose-space bone directions fitted to the bevelled 36 x 22 mm grip
+# after the receiving rig's wrist rotation. The short fifth finger cannot
+# follow the same arc as the middle finger without going through the grip.
+CASE_GRIP = {
+    "thumb": (
+        (0.7898, -0.5538, -0.2635),
+        (0.7705, 0.3931, -0.5018),
+        (-0.138, 0.5381, -0.8315),
+    ),
+    "index": (
+        (0.1633, 0.0139, -0.9865),
+        (0.9635, 0.0752, -0.2568),
+        (0.7582, 0.0681, 0.6485),
+    ),
+    "middle": (
+        (0.4683, 0.0045, -0.8836),
+        (0.9986, 0.0286, 0.0452),
+        (0.5446, 0.0337, 0.838),
+    ),
+    "ring": (
+        (0.4171, 0.0073, -0.9088),
+        (0.9933, 0.0518, -0.1032),
+        (0.6682, 0.0514, 0.7422),
+    ),
+    "pinky": (
+        (0.286, 0.0122, -0.9582),
+        (0.9084, 0.0975, -0.4066),
+        (0.9288, 0.1185, 0.3512),
+    ),
+}
+
+
+def pose_grip(rig):
+    from traveller_cast import point_bone
+
+    for digit, directions in CASE_GRIP.items():
+        for joint, direction in enumerate(directions, start=1):
+            point_bone(rig, f"{digit}_0{joint}_r", direction)
+
+
+def release_folds(hand):
+    # Transferring the curled pose can fold the inner knuckles back through
+    # themselves. Smooth only the crossing faces, leaving the nail beds alone.
+    import bmesh
+    from mathutils.bvhtree import BVHTree
+
+    hand.faces.ensure_lookup_table()
+    for _ in range(5):
+        tree = BVHTree.FromBMesh(hand)
+        fold = set()
+        for i, j in tree.overlap(tree):
+            if i >= j:
+                continue
+            a, b = hand.faces[i], hand.faces[j]
+            if not any(v in a.verts for v in b.verts):
+                fold.update(a.verts)
+                fold.update(b.verts)
+        if not fold:
+            break
+        bmesh.ops.smooth_vert(
+            hand,
+            verts=list(fold),
+            factor=0.5,
+            use_axis_x=True,
+            use_axis_y=True,
+            use_axis_z=True,
+        )
 
 
 def _smooth(lo, hi, x):

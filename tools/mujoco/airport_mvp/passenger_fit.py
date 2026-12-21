@@ -262,18 +262,20 @@ def bind(obj, rig):
 
 
 def hands(rig, obj, col, donor):
-    # The source has no separate fingers or inner palms. The fitted MPFB
-    # hands retain the grasp of the original local suitcase.
+    # The source has no separate fingers or inner palms. Pose the donor
+    # against both props before baking the hands onto the wrist bones.
     with bpy.data.libraries.load(str(donor)) as (_, dst):
         dst.collections = ["Passenger A"]
     old = dst.collections[0]
     bpy.context.scene.collection.children.link(old)
     bpy.context.view_layer.update()
     sys.path.insert(0, str(Path(__file__).parent))
+    from passenger_hands import pose_grip, release_folds
     from traveller_cast import point_bone
 
     skin = old.objects["A.skin"]
     bones = old.objects["A.rig"]
+    pose_grip(bones)
     # Curl at the knuckles before baking the donor pose. Squeezing the
     # whole palm in world space flattened the fingers when viewed in profile.
     for i, finger in enumerate(("index", "middle", "ring", "pinky")):
@@ -330,6 +332,8 @@ def hands(rig, obj, col, donor):
             v.co.x = wrist.x + (v.co.x - wrist.x) * (
                 1 + 0.16 * smooth(v.co.z - wrist.z, -0.055, 0.018)
             )
+        if s < 0:
+            release_folds(hand)
         hand.to_mesh(palm)
         hand.free()
         palm.update()
@@ -344,6 +348,9 @@ def hands(rig, obj, col, donor):
         offset = anchor - wrist
         instance.matrix_world = Matrix.Translation(offset)
         if s < 0:
+            # Keep the case under the fitted grip and change only the
+            # telescoping length in Z, so the wheels stay on the floor.
+            case_offset = offset + Vector((0.004, 0, 0.0014))
             for part in list(old.objects):
                 if not part.parent or part.parent.name != "A.accessories":
                     continue
@@ -352,13 +359,15 @@ def hands(rig, obj, col, donor):
                 prop = part.copy()
                 prop.parent = None
                 col.objects.link(prop)
-                prop.location.x += offset.x
-                prop.location.y += offset.y
+                prop.location.x += case_offset.x
+                prop.location.y += case_offset.y
                 if part.name.startswith("Rail"):
-                    prop.location.z += offset.z / 2
-                    prop.scale.z *= (prop.dimensions.z + offset.z) / prop.dimensions.z
+                    prop.location.z += case_offset.z / 2
+                    prop.scale.z *= (
+                        prop.dimensions.z + case_offset.z
+                    ) / prop.dimensions.z
                 if part.name.startswith("Handle"):
-                    prop.location.z += offset.z
+                    prop.location.z += case_offset.z
 
         def on_arm(v, s=s):
             return s * v.co.x > 0.14 and (

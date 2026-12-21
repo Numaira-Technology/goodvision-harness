@@ -59,6 +59,38 @@ import sys
 sys.path.insert(0,sys.argv[-1])
 from passenger_fit import pose
 
+
+def triangles_world(obj, graph):
+    ev=obj.evaluated_get(graph)
+    mesh=ev.data
+    mesh.calc_loop_triangles()
+    points=[ev.matrix_world@v.co for v in mesh.vertices]
+    faces=[tuple(t.vertices) for t in mesh.loop_triangles]
+    tree=BVHTree.FromPolygons(points,faces,all_triangles=True)
+    return mesh,points,faces,tree
+
+def check_grip(hand, handle, graph, name):
+    # Vertex distances alone missed crossings at the bevel. Use the
+    # rendered triangles for both the contact and the folded finger pads.
+    m,points,faces,skin=triangles_world(hand,graph)
+    grip=triangles_world(handle,graph)[-1]
+    assert not skin.overlap(grip), (name,"Open the fingers around the carry-on grip")
+    for i,j in skin.overlap(skin):
+        if i<j:
+            assert set(faces[i]).intersection(faces[j]), (name,"Fix knuckle folds")
+    nearest={d:float("inf") for d in ("thumb","index","middle","ring","pinky")}
+    groups={g.index:d for g in hand.vertex_groups for d in nearest
+            if g.name.startswith(d+"_")}
+    for v,p in zip(m.vertices,points,strict=True):
+        hit,normal,_,dist=grip.find_nearest(p)
+        assert (p-hit).dot(normal)>-1e-5, (name,"Finger inside grip")
+        for g in v.groups:
+            if g.group in groups and g.weight>.4:
+                d=groups[g.group]
+                nearest[d]=min(nearest[d],dist)
+    assert max(nearest.values())<.001, (name,"Seat all five fingers",nearest)
+    return np.array(points)
+
 def check_fixation(eye,phone,glass):
     # Reconstruct both sightlines from the actual UV triangles, independent
     # of the rig's aiming function. Matching vergence alone can miss the screen.
@@ -316,6 +348,12 @@ for w in wheels:
 assert not any(p.material_index == 1 and p.center.z<.21
                for p in o.data.polygons), "Missing ankle texture"
 handle=next(a for a in scene.objects if a.name.startswith("Handle"))
+fixed_grip=None
+right_hand=scene.objects["Hand_r"]
+for mod in right_hand.modifiers:
+    if mod.type=="SUBSURF":
+        mod.levels=mod.render_levels
+        mod.show_viewport=mod.show_render
 initial=None
 phone=scene.objects["Phone"]
 assert phone.parent==r and phone.parent_bone=="hand_l"
@@ -507,12 +545,10 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
     else:
         assert r.pose.bones["hand_l"].head.z>1.15
         if name=="flex":assert r.pose.bones["foot_l"].head.z>.17
-    grip=mesh(handle)
-    p=mesh(scene.objects["Hand_r"])
-    d=np.maximum(0,np.maximum(grip.min(axis=0)-p,p-grip.max(axis=0)))
-    assert np.linalg.norm(d,axis=1).min()<.005
-    if name=="stand":fixed_grip=p
-    if name in ("glance","phone"):
+    p=check_grip(right_hand,handle,graph,name)
+    if fixed_grip is None:
+        fixed_grip=p
+    else:
         assert np.max(abs(p-fixed_grip))<.0001, "Anchor the hand to the luggage"
 # The first turntable clipped the wheels on the quarter turn. Project
 # the real ground contacts at every azimuth without invoking Cycles.
