@@ -2,11 +2,13 @@
 
 import argparse
 import base64
+import io
 import json
 from pathlib import Path
 
 import numpy as np
 from motion_study import WEB, character, three_archive, three_script
+from PIL import Image
 
 PORTRAITS = ("chinese-woman-in-casual-clothes", "realistic-young-asian-man")
 
@@ -64,6 +66,33 @@ def standing(surface, template, female):
     )
 
 
+def staff_badge(actor):
+    # F09's jacket slopes back above the breast pocket. Skin the badge to
+    # the same chest joint so posture and both renderers use one attachment.
+    joint = actor["bones"].index("Spine2")
+    start = len(actor["bind_xyz"])
+    for x, z in [(0.049, 1.292), (0.129, 1.292), (0.129, 1.338), (0.049, 1.338)]:
+        actor["bind_xyz"].append(
+            [x, -0.113 + 0.53 * (z - 1.292) + 0.18 * (x - 0.049), z]
+        )
+        actor["weights"].append([1, 0, 0, 0])
+        actor["joints"].append([joint, 0, 0, 0])
+    actor["order"].extend([len(actor["tri"]), len(actor["tri"]) + 1])
+    actor["tri"].extend([[start, start + 1, start + 2], [start, start + 2, start + 3]])
+    actor["uv"].extend([[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]])
+    actor["sizes"].append(6)
+    pixels = np.full((46, 80, 3), 238, dtype=np.uint8)
+    pixels[:12] = (18, 85, 149)
+    pixels[16:40, 5:23] = (132, 162, 185)
+    pixels[20:24, 29:72] = (28, 50, 66)
+    pixels[31:33, 29:58] = (65, 70, 82)
+    stream = io.BytesIO()
+    Image.fromarray(pixels).save(stream, format="PNG")
+    actor["textures"].append(
+        "data:image/png;base64," + base64.b64encode(stream.getvalue()).decode()
+    )
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("clips", type=Path)
@@ -74,6 +103,8 @@ def main():
     cast = {p.stem: character(p) for p in sorted(args.clips.glob("*.npz"))}
     for i, (name, base) in enumerate(zip(PORTRAITS, ("f07_idle", "m03"), strict=True)):
         cast[name] = standing(args.surfaces / (name + ".npz"), cast[base], i == 0)
+    if "f09" in cast:
+        staff_badge(cast["f09"])
     args.out.write_text(json.dumps(cast, separators=(",", ":"), allow_nan=False))
     if args.review:
         sample = {key: cast[key] for key in PORTRAITS}

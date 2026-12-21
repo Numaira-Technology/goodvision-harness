@@ -125,7 +125,7 @@ function person(name) {
     step = d.distance[n],
     tmp = Q(),
     vec = V();
-  const suitcase = d.handle && ['f05_hold', 'm05'].includes(name) ? makeCase(group, d.handle) : null;
+  const suitcase = d.handle && (name.endsWith('_hold') || name === 'm05') ? makeCase(group, d.handle) : null;
   const phone = d.phones.length ? makePhone(group) : null;
   function sample(t) {
     const phase = step ? t / step : t / 10;
@@ -256,8 +256,7 @@ function phoneAction(a, t) {
   a.phone.position.copy(a.pt('R Hand')).add(grip.applyQuaternion(rot).applyQuaternion(q));
   a.phone.quaternion.premultiply(q.multiply(rot).multiply(originalRot.invert()));
 }
-function paired(actors, t, enhance) {
-  const distance = t * walkSpeed;
+function paired(actors, t, enhance, distance = t * walkSpeed) {
   actors.forEach((a, i) => {
     const s = i ? -1 : 1,
       look = i

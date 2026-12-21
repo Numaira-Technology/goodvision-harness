@@ -785,6 +785,12 @@ if STUDY:
     sample("f07", "walk_neutral_01")
     sample("m03", "idle_neutral_02")
     sample("f07", "idle_neutral_02", suffix="_idle")
+    if "--patrol" in sys.argv:
+        for code in ("m10", "m06", "f03", "f06", "m12", "f09"):
+            sample(code, "idle_neutral_02")
+        for code in ("m08", "f12"):
+            sample(code, "idle_neutral_02", task="hold")
+        sample("f02", "idle_neutral_01", task="phone")
 else:
     for gender in "mf":
         sample_cast(gender)
