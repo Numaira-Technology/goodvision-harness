@@ -16,6 +16,7 @@ Ctrl + right-drag to push the selected body.
 """
 
 import argparse
+import math
 import time
 import xml.etree.ElementTree as ET
 
@@ -201,17 +202,21 @@ def frame_gripper(m, d, cam):
     cam.elevation = -22
 
 
-def save_shot(m, d, v, path):
+def save_shot(m, d, path, camera=None):
     from PIL import Image
 
     m.vis.global_.offwidth = max(m.vis.global_.offwidth, 1600)
     m.vis.global_.offheight = max(m.vis.global_.offheight, 1000)
     r = mj.Renderer(m, 1000, 1600)
-    cam = mj.MjvCamera()
-    frame_gripper(m, d, cam)
-    r.update_scene(d, camera=cam)
-    Image.fromarray(r.render()).save(path)
-    r.close()
+    try:
+        cam = camera
+        if cam is None:
+            cam = mj.MjvCamera()
+            frame_gripper(m, d, cam)
+        r.update_scene(d, camera=cam)
+        Image.fromarray(r.render()).save(path)
+    finally:
+        r.close()
     print(f"截图已保存：{path}（t={d.time:.2f}s）", flush=True)
 
 
@@ -266,6 +271,8 @@ def main():
     level = [0.0]
     n = len(slots(c))
     duration = ((n - 1) * (TOTAL + RETURN) + TOTAL) / c["rate"]
+    if a.shot and (not math.isfinite(a.shot_at) or not 0 <= a.shot_at <= duration):
+        p.error(f"--shot-at must be within the first cycle (0–{duration:g} seconds)")
     pads = {m.geom(f"pad{k}").id for k in (7, 8)}
     lips = {m.geom(f"lip{k}").id for k in (7, 8)} if hook else set()
     shells = {
@@ -334,6 +341,9 @@ def main():
         peak = pen = 0.0
         while d.time < duration + 0.5:
             step()
+            if a.shot and d.time >= a.shot_at:
+                save_shot(m, d, a.shot)
+                a.shot = None
             lift = d.body("shell").xpos[2] * 1000 - c["shell_mm"][2] / 2
             peak = max(peak, lift)
             if not suction and lift > 10:
@@ -366,7 +376,8 @@ def main():
                 while d.time < goal:
                     step()
             if a.shot and d.time >= a.shot_at:
-                save_shot(m, d, v, a.shot)
+                with v.lock():
+                    save_shot(m, d, a.shot, camera=v.cam)
                 a.shot = None
             if d.time - last_print > 0.5 or d.time < last_print:
                 last_print = d.time

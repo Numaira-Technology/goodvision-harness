@@ -1,13 +1,15 @@
 """Pinch vs suction cup on the same tool path, station 1 (目检放料).
 
-1. Run PR #150's PiPER cell once (pad_mu 0.5, 4 N, passes) and record the gripper
+1. Run PR #150's PiPER cell once (pad_mu 0.5, 4 N; passes at the 100 g default)
+   and record the gripper
    pose, the shell pose and the close/open schedule every physics step.
 2. Rebuild the same scene (table, trays, shell) with the arm removed and a mocap
-   tool that replays the recorded pose exactly. Two tools:
+   tool commanded to follow the recorded pose through a compliant weld. Three tools:
      pinch   - two force-controlled finger pads, same size/place/contact params as PR #150
      suction - one 20 mm cup on the shell's upward face, MuJoCo adhesion actuator
-3. Sweep friction x force on both. The pinch replay should reproduce the arm
-   sweep's thresholds; that is the check that the replay is faithful.
+     hook    - parallel fingers with under-bottom lips (fixture relief assumed)
+3. Sweep friction x force. The default 100 g grid agrees with the arm sweep
+   on pass/fail labels, not on exact dynamics or continuous measurements.
 
 Suction = shell stands mouth-down, cup on the bottom face (the face pointing up).
 The shell is a rigid solid box: no cup compliance, no vacuum leak on wet/oily
@@ -126,6 +128,9 @@ def record(c):
     rec["xml"] = xml
     rec["dt"] = m.opt.timestep
     rec["shell_mm"] = c["shell_mm"]
+    # The reference pinch may drop the shell at another mass/friction setting.
+    # Score against the intended destination, never its observed endpoint.
+    rec["goal"] = np.array([*c["drop_mm"], c["shell_mm"][2] / 2]) / 1000
     return rec
 
 
@@ -215,6 +220,11 @@ def run(rec, mode, mu, force, lift_mm, model=None):
     z0 = rec["shell"][0][2]
     rel_ref, slip, rise = None, 0.0, 0.0
     on_since = None
+    shell_geom = m.geom("shell").id
+    target_geom = m.geom("target").id
+    shell_dof = m.jnt_dofadr[m.body_jntadr[sid]]
+    settle_steps = max(1, round(0.25 / m.opt.timestep))
+    stable = True
     for i in range(len(rec["close"])):
         d.mocap_pos[0] = rec["pos"][i]
         d.mocap_quat[0] = rec["quat"][i]
@@ -236,22 +246,47 @@ def run(rec, mode, mu, force, lift_mm, model=None):
             if (d.xpos[sid][2] - z0) * 1000 > 10:
                 slip = max(slip, np.linalg.norm(rel - rel_ref) * 1000)
             rise = max(rise, (d.xpos[sid][2] - z0) * 1000)
-    xy = np.linalg.norm(d.xpos[sid][:2] - rec["shell"][-1][:2]) * 1000
+        if i >= len(rec["close"]) - settle_steps:
+            # Landing must be released, supported and stationary for the final
+            # 250 ms. XY alone also accepts a shell that fell onto the table.
+            supported = False
+            touching_tool = False
+            for contact in d.contact:
+                geoms = set(contact.geom)
+                if shell_geom not in geoms:
+                    continue
+                supported |= target_geom in geoms and contact.dist <= 0
+                other = next((g for g in geoms if g != shell_geom), shell_geom)
+                owner = m.geom_bodyid[other]
+                while owner and owner != tid:
+                    owner = m.body_parentid[owner]
+                touching_tool |= owner == tid and contact.dist <= 0
+            delta = (d.xpos[sid] - rec["goal"]) * 1000
+            angle = np.degrees(2 * np.arccos(min(1, abs(d.xquat[sid][0]))))
+            velocity = d.qvel[shell_dof:shell_dof + 6]
+            stable &= bool(
+                not on and supported and not touching_tool
+                and np.linalg.norm(delta[:2]) < 3 and abs(delta[2]) < 1
+                and angle < 3 and np.linalg.norm(velocity[:3]) < 0.005
+                and np.linalg.norm(velocity[3:]) < 0.1
+            )
+    xy = np.linalg.norm(d.xpos[sid][:2] - rec["goal"][:2]) * 1000
     q = d.xquat[sid]
     tilt = np.degrees(2 * np.arccos(min(1, abs(q[0]))))
     lifted = rise >= 0.9 * lift_mm
-    passed = lifted and slip < 2 and xy < 3 and tilt < 3
+    passed = bool(lifted and slip < 2 and stable)
     reasons = []
     if not lifted:
         reasons.append("未提起/掉件")
     elif slip >= 2:
         reasons.append("明显滑移")
-    if xy >= 3 or tilt >= 3:
+    if not stable:
         reasons.append("未稳定落位")
     return dict(
         passed=passed, reason="、".join(reasons) or "通过",
         lift_mm=round(rise, 2), slip_mm=round(slip, 3),
         place_err_mm=round(xy, 2), tilt_deg=round(tilt, 2),
+        placed=stable,
     )
 
 
