@@ -1,0 +1,90 @@
+"""Render-independent checks and an opt-in Blender integration test for local assets."""
+
+import os
+import runpy
+import subprocess
+from pathlib import Path
+
+import pytest
+
+SOURCE = Path(__file__).parents[1] / "tools/mujoco/airport_mvp"
+CAST = runpy.run_path(str(SOURCE / "traveller_cast.py"))["CAST"]
+
+
+def test_cast():
+    assert list(CAST) == list("ABCD")
+    assert len({entry.costume for entry in CAST.values()}) == 4
+    assert len({entry.height for entry in CAST.values()}) == 4
+    for look in CAST.values():
+        assert 1.4 < look.height < 2
+        assert len(look.costume) in (2, 3)
+        assert all(0 <= m <= 1 for m in look[1:6])
+
+
+CHECK = """
+import bpy
+import sys
+import math
+sys.path.insert(0,sys.argv[-1])
+from traveller_cast import CAST,points,point_bone
+for k,look in CAST.items():
+    col=bpy.data.collections["Passenger "+k]
+    bpy.context.scene.collection.children.link(col)
+    bpy.context.view_layer.update()
+    rig=col.objects[k+'.rig']
+    assert rig.type=='ARMATURE'
+    assert col.objects[k+'.accessories'].children
+    body=col.objects[k+'.skin']
+    assert body.active_material_index==0
+    by_name={o.get('asset'):o for o in col.objects if o.get('asset')}
+    assert set(look.costume)<=set(by_name)
+    floor=min(v.z for v in points(by_name[look.costume[-1]]))
+    top=max(v.z for v in points(body)+points(col.objects[k+'.hair']))
+    print(k,'floor',floor,'top',top,flush=True)
+    assert abs(floor)<.003 and abs(top-look.height)<.012
+    for o in [body,*(by_name[name] for name in look.costume)]:
+        label='Portrait' if o==body else 'Fabric'
+        assert o.parent==rig and o.data.uv_layers.get(label)
+        assert all(math.isfinite(x) for v in o.data.uv_layers[label].data for x in v.uv)
+        alpha=[v.value for v in o.data.attributes[label+' mix'].data]
+        assert 0<=min(alpha)<.03 and .35<max(alpha)<=1
+        nodes=o.active_material.node_tree.nodes
+        images=[n.image for n in nodes if n.type=='TEX_IMAGE' and n.image]
+        prefix='faces.png' if o==body else 'fabric.png'
+        assert any(i.name.startswith(prefix) for i in images)
+        assert all(i.packed_file for i in images)
+    top=by_name[look.costume[-2]]
+    before=points(top)
+    point_bone(rig,'upperarm_l',(.99,-.2,.05))
+    after=points(top)
+    assert len(before)==len(after)
+    assert max((a-b).length for a,b in zip(before,after))>.06
+    bpy.context.scene.collection.children.unlink(col)
+print('Four rigs OK')
+"""
+
+
+def test_packed_cast():
+    file = os.getenv("CAST_BLEND")
+    if not file:
+        pytest.skip("Set CAST_BLEND to the saved comparison scene")
+    result = subprocess.run(
+        [
+            os.getenv("BLENDER", "blender"),
+            "-b",
+            file,
+            "--disable-autoexec",
+            "--python-exit-code",
+            "1",
+            "--python-expr",
+            CHECK,
+            "--",
+            str(SOURCE),
+        ],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    assert result.returncode == 0 and "Four rigs OK" in result.stdout, result.stdout[
+        -1500:
+    ]
