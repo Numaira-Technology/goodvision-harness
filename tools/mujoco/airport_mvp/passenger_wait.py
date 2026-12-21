@@ -139,7 +139,11 @@ def wait_pose(r, key, turn):
     turn("pelvis", "Z", 8)
     turn("spine_01", "Y", -9)
     turn("spine_02", "Z", -3)
-    turn("spine_03", "X", 4)
+    board = key == "sign"
+    if board:
+        turn("clavicle_l", "Y", 5)
+    else:
+        turn("spine_03", "X", 4)
     turn("clavicle_r", "Y", -3)
     turn("clavicle_l", "Z", -9)
     for side, pt, angle in [
@@ -150,23 +154,26 @@ def wait_pose(r, key, turn):
     solve(b, "upperarm_r", "lowerarm_r", "hand_r", wrist.translation, (-0.35, 1, -0.5))
     b["hand_r"].matrix = wrist
     update()
-    if key == "glance":
+    if board or key == "glance":
         turn("neck_01", "X", -6)
-        turn("head", "Z", 11)
+        turn("head", "Z", 16 if board else 11)
         turn("head", "X", -3)
         solve(
             b,
             "upperarm_l",
             "lowerarm_l",
             "hand_l",
-            (0.174, -0.082, 0.827),
-            (0.385, 1, -0.1),
+            (0.146, -0.099, 0.817) if board else (0.174, -0.082, 0.827),
+            (0.10 if board else 0.385, 1, -0.1),
         )
         mat = b["hand_l"].bone.matrix_local.copy()
         mat.translation = b["hand_l"].head
         b["hand_l"].matrix = mat
         update()
-        turn("hand_l", "X", -11)
+        turn("hand_l", "X", -9 if board else -11)
+        if board:
+            turn("hand_l", "Y", 1)
+            turn("hand_l", "Z", 22)
     else:
         turn("neck_01", "X", 10)
         turn("head", "X", 15)

@@ -420,6 +420,15 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
         assert radii.min()>0 and radii.max()<.00018
         assert np.all(radii[offsets[1:]-1]<.05*radii[offsets[:-1]])
     scalp=BVHTree.FromObject(o,graph)
+    # A side view hid a small patch of the wrist above the cuff. Verify
+    # the entire open rim on the deformed hand in every pose.
+    wrist=right_hand.evaluated_get(graph)
+    local=o.matrix_world.inverted() @ wrist.matrix_world
+    rim=bmesh.new()
+    rim.from_mesh(wrist.data)
+    distances=[clearance(scalp,local @ v.co) for v in rim.verts if v.is_boundary]
+    rim.free()
+    assert distances and max(distances)<-.001, (name,"Tuck the wrist into the sleeve")
     check_collar(band,graph,scalp)
     check_ear(scene.objects["Traveller.ear"], graph, scalp)
     transform=o.matrix_world.inverted() @ fibres.matrix_world
@@ -544,7 +553,22 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
             direction=mesh(eye).mean(axis=0)-np.array(phone.matrix_world.translation)
             assert direction @ screen_normal > .9*np.linalg.norm(direction)
     elif name=="sign":
-        assert r.pose.bones["foot_l"].head.y < r.pose.bones["foot_r"].head.y - .08
+        check_waiting_pose(points,soles)
+        bones=r.pose.bones
+        assert bones["foot_l"].head.y < bones["foot_r"].head.y - .08
+        assert bones["foot_r"].head.x < bones["pelvis"].head.x < 0, (
+            "Shift the pelvis toward the suitcase while looking up"
+        )
+        # The hand hangs just in front of the jeans. A narrower wrist
+        # target looked plausible from the front but put fingers in the leg.
+        local=o.matrix_world.inverted() @ hand.matrix_world
+        free=hand.evaluated_get(graph).data
+        verts=[local@v.co for v in free.vertices]
+        fingers=[p.vertices[:] for p in free.polygons
+                 if all(verts[i].z<.77 for i in p.vertices)]
+        assert fingers and not scalp.overlap(BVHTree.FromPolygons(verts,fingers)), (
+            "Move the free fingers clear of the jeans"
+        )
     else:
         assert r.pose.bones["hand_l"].head.z>1.15
         if name=="flex":assert r.pose.bones["foot_l"].head.z>.17

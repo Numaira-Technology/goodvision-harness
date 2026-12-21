@@ -333,6 +333,13 @@ def hands(rig, obj, col, donor):
                 1 + 0.16 * smooth(v.co.z - wrist.z, -0.055, 0.018)
             )
         if s < 0:
+            # The open forearm rim peeks through the cuff as the elbow
+            # moves back. Taper the hidden end, leaving the palm unchanged.
+            for v in hand.verts:
+                local = v.co - wrist
+                a = smooth(local.z, 0.005, 0.037)
+                v.co.x -= a * 0.48 * local.x
+                v.co.y -= a * 0.48 * local.y
             release_folds(hand)
         hand.to_mesh(palm)
         hand.free()
@@ -836,27 +843,11 @@ def pose(rig, key):
         rotate("hand_l", "Y", -15)
         rotate("head", "X", 2)
         rotate("head", "Z", 18)
-    if key in ("glance", "phone"):
+    if key in ("sign", "glance", "phone"):
         wait_pose(rig, key, rotate)
     if key == "stand":
         plant_foot(rig.pose.bones, "l", (0.100, 0.012, 0.091), 1)
         plant_foot(rig.pose.bones, "r", (-0.075, 0.05, 0.091), 2)
-    if key == "sign":
-        # Keep the right arm fixed to the luggage during a glance at signage.
-        rotate("neck_01", "Z", 5)
-        rotate("head", "Z", 20)
-        rotate("neck_01", "X", -7)
-        rotate("head", "X", -7)
-        rotate("head", "Y", -6)
-        plant_foot(rig.pose.bones, "l", (0.100, -0.033, 0.091), 13)
-        plant_foot(rig.pose.bones, "r", (-0.075, 0.063, 0.091), -10)
-        rotate("upperarm_l", "X", 9)
-        rotate("lowerarm_l", "X", -5)
-        rotate("upperarm_l", "Y", -2)
-        rotate("lowerarm_l", "Y", 4)
-        rotate("hand_l", "Z", 21)
-        rotate("hand_l", "X", 12)
-        rotate("hand_l", "Y", -10)
 
     children = {
         o.name.split(".")[0]: o for o in rig.children if o.parent_bone == "hand_l"
