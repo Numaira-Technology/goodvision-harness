@@ -94,13 +94,19 @@ def terminal(out, source, baseline, views):
         "rear": ((-0.64, 2.62, 1.47), (-0.11, 0, 0.89), 44, 1000, 1380),
         "flex": ((0.25, -2.85, 1.26), (0, 0, 0.89), 49, 1140, 1430),
     }
+    variants = {
+        "sign": ("full", "sign"),
+        "sign-hall": ("hall", "sign"),
+        "flex": ("flex", "flex"),
+    }
     for key in views:
         old = key.startswith("old-")
         before.hide_render = old is False
         col.hide_render = old
         mode = key.removeprefix("old-")
-        pose(rig, "flex" if mode == "flex" else "stand")
-        eye, target, lens, w, h = viewspec[mode]
+        lens_key, stance = variants.get(mode, (mode, "stand"))
+        pose(rig, stance)
+        eye, target, lens, w, h = viewspec[lens_key]
         shot(
             s,
             out / (key + ".png"),

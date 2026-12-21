@@ -1,4 +1,4 @@
-"""Check the local rig after a save/reload, across the three stress poses."""
+"""Check the local rig after a save/reload, across the review poses."""
 
 import os
 import subprocess
@@ -46,7 +46,7 @@ def mesh(obj):
     return np.array([ev.matrix_world@v.co for v in ev.data.vertices])
 handle=next(a for a in scene.objects if a.name.startswith("Handle"))
 initial=None
-for name in ('stand','gesture','flex','stand'):
+for name in ('stand','sign','gesture','flex','stand'):
     pose(r,name)
     points=mesh(o)
     stretch=length(points)-length(rest)
@@ -60,6 +60,9 @@ for name in ('stand','gesture','flex','stand'):
         if initial is not None:assert np.allclose(a,initial,atol=1e-5)
         initial=a
         for sign in (-1,1):assert abs(a[sign*a[:,0]>.01,2].min())<.006
+    elif name=="sign":
+        assert r.pose.bones["foot_l"].head.y < r.pose.bones["foot_r"].head.y - .08
+        for sign in (-1,1):assert abs(points[sign*points[:,0]>.01,2].min())<.006
     else:
         assert r.pose.bones["hand_l"].head.z>1.15
         if name=="flex":assert r.pose.bones["foot_l"].head.z>.17

@@ -633,7 +633,7 @@ def pose(rig, key):
         rotate("thigh_l", "X", -34)
         rotate("calf_l", "X", 68)
         rotate("foot_l", "X", -34)
-    if key == "stand":
+    if key in ("stand", "sign"):
         rotate("thigh_l", "X", -3)
         rotate("thigh_l", "Y", -2)
         rotate("foot_l", "X", 3)
@@ -645,6 +645,27 @@ def pose(rig, key):
         rotate("hand_l", "Y", -15)
         rotate("head", "X", 2)
         rotate("head", "Z", 18)
+    if key == "sign":
+        # Keep the right arm fixed to the luggage during a glance at signage.
+        rotate("neck_01", "Z", 5)
+        rotate("head", "Z", 20)
+        rotate("neck_01", "X", -7)
+        rotate("head", "X", -7)
+        rotate("head", "Y", -6)
+        rotate("thigh_l", "X", -7)
+        rotate("calf_l", "X", 8)
+        rotate("foot_l", "X", -1)
+        rotate("foot_l", "Z", 12)
+        rotate("thigh_r", "X", 4)
+        rotate("foot_r", "X", -4)
+        rotate("foot_r", "Z", -12)
+        rotate("upperarm_l", "X", 9)
+        rotate("lowerarm_l", "X", -5)
+        rotate("upperarm_l", "Y", -2)
+        rotate("lowerarm_l", "Y", 4)
+        rotate("hand_l", "Z", 21)
+        rotate("hand_l", "X", 12)
+        rotate("hand_l", "Y", -10)
 
 
 if __name__ == "__main__":
