@@ -63,8 +63,13 @@ assert not any(p.material_index == 1 and p.center.z<.21
                for p in o.data.polygons), "Missing ankle texture"
 handle=next(a for a in scene.objects if a.name.startswith("Handle"))
 initial=None
-for name in ('stand','sign','gesture','flex','stand'):
+phone=scene.objects["Phone"]
+assert phone.parent==r and phone.parent_bone=="hand_l"
+for name in ('stand','sign','glance','phone','gesture','flex','stand'):
     pose(r,name)
+    assert phone.hide_render==phone.hide_viewport==(name!="phone")
+    assert hand.data.shape_keys.key_blocks["Phone grip"].value==float(name=="phone")
+    assert o.data.shape_keys.key_blocks["Sleeve ease"].value==float(name=="phone")
     locks=scene.objects["Traveller.locks"]
     assert locks.find_armature() == r
     graph=bpy.context.evaluated_depsgraph_get()
@@ -93,6 +98,30 @@ for name in ('stand','sign','gesture','flex','stand'):
         if initial is not None:assert np.allclose(a,initial,atol=1e-5)
         initial=a
         for sign in (-1,1):assert abs(a[sign*a[:,0]>.01,2].min())<.006
+    elif name in ("glance","phone"):
+        for sign in (-1,1):
+            assert abs(points[sign*points[:,0]>.01,2].min())<.001
+        if name=="glance":
+            feet=[r.pose.bones["foot_"+side].matrix.copy() for side in ("l","r")]
+        else:
+            for side,base in zip(("l","r"),feet):
+                assert np.allclose(base,r.pose.bones["foot_"+side].matrix,atol=1e-5)
+            palm=hand.evaluated_get(graph)
+            local=phone.matrix_world.inverted() @ palm.matrix_world
+            screen=np.array([local@v.co for v in palm.data.vertices])
+            x,y,z=screen.T
+            # Signed distance to a 75 x 155 x 9 mm slab with 10 mm corner radii.
+            edge=np.hypot(np.maximum(abs(x)-.0275,0),np.maximum(abs(y)-.0675,0))
+            gap=np.maximum(edge-.010,abs(z)-.0045)
+            assert gap.min()>-.0015, "Fit the grip without clipping the phone"
+            for digit,side in [("thumb",1),("index",-1),("ring",-1)]:
+                ids=[v.index for v in palm.data.vertices if any(
+                    g.weight>.45 and palm.vertex_groups[g.group].name.startswith(digit)
+                    for g in v.groups)]
+                assert np.any((gap[ids]<.0015)&(z[ids]*side>.002))
+            screen_normal=np.array(phone.matrix_world.to_3x3())[:,2]
+            direction=mesh(eye).mean(axis=0)-np.array(phone.matrix_world.translation)
+            assert direction @ screen_normal > .9*np.linalg.norm(direction)
     elif name=="sign":
         assert r.pose.bones["foot_l"].head.y < r.pose.bones["foot_r"].head.y - .08
         for sign in (-1,1):assert abs(points[sign*points[:,0]>.01,2].min())<.006
@@ -103,6 +132,9 @@ for name in ('stand','sign','gesture','flex','stand'):
     p=mesh(scene.objects["Hand_r"])
     d=np.maximum(0,np.maximum(grip.min(axis=0)-p,p-grip.max(axis=0)))
     assert np.linalg.norm(d,axis=1).min()<.005
+    if name=="stand":fixed_grip=p
+    if name in ("glance","phone"):
+        assert np.max(abs(p-fixed_grip))<.0001, "Anchor the hand to the luggage"
 # The first turntable clipped the wheels on the quarter turn. Project
 # the real ground contacts at every azimuth without invoking Cycles.
 import passenger_views
@@ -121,7 +153,8 @@ def frame(scene,path,eye,target,lens,width,height):
 passenger_views.shot=frame
 passenger_views.studio=lambda samples: scene
 with TemporaryDirectory() as folder:
-    passenger_views.orbit(Path(folder),144)
+    passenger_views.orbit(Path(folder),144,"A","phone")
+    assert not phone.hide_render and hand.data.shape_keys.key_blocks["Phone grip"].value
     assert len(set(checked))==144
     checked[0].touch()
     try:

@@ -62,7 +62,11 @@ def studio(samples):
     return s
 
 
-def orbit(out, count, role="A"):
+def orbit(out, count, role="A", stance=None):
+    if stance is not None:
+        if role != "A" or stance not in ("stand", "glance", "phone", "sign"):
+            raise ValueError("Choose a fitted A pose: stand, glance, phone or sign")
+        pose(bpy.data.objects["Traveller"], stance)
     if role not in {"A", "B", "C", "D"} or count < 3:
         raise ValueError("Pass a role A-D and at least three samples per turn")
     if any(out.glob("[0-9][0-9][0-9][0-9].png")):
@@ -119,7 +123,7 @@ def terminal(out, source, baseline, views):
     viewspec = {
         "face": ((0.22, -1.06, 1.51), (0, -0.026, 1.47), 72, 1280, 1160),
         "full": ((0.42, -2.74, 1.34), (-0.13, 0, 0.89), 47, 1056, 1440),
-        "low": ((-0.79, -2.4, 0.66), (-0.11, 0, 0.93), 31, 1600, 1120),
+        "low": ((-0.79, -2.4, 0.66), (-0.11, 0, 0.864), 29, 1600, 1120),
         "hall": ((-1.45, -6.8, 1.49), (-0.12, 0, 1.08), 48, 1920, 1080),
         "side": ((2.56, -0.46, 1.42), (-0.03, 0, 0.89), 44, 1000, 1380),
         "rear": ((-0.64, 2.62, 1.47), (-0.11, 0, 0.89), 44, 1000, 1380),
@@ -127,6 +131,9 @@ def terminal(out, source, baseline, views):
     }
     variants = {
         "sign": ("full", "sign"),
+        "glance": ("full", "glance"),
+        "phone": ("full", "phone"),
+        **{f"phone-{v}": (v, "phone") for v in ("low", "side", "rear", "hall", "face")},
         "sign-hall": ("hall", "sign"),
         "flex": ("flex", "flex"),
     }
@@ -147,9 +154,9 @@ def terminal(out, source, baseline, views):
             w,
             h,
         )
-        if key == "full":
+        if key in ("full", "phone"):
             before.hide_viewport = True
-            result = out / "F-traveller.blend"
+            result = out / ("F-traveller.blend" if key == "full" else "F-phone.blend")
             if result.resolve() == Path(bpy.data.filepath).resolve():
                 raise ValueError("Choose a new destination")
             bpy.context.preferences.filepaths.save_version = 0

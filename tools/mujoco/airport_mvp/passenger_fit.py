@@ -575,7 +575,7 @@ def fade_seams(obj):
         m.node_tree.links.new(bump.outputs[0], shader.inputs["Normal"])
 
 
-def round_sleeves(mesh):
+def round_seams(mesh):
     # Bind before smoothing. Otherwise a vertex near the armpit can move
     # across the cutting plane and inherit weights from the opposite panel.
     bm = bmesh.new()
@@ -590,6 +590,17 @@ def round_sleeves(mesh):
             bm,
             verts=patch,
             factor=0.47,
+            use_axis_x=True,
+            use_axis_y=True,
+            use_axis_z=True,
+        )
+
+    patch = [v for v in bm.verts if 0.048 < v.co.z < 0.225 and abs(v.co.x) < 0.035]
+    for _ in range(9):
+        bmesh.ops.smooth_vert(
+            bm,
+            verts=patch,
+            factor=0.4,
             use_axis_x=True,
             use_axis_y=True,
             use_axis_z=True,
@@ -645,13 +656,16 @@ def fit(source, donor):
     hands(rig, obj, col, donor)
     fade_seams(obj)
     bind(obj, rig)
-    round_sleeves(obj.data)
+    round_seams(obj.data)
     from passenger_eyes import add_glints
     from passenger_hair import add_locks
 
     add_locks(col, rig, obj)
     add_glints(col, rig, obj)
     hand_tone(col)
+    from passenger_wait import fit_phone
+
+    fit_phone(col, rig)
     for o in dst.objects:
         if o.type == "CURVE":
             o.parent = rig
@@ -664,6 +678,9 @@ def fit(source, donor):
 
 
 def pose(rig, key):
+    from passenger_wait import switch_phone, wait_pose
+
+    switch_phone(rig, key == "phone")
     for b in rig.pose.bones:
         b.matrix_basis = Matrix.Identity(4)
     bpy.context.view_layer.update()
@@ -687,7 +704,7 @@ def pose(rig, key):
         rotate("thigh_l", "X", -34)
         rotate("calf_l", "X", 68)
         rotate("foot_l", "X", -34)
-    if key in ("stand", "sign"):
+    if key in ("stand", "sign", "glance", "phone"):
         rotate("thigh_l", "X", -3)
         rotate("thigh_l", "Y", -2)
         rotate("foot_l", "X", 3)
@@ -699,6 +716,8 @@ def pose(rig, key):
         rotate("hand_l", "Y", -15)
         rotate("head", "X", 2)
         rotate("head", "Z", 18)
+    if key in ("glance", "phone"):
+        wait_pose(rig, key, rotate)
     if key == "sign":
         # Keep the right arm fixed to the luggage during a glance at signage.
         rotate("neck_01", "Z", 5)
