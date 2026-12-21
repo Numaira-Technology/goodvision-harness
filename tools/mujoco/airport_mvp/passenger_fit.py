@@ -564,6 +564,30 @@ def fade_seams(obj):
         m.node_tree.links.new(bump.outputs[0], shader.inputs["Normal"])
 
 
+def round_sleeves(mesh):
+    # Bind before smoothing. Otherwise a vertex near the armpit can move
+    # across the cutting plane and inherit weights from the opposite panel.
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    patch = [
+        v
+        for v in bm.verts
+        if 1.052 < v.co.z < 1.255 and abs(abs(v.co.x) - seam(v.co.z)) < 0.029
+    ]
+    for _ in range(9):
+        bmesh.ops.smooth_vert(
+            bm,
+            verts=patch,
+            factor=0.47,
+            use_axis_x=True,
+            use_axis_y=True,
+            use_axis_z=True,
+        )
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+
+
 def hand_tone(col):
     # Both hands share the same donor skin.
     mat = col.objects["Hand_l"].data.materials[0]
@@ -610,6 +634,10 @@ def fit(source, donor):
     hands(rig, obj, col, donor)
     fade_seams(obj)
     bind(obj, rig)
+    round_sleeves(obj.data)
+    from passenger_hair import add_locks
+
+    add_locks(col, rig, obj)
     hand_tone(col)
     for o in dst.objects:
         if o.type == "CURVE":
@@ -689,7 +717,7 @@ if __name__ == "__main__":
     pose(rig, "stand")
     shift = rig.pose.bones["hand_r"].head - rig.data.bones["hand_r"].head_local
     for part in col.objects:
-        if part.parent or part in (rig, obj):
+        if part.parent or part in (rig, obj) or part.find_armature() is not None:
             continue
         part.location.x += shift.x
         part.location.y += shift.y

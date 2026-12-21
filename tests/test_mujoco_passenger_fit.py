@@ -12,6 +12,7 @@ SOURCE = Path(__file__).parents[1] / "tools/mujoco/airport_mvp"
 CHECK = """
 import bpy
 import bmesh
+from mathutils.bvhtree import BVHTree
 import numpy as np
 import sys
 sys.path.insert(0,sys.argv[-1])
@@ -58,6 +59,17 @@ handle=next(a for a in scene.objects if a.name.startswith("Handle"))
 initial=None
 for name in ('stand','sign','gesture','flex','stand'):
     pose(r,name)
+    locks=scene.objects["Traveller.locks"]
+    assert locks.find_armature() == r
+    graph=bpy.context.evaluated_depsgraph_get()
+    fibres=locks.evaluated_get(graph)
+    scalp=BVHTree.FromObject(o,graph)
+    transform=o.matrix_world.inverted() @ fibres.matrix_world
+    gaps=[scalp.find_nearest(transform @ v.co)[3]
+          for v in fibres.data.vertices[:][::67]]
+    # A previous suitcase alignment offset every unparented mesh,
+    # including the fibres. Check in world space after each change of pose.
+    assert len(gaps)>0 and np.percentile(gaps,99)<.014 and max(gaps)<.022
     points=mesh(o)
     stretch=length(points)-length(rest)
     print(name,stretch.max(),flush=True)
