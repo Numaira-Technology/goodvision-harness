@@ -315,12 +315,12 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
         # Front and rear fringes alone leave both temples on the smooth shell.
         locks_xyz=np.array([v.co[:] for v in locks.data.vertices])
         x,y,z=locks_xyz.T
-        assert locks.data.uv_layers["Strand direction"]
-        for mat in locks.data.materials:
-            bs=mat.node_tree.nodes["Principled BSDF"]
-            tangent=bs.inputs["Tangent"].links[0].from_node
-            assert tangent.uv_map=="Strand direction"
-            assert tangent.direction_type=="UV_MAP"
+        # Cycles did not render curve geometry returned by a modifier
+        # on a mesh. The guides deform first, a Curves object draws them.
+        hair=scene.objects["Traveller.fibres"]
+        assert hair.type=="CURVES" and hair.parent==locks and not hair.hide_render
+        assert not locks.data.polygons and hair.modifiers[0].show_render
+        assert len(locks.data.vertices)-len(locks.data.edges)>6000
         # The lock crosses the shoulder before it reaches the shirt.
         assert np.count_nonzero((x<-.12)&(z<1.27)&(z>1.20)&(y<-.066))>1500
         # Temple strands alone leave a painted band along the part.
@@ -329,6 +329,27 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
             assert np.count_nonzero((x*sign>.09)&(abs(y)<.035)&(z>1.44))>500
     graph=bpy.context.evaluated_depsgraph_get()
     fibres=locks.evaluated_get(graph)
+    drawn=hair.evaluated_get(graph)
+    # Keep the geometry set alive while reading the evaluated curves.
+    geometry=drawn.evaluated_geometry()
+    strands=geometry.curves
+    assert len(strands.curves)==len(locks.data.vertices)-len(locks.data.edges)
+    assert len(strands.points)==len(fibres.data.vertices)
+    assert np.allclose(drawn.matrix_world,fibres.matrix_world,atol=1e-6)
+    # Check the actual posed control points in case the node graph reads
+    # rest coordinates or a different actor's guides.
+    for i in range(0,len(strands.points),521):
+        assert (strands.points[i].position-fibres.data.vertices[i].co).length<1e-5
+    if name=="stand":
+        tree=strands.materials[0].node_tree
+        output=next(n for n in tree.nodes if n.type=="OUTPUT_MATERIAL")
+        assert output.inputs["Surface"].links[0].from_node.type=="BSDF_HAIR_PRINCIPLED"
+        radii=np.empty(len(strands.points),np.float32)
+        strands.attributes["radius"].data.foreach_get("value",radii)
+        offsets=np.array([a.value for a in strands.curve_offset_data])
+        assert np.all(np.diff(offsets)>=12)
+        assert radii.min()>0 and radii.max()<.00018
+        assert np.all(radii[offsets[1:]-1]<.05*radii[offsets[:-1]])
     scalp=BVHTree.FromObject(o,graph)
     check_collar(band,graph,scalp)
     check_ear(scene.objects["Traveller.ear"], graph, scalp)

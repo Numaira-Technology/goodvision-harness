@@ -4,7 +4,6 @@ import math
 import random
 
 import bpy
-import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
@@ -15,35 +14,31 @@ def add_locks(col, rig, body):
     bvh = BVHTree.FromPolygons(
         [v.co for v in mesh.vertices], [p.vertices[:] for p in mesh.polygons]
     )
-    vertices, faces, colors = [], [], []
+    vertices, edges, radii = [], [], []
     blends = {}
+    flyaways = random.Random(184)
 
-    def strand(points, width, tone):
-        # Keep the same spine/head blend as the hair volume under the fibres.
-        # Rigid parenting pulls the ends away from the shirt on head turns.
+    def strand(points, width):
+        # Vary the spring and taper of shorter hairs independently of the
+        # bundle layout so tuning them cannot shift the part or the sideburns.
+        loose = len(points) > 24 and flyaways.random() < 0.075
+        phase = flyaways.uniform(0, math.tau)
         for i, (point, normal) in enumerate(points):
             t = i / (len(points) - 1)
-            rad = width * max(0.015, 1 - t**3.4)
-            depth = min(rad, 0.00021)
-            tangent = Vector((normal.y, -normal.x, 0))
-            k = len(vertices)
-            for angle in (0, math.tau / 3, 2 * math.tau / 3):
-                vertices.append(
-                    point
-                    + (
-                        depth * normal * math.cos(angle)
-                        + rad * tangent * math.sin(angle)
-                    )
+            if loose:
+                lift = math.sin(math.pi * t) ** 0.8
+                drift = Vector((normal.y, -normal.x, 0))
+                point = point + lift * (
+                    normal * 0.0045 + drift * 0.0035 * math.sin(phase + 8 * t)
                 )
-            a = min(1, max(0, (point.z - 1.309) / 0.125))
-            blends.setdefault(round(100 * a * a * (3 - 2 * a)), []).extend(
-                range(k, k + 3)
-            )
+            # A few thicker guide strands support coverage at patrol distance.
+            radii.append(width * max(0.02, 1 - t**3.15))
+            k = len(vertices)
+            vertices.append(point)
             if i:
-                for j in range(3):
-                    m, n = k + j, k + (j + 1) % 3
-                    faces.append((m - 3, n - 3, n, m))
-                    colors.append(tone)
+                edges.append((k - 1, k))
+            a = min(1, max(0, (point.z - 1.309) / 0.125))
+            blends.setdefault(round(100 * a * a * (3 - 2 * a)), []).append(k)
 
     # Angles are measured from the nape. The right lock falls forward, the
     # opposite one stays behind the ear. Their tips end at different heights.
@@ -52,13 +47,13 @@ def add_locks(col, rig, body):
             u = (g + rng.random()) / groups
             phase = rng.uniform(-math.pi, math.pi)
             end = (
-                1.18 + abs(u - 0.5) * 0.099
+                1.196 + abs(u - 0.5) * 0.081
                 if section == "back"
                 else 1.141 + abs(u - 0.5) * 0.12
             )
             end += (
                 rng.uniform(-0.015, 0.016)
-                + 0.019 * math.sin(31 * u)
+                + 0.012 * math.sin(31 * u)
                 + 0.006 * math.cos(u * 77)
             )
             wave = rng.uniform(0.006, 0.015)
@@ -69,7 +64,7 @@ def add_locks(col, rig, body):
                 )
                 drift = rng.uniform(-0.008, 0.008)
                 start = rng.uniform(1.52, 1.60)
-                finish = end + rng.uniform(-0.016, 0.021)
+                finish = end + rng.uniform(-0.020, 0.024)
                 if j == 1:
                     finish += 0.012
                 off = rng.gauss(0, 0.0024)
@@ -105,10 +100,9 @@ def add_locks(col, rig, body):
                 if len(pts) >= 12:
                     strand(
                         pts,
-                        rng.uniform(0.00083, 0.0021)
+                        rng.uniform(0.000105, 0.000175)
                         if j == 1
-                        else rng.uniform(0.000077, 0.000135),
-                        rng.choices([0, 1, 2], weights=[5, 4, 1])[0],
+                        else rng.uniform(0.000049, 0.000105),
                     )
     # Sweep around the skull. The projecting ear on the left stays exposed.
     # Below the shoulder, route strands to the nape or across the right clavicle.
@@ -172,10 +166,9 @@ def add_locks(col, rig, body):
             if len(pts) >= 14:
                 strand(
                     pts,
-                    rng.uniform(0.00032, 0.00103)
+                    rng.uniform(0.000105, 0.000158)
                     if breadth
-                    else rng.uniform(0.000065, 0.00013),
-                    rng.choices([0, 1, 2], weights=[4, 4, 2])[0],
+                    else rng.uniform(0.000046, 0.000098),
                 )
     # The part is a line on top of the scalp. Fan locks away from it
     # before they turn down into the longer temple and nape sections.
@@ -188,7 +181,7 @@ def add_locks(col, rig, body):
             sweep = rng.uniform(1.34, 1.74)
             for strand_id in range(7):
                 phi = phi0 + rng.gauss(0, 0.018)
-                start = rng.uniform(-0.057, 0.034)
+                start = rng.uniform(-0.028, 0.038)
                 end = sweep + rng.gauss(0, 0.089)
                 height = lift + rng.uniform(-0.00065, 0.00065)
                 if strand_id == 0 and g % 3 == 0:
@@ -211,15 +204,17 @@ def add_locks(col, rig, body):
                     offset = height * math.sin(math.pi * t) ** 0.72 - 0.00013
                     pts.append((hit + offset * n, n))
                 if len(pts) >= 12:
-                    width = 0.00023 if strand_id == 1 else rng.uniform(0.00006, 0.00012)
-                    strand(pts, width, rng.choices([0, 1, 2], weights=[5, 4, 1])[0])
+                    width = (
+                        0.00012 if strand_id == 1 else rng.uniform(0.000042, 0.000084)
+                    )
+                    strand(pts, width)
     # The furthest edge of the lock shifts outwards as it crosses the
     # collarbone. Vertical rays from the temple miss the outer half.
     for group in range(76):
         u = (group + rng.random()) / 76
         phase = rng.uniform(0, math.tau)
         outer = -0.087 - 0.046 * u
-        fall = 1.152 + 0.066 * u + 0.009 * math.sin(22 * u)
+        fall = 1.148 + 0.063 * u + 0.009 * math.sin(22 * u)
         for thread in range(9):
             pts = []
             offset = rng.gauss(0, 0.002)
@@ -246,10 +241,9 @@ def add_locks(col, rig, body):
             if len(pts) > 28:
                 strand(
                     pts,
-                    rng.uniform(0.00045, 0.00089)
+                    rng.uniform(0.000115, 0.000165)
                     if thread == 1
-                    else rng.uniform(0.00007, 0.00014),
-                    rng.choices([0, 1, 2], weights=[5, 4, 1])[0],
+                    else rng.uniform(0.00005, 0.0001),
                 )
     # Short sideburns follow the skin in front of the exposed ear.
     for _group in range(22):
@@ -271,30 +265,13 @@ def add_locks(col, rig, body):
                     (p + normal * (lift * math.sin(t * math.pi) - 0.0001), normal)
                 )
             if len(pts) > 14:
-                strand(pts, rng.uniform(0.000045, 0.000095), rng.choice((0, 0, 1)))
-    data = bpy.data.meshes.new("Shoulder strands")
-    data.from_pydata(vertices, [], faces)
+                strand(pts, rng.uniform(0.000034, 0.000067))
+    data = bpy.data.meshes.new("Hair guides")
+    data.from_pydata(vertices, edges, [])
     data.update()
-    # Local U runs along each strand. Blender derives the anisotropy
-    # tangent after skinning, including where the tips rest on the chest.
-    flow = data.uv_layers.new(name="Strand direction")
-    quads = np.tile(np.array([0, 0, 0, 1, 1, 1, 1, 0], dtype=np.float32), len(faces))
-    flow.data.foreach_set("uv", quads)
-    for idx, shade in enumerate([0.008, 0.016, 0.029]):
-        material = bpy.data.materials.new(f"Hair fibre {idx}")
-        material.use_nodes = True
-        bs = material.node_tree.nodes["Principled BSDF"]
-        bs.inputs[0].default_value = (shade, shade * 0.76, shade * 0.66, 1)
-        bs.inputs["Roughness"].default_value = 0.425
-        bs.inputs["Specular IOR Level"].default_value = 0.28
-        bs.inputs["Anisotropic"].default_value = 0.62
-        tangent = material.node_tree.nodes.new("ShaderNodeTangent")
-        tangent.direction_type = "UV_MAP"
-        tangent.uv_map = flow.name
-        material.node_tree.links.new(tangent.outputs[0], bs.inputs["Tangent"])
-        data.materials.append(material)
-    data.polygons.foreach_set("material_index", colors)
-    data.polygons.foreach_set("use_smooth", [True] * len(colors))
+    data.attributes.new("Fibre radius", "FLOAT", "POINT").data.foreach_set(
+        "value", radii
+    )
     hair = bpy.data.objects.new("Traveller.locks", data)
     col.objects.link(hair)
     head = hair.vertex_groups.new(name="head")
@@ -307,4 +284,64 @@ def add_locks(col, rig, body):
     mod = hair.modifiers.new("Traveller", "ARMATURE")
     mod.object = rig
     mod.use_deform_preserve_volume = True
+    render_fibres(hair)
     return hair
+
+
+def render_fibres(guides):
+    mat = bpy.data.materials.new("Dark hair")
+    mat.use_nodes = True
+    tree = mat.node_tree
+    tree.nodes.clear()
+    bs = tree.nodes.new("ShaderNodeBsdfHairPrincipled")
+    bs.model = "CHIANG"
+    bs.parametrization = "MELANIN"
+    for name, value in [
+        ("Melanin", 0.962),
+        ("Melanin Redness", 0.04),
+        ("Roughness", 0.327),
+        ("Radial Roughness", 0.414),
+        ("Random Color", 0.046),
+        ("Random Roughness", 0.19),
+    ]:
+        bs.inputs[name].default_value = value
+    out = tree.nodes.new("ShaderNodeOutputMaterial")
+    tree.links.new(bs.outputs[0], out.inputs[0])
+    # Cycles ignores a curves-only result on the mesh object in Blender 5.1.
+    # A Curves object reads the deformed wire guides in their local frame.
+    hair = bpy.data.objects.new("Traveller.fibres", bpy.data.hair_curves.new("Hair"))
+    guides.users_collection[0].objects.link(hair)
+    hair.parent = guides
+    hair.data.materials.append(mat)
+    m = hair.modifiers.new("Fibre curves", "NODES")
+    g = bpy.data.node_groups.new("Fibre curves", "GeometryNodeTree")
+    m.node_group = g
+    for io in ("INPUT", "OUTPUT"):
+        g.interface.new_socket(
+            name="Geometry", in_out=io, socket_type="NodeSocketGeometry"
+        )
+    node = g.nodes.new
+    link = g.links.new
+    src = node("GeometryNodeObjectInfo")
+    src.inputs["Object"].default_value = guides
+    convert = node("GeometryNodeMeshToCurve")
+    attr = node("GeometryNodeInputNamedAttribute")
+    attr.data_type = "FLOAT"
+    attr.inputs["Name"].default_value = "Fibre radius"
+    radius = node("GeometryNodeSetCurveRadius")
+    smooth = node("GeometryNodeCurveSplineType")
+    smooth.spline_type = "CATMULL_ROM"
+    res = node("GeometryNodeSetSplineResolution")
+    res.inputs["Resolution"].default_value = 2
+    assign = node("GeometryNodeSetMaterial")
+    assign.inputs["Material"].default_value = mat
+    end = node("NodeGroupOutput")
+    pipeline = [src, convert, radius, smooth, res, assign, end]
+    for i, n in enumerate(pipeline):
+        n.location = (i * 200, 0)
+        if i == 1:
+            link(src.outputs["Geometry"], n.inputs[0])
+        elif i:
+            link(pipeline[i - 1].outputs[0], n.inputs[0])
+    attr.location = (190, -220)
+    link(attr.outputs["Attribute"], radius.inputs["Radius"])
