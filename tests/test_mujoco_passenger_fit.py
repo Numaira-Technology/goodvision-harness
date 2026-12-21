@@ -186,6 +186,31 @@ edges=np.array([e.vertices[:] for e in o.data.edges])
 rest=np.array([v.co for v in o.data.vertices])
 o.data.calc_loop_triangles()
 triangles=np.array([t.vertices[:] for t in o.data.loop_triangles])
+def check_skin():
+    x,y,z=rest.T
+    i,j=edges.T
+    regions={
+        "Under jaw": ((abs(x)<.030)&(y<-.047)&(y>-.088)&(z<1.422)&(z>1.411),
+                      (x<-.044)|(abs(x)>.06)|(z>1.46)|(z<1.36)|(y>.001), .8),
+        "Cheek tone": ((x>.047)&(x<.067)&(y<-.026)&(y>-.068)&(z<1.50)&(z>1.447),
+                       (x<.026)|(x>.079)|(z>1.535)|(z<1.42)|(y>-.003), .4),
+    }
+    for name,(region,excluded,minimum) in regions.items():
+        uvw=np.array([v.vector[:] for v in o.data.attributes[name].data])
+        assert np.isfinite(uvw).all() and uvw.min()>=0 and uvw.max()<=1
+        u,v,w=uvw.T
+        assert np.all(w[excluded]==0),name
+        assert region.sum()>3 and w[region].min()>minimum,name
+        # The front projection compressed the entire underside into a
+        # narrow strip. Require variation across both dimensions of the swatch.
+        assert np.ptp(u[region])*1536>30 and np.ptp(v[region])*1024>22,name
+        nearest=np.full(len(w),np.inf)
+        for a,b in [(i,j),(j,i)]:
+            np.minimum.at(nearest,a,np.abs(w[a]-w[b]))
+        assert not np.any((nearest>.65)&np.isfinite(nearest)),name
+
+check_skin()
+
 def check_waiting_pose(points):
     # The staggered legs overlap in front projection. Compare triangle
     # surfaces below the crotch rather than axis-aligned bounding boxes.

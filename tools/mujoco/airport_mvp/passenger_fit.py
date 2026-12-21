@@ -717,6 +717,7 @@ def fit(source, donor):
     hand_tone(col)
     from passenger_collar import add_collar
     from passenger_knit import fit_sweater
+    from passenger_skin import fit_skin
     from passenger_wait import fit_phone
 
     fit_phone(col, rig)
@@ -724,6 +725,7 @@ def fit(source, donor):
     fit_sweater(obj)
     ease_joints(obj)
     add_collar(obj, rig, col)
+    fit_skin(obj.data)
     for o in dst.objects:
         if o.type == "CURVE":
             o.parent = rig
