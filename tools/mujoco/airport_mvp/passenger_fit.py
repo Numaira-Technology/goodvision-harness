@@ -311,8 +311,8 @@ def hands(rig, obj, col, donor):
             if s == 1:
                 local = v.co - wrist
                 closed = smooth(-local.z, 0.036, 0.132)
-                v.co.y = wrist.y + local.y * (1 - 0.47 * closed) - 0.02 * closed
-                v.co.x -= 0.013 * closed
+                v.co.y = wrist.y + local.y * (1 - 0.53 * closed) - 0.008 * closed
+                v.co.x -= 0.026 * closed**2
                 v.co.y -= 0.016 * smooth(local.z, -0.006, 0.035)
             v.co.x = wrist.x + (v.co.x - wrist.x) * (
                 1 + 0.16 * smooth(v.co.z - wrist.z, -0.055, 0.018)
@@ -402,7 +402,7 @@ def fade_seams(obj):
         hip.data[v.index].value = (
             smooth(abs(x), 0.10, 0.15)
             * smooth(z, 0.575, 0.669)
-            * (1 - smooth(z, 0.772, 0.803))
+            * (1 - smooth(z, 0.815, 0.827))
         )
         field.data[v.index].value = (
             (1 - smooth(distance, 0.007, 0.031))
@@ -440,8 +440,19 @@ def fade_seams(obj):
     mesh.uv_layers[0].active_render = True
     # Use a clean section of the sweater's actual ribbing over the side patches.
     hem = mesh.uv_layers.new(name="Side knit", do_init=False)
+
+    def cuff(v):
+        x, _, z = v.co
+        tag = mesh.attributes["panel"].data[v.index].value
+        return 0.8019 < z < 0.887 and (
+            tag * x > 0 or (tag == 0 and abs(x) > seam(z) + 1e-6)
+        )
+
     for loop in mesh.loops:
-        x, y, z = mesh.vertices[loop.vertex_index].co
+        vertex = mesh.vertices[loop.vertex_index]
+        x, y, z = vertex.co
+        if cuff(vertex):
+            z += 0.045
         hem.data[loop.index].uv = (
             (385 + y * 845) / 1520,
             1 - (1850 - (z - 0.006) * 1067) / 1920,
@@ -457,9 +468,14 @@ def fade_seams(obj):
         fac.data[v.index].value = (
             smooth(abs(x), 0.124, 0.17)
             * (1 - smooth(z, 0.855, 0.92))
-            * smooth(z, 0.775, 0.791)
+            * smooth(z, 0.815, 0.827)
             * (1 - smooth(abs(x), 0.19, 0.206))
         )
+        # Both cuffs touched denim before cutting. Preserve the garment
+        # boundary on the now independently moving arms.
+        if cuff(v):
+            hip.data[v.index].value = 0
+            fac.data[v.index].value = 1 - smooth(z, 0.835, 0.887)
     amt = tree.nodes.new("ShaderNodeAttribute")
     amt.attribute_name = fac.name
     cloth = tree.nodes.new("ShaderNodeMixRGB")
@@ -471,7 +487,17 @@ def fade_seams(obj):
     mesh.uv_layers[0].active_render = True
     for poly in mesh.polygons:
         if poly.material_index:
-            poly.material_index = 2 if poly.center.z > 0.789 else 1
+            poly.material_index = (
+                2
+                if poly.center.z > 0.826
+                or any(cuff(mesh.vertices[i]) for i in poly.vertices)
+                else 1
+            )
+            if poly.material_index == 1 and poly.center.z > 0.205:
+                poly.material_index = 0
+                for i in poly.vertices:
+                    hip.data[i].value = 1
+                    fac.data[i].value = 0
     # Keep the hip inside the occluded part of the sweater hem.
     for v in mesh.vertices:
         x, y, z = v.co
@@ -492,6 +518,25 @@ def fade_seams(obj):
         if 0.65 < z < 0.799 and abs(x) > 0.14:
             width = 0.18 - 0.025 * (y / 0.11) ** 2
             v.co.x = math.copysign(min(abs(x), max(0.148, width)), x)
+    # The fused hand left a protruding flap. Relax only the cut and its
+    # immediate neighbours, preserving the silhouette above the waistband.
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    region = [
+        v for v in bm.verts if 0.12 < abs(v.co.x) < 0.19 and 0.644 < v.co.z < 0.815
+    ]
+    for _ in range(16):
+        bmesh.ops.smooth_vert(
+            bm,
+            verts=region,
+            factor=0.45,
+            use_axis_x=True,
+            use_axis_y=True,
+            use_axis_z=True,
+        )
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
     for m in (mat, mesh.materials[2]):
         shader = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
         if m == mat:

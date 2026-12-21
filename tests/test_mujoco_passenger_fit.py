@@ -25,6 +25,16 @@ assert all(e.is_manifold for e in bm.edges)
 bm.free()
 for v in o.data.vertices:
     assert abs(sum(g.weight for g in v.groups)-1)<1e-5
+# The lower half of this garment atlas is denim. Both sleeves used
+# to pick it up when the wrists were cut free of the hip.
+for sign in (-1,1):
+    cuffs=[loop for loop in o.data.loops
+           if .80 <= o.data.vertices[loop.vertex_index].co.z < .819
+           and sign*o.data.vertices[loop.vertex_index].co.x > .20]
+    assert cuffs
+    for loop in cuffs:
+        assert o.data.uv_layers["Side knit"].data[loop.index].uv.y > .5
+        assert o.data.attributes["Side hem"].data[loop.vertex_index].value > .95
 for m in o.modifiers:
     if m.type=='SUBSURF':m.show_viewport=False
 edges=np.array([e.vertices[:] for e in o.data.edges])
