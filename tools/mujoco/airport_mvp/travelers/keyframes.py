@@ -19,7 +19,7 @@ FILES = {"fall": "stumble.csv", "kneeling_laces": "shoelaces.csv"}
 @cache
 def _read(filename):
     path = Path(__file__).with_name(filename)
-    data = np.loadtxt(path, delimiter=",", skiprows=1)
+    data = np.loadtxt(path, delimiter=",", skiprows=1, encoding="utf-8")
     times, poses = data[:, 0] / 1000, data[:, 1:] / 10000
     return times, poses, np.gradient(poses, times, axis=0)
 

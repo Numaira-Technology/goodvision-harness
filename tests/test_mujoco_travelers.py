@@ -146,12 +146,12 @@ def test_side_fall_and_kneeling_share_walk_in_only(tmp_path):
     event = dict(type="fall", start_s=1.6, duration_s=1.0)
     role = dict(model="Male_Adult_10", walk_in_s=1.6)
     path = tmp_path / "roles.json"
-    path.write_text(json.dumps({"a": dict(role, fall_style="side")}))
+    path.write_text(json.dumps({"a": dict(role, fall_style="side")}), encoding="utf-8")
     with pytest.raises(ValueError, match="staged fall"):
         actors.assign([actor], path)
     (fall,) = actors.assign([dict(actor, event=event)], path)
     role["action"] = dict(type="kneeling_laces", start_s=1.6)
-    path.write_text(json.dumps({"a": role}))
+    path.write_text(json.dumps({"a": role}), encoding="utf-8")
     (shoe,) = actors.assign([actor], path)
     state = motion.TravelerMotion().state
     assert "event" not in shoe and event["duration_s"] == 1.0

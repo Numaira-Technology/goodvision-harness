@@ -33,7 +33,7 @@ def prepare(
 ) -> None:
     if fall_seed is not None and not keyframes:
         raise ValueError("A fall seed requires --keyframes")
-    with (scene / "go1/robot-trace.csv").open(newline="") as file:
+    with (scene / "go1/robot-trace.csv").open(newline="", encoding="utf-8") as file:
         trace = csv.DictReader(file)
         rows = [r for r in trace if start <= float(r["t_s"]) < start + 12]
     if len(rows) != 600 or any(
@@ -43,13 +43,13 @@ def prepare(
     if not math.isfinite(x) or not float(rows[0]["y"]) < y < float(rows[-1]["y"]):
         raise ValueError("The robot must pass the mark on a +Y aisle")
     closest = min(rows, key=lambda r: math.hypot(float(r["x"]) - x, float(r["y"]) - y))
-    info = json.loads((scene / "scene.json").read_text())
-    events = json.loads((scene / "events.json").read_text())
+    info = json.loads((scene / "scene.json").read_text(encoding="utf-8"))
+    events = json.loads((scene / "events.json").read_text(encoding="utf-8"))
     if [e["type"] for e in events["events"]] != ["fall"]:
         raise ValueError("Generate a single-fall scene with --events fall")
     event = events["events"][0]
     (name,) = event["actors"]
-    actors = json.loads((scene / "people.json").read_text())
+    actors = json.loads((scene / "people.json").read_text(encoding="utf-8"))
     lead = next(a for a in actors["actors"] if a["name"] == name)
     onset = start + (2.4 if keyframes else 1.6)
     lead.update(x=x, y=y, yaw_deg=-90 if occlusion else 10)
@@ -69,7 +69,7 @@ def prepare(
         role = dict(model="Male_Adult_10", height_m=1.76, build=1.015, keyframes=True)
 
     out.mkdir(parents=True)
-    with (out / "shot.csv").open("w", newline="") as file:
+    with (out / "shot.csv").open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=rows[0].keys())
         writer.writeheader()
         writer.writerows(rows)
@@ -91,8 +91,12 @@ def prepare(
         for filename in ("layout.json", "route.json"):
             shutil.copyfile(scene / filename, target / filename)
         for key, data in (("scene", info), ("events", events), ("people", actors)):
-            (target / f"{key}.json").write_text(json.dumps(data, indent=2))
-        (out / f"{action}.json").write_text(json.dumps(cast, indent=2))
+            (target / f"{key}.json").write_text(
+                json.dumps(data, indent=2), encoding="utf-8"
+            )
+        (out / f"{action}.json").write_text(
+            json.dumps(cast, indent=2), encoding="utf-8"
+        )
 
 
 if __name__ == "__main__":
