@@ -6,6 +6,7 @@ from math import exp, pi, sin, sqrt
 import bpy
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
+from passenger_knit import smooth
 
 
 def add_glints(col, rig, body):
@@ -119,7 +120,7 @@ def add_glints(col, rig, body):
     lashes.parent_bone = "head"
     lashes.matrix_parent_inverse = o.matrix_parent_inverse.copy()
     shade_iris(o)
-    make_lids(o, lashes)
+    make_lids(o, lashes, bvh)
     return o
 
 
@@ -224,7 +225,7 @@ def aim_eyes(o, target=None):
     m.update()
 
 
-def lid_grid(eye, side, center, sign):
+def lid_grid(eye, side, center, sign, bvh):
     vs, mm, fwd = eye.data.vertices, 0.001, Vector((0, -1, 0))
 
     def at(i, j):
@@ -232,6 +233,14 @@ def lid_grid(eye, side, center, sign):
         k = min(15, int(j))
         base = side * PATCH + i * 17 + k
         return vs[base].co.lerp(vs[base + 1].co, j - k)
+
+    def socket(x, z):
+        p = bvh.ray_cast((x, -0.2, z), (0, 1, 0))[0]
+        if p is None:
+            raise ValueError(
+                "Register both upper eyelids to the portrait before fitting"
+            )
+        return p
 
     # The corner columns collapse to a single point in the portrait.
     # Blend their unreliable normals toward the front of the face.
@@ -246,14 +255,18 @@ def lid_grid(eye, side, center, sign):
     for i in range(41):
         t = (i - 20) / 20
         edge = max(0.0, 1 - t * t) ** 0.76
+        # Follow the socket up from the lash line. Extruding the lid
+        # vertically leaves a second dark outline at shallow angles.
+        first = at(i, 0) + normal(i, 0, edge) * (max(0.06, 0.51 * edge) * mm)
+        clearance = socket(first.x, first.z).y - first.y
         for row in range(19):
             a = row / 18
             if row < 8:
                 b = 1 - row / 8
-                s = b * b * (3 - 2 * b)
-                lift = max(0.06, 0.51 * edge) * (1 - s) - 0.45 * s
-                direction = normal(i, 0, edge).lerp(fwd, s).normalized()
-                p = at(i, 0) + Vector((0, 0, (0.2 + 3.8 * edge) * b * mm))
+                p = socket(first.x, first.z + (0.2 + 5.6 * edge) * b * mm)
+                p.y -= (clearance + 0.27 * mm * edge * b) * (
+                    1 - smooth(b, 0.04, 1)
+                ) + mm * (0.015 - 0.10 * smooth(b, 0.8, 1))
             else:
                 s = (row - 8) / 10
                 q = sin(s * pi / 2)
@@ -262,14 +275,16 @@ def lid_grid(eye, side, center, sign):
                 j = 5.6 * q
                 direction = normal(i, j, edge)
                 p = at(i, j) - Vector((0, 0, 0.15 * s * (1 - edge) * mm))
-            points.append(p + direction * (lift * mm))
+                p += direction * (lift * mm)
+            points.append(p)
             u = center + sign * t * 38
-            v = 428 - 5 * t - ((1 - a) * 14 + 14.8) * edge
+            offset = 0.7 if row >= 8 else (8 - row) * 0.4
+            v = 428 - 5 * t - ((1 - a) * 14 + 14.8 + offset) * edge
             coords.append((u / 1536, 1 - v / 1024))
     return points, coords
 
 
-def make_lids(o, lashes):
+def make_lids(o, lashes, bvh):
     """Fit a second upper lid for the downward-looking phone pose."""
     # The extra eight rows cover the fixed lash line in the portrait.
     m = o.data
@@ -290,7 +305,7 @@ def make_lids(o, lashes):
     faces = []
     coords = []
     for side, (sign, center) in enumerate(CENTERS):
-        pts, uvs = lid_grid(o, side, center, sign)
+        pts, uvs = lid_grid(o, side, center, sign, bvh)
         base = len(points)
         points.extend(pts)
         coords.extend(uvs)
@@ -302,6 +317,14 @@ def make_lids(o, lashes):
     mesh = bpy.data.meshes.new("Upper lids")
     mesh.from_pydata(points, [], faces)
     mesh.materials.append(mat)
+    mask = mesh.attributes.new(name="Lid blend", type="FLOAT", domain="POINT")
+    for vertex in mesh.vertices:
+        column, row = divmod(vertex.index, 19)
+        u = abs(column % 41 - 20) / 20
+        mask.data[vertex.index].value = smooth(row, 0, 5) * smooth(u, 1, 0.65)
+    attr = tree.nodes.new("ShaderNodeAttribute")
+    attr.attribute_name = mask.name
+    tree.links.new(attr.outputs["Fac"], bs.inputs["Alpha"])
     uv = mesh.uv_layers.new(name="Portrait")
     for loop in mesh.loops:
         uv.data[loop.index].uv = coords[loop.vertex_index]

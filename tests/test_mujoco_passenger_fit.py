@@ -82,10 +82,35 @@ def check_fixation(eye,phone,glass):
         ok,point,_,index=phone.ray_cast(origin,hits[0]-origin)
         assert ok and index==glass.index and (point-glass.center).length<.003,side
 
+def clearance(surface,p):
+    point,normal,_,_=surface.find_nearest(p)
+    return (p-point).dot(normal)
+
+def check_collar(band,graph,surface):
+    ev=band.evaluated_get(graph)
+    local=o.matrix_world.inverted() @ ev.matrix_world
+    # Only the outward-facing front is exposed. The inside and ends
+    # tuck into the underlying mesh, which includes the hair.
+    ids=set()
+    rib=ev.data.uv_layers['Rib'].data
+    for loop in ev.data.loops:
+        u,v=rib[loop.index].uv
+        vertex=ev.data.vertices[loop.vertex_index]
+        if -.016<u<.04 and .005<v<.026 and vertex.normal.y<-.35:
+            ids.add(vertex.index)
+    gaps=[clearance(surface,local @ ev.data.vertices[i].co) for i in ids]
+    assert len(gaps)>500
+    assert .001<min(gaps) and max(gaps)<.007,(min(gaps),max(gaps))
+
 scene=bpy.context.scene
 o=scene.objects["Traveller.surface"]
 r=scene.objects["Traveller"]
+band=scene.objects["Traveller.collar"]
+assert band.find_armature()==r
 bm=bmesh.new()
+bm.from_mesh(band.data)
+assert all(e.is_contiguous for e in bm.edges)
+bm.clear()
 bm.from_mesh(o.data)
 assert all(e.is_manifold for e in bm.edges)
 bm.free()
@@ -209,6 +234,7 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
     graph=bpy.context.evaluated_depsgraph_get()
     fibres=locks.evaluated_get(graph)
     scalp=BVHTree.FromObject(o,graph)
+    check_collar(band,graph,scalp)
     transform=o.matrix_world.inverted() @ fibres.matrix_world
     gaps=[scalp.find_nearest(transform @ v.co)[3]
           for v in fibres.data.vertices[:][::67]]
@@ -223,7 +249,16 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
     assert downward.value==float(name=="phone")
     assert lids.parent==eye.parent and lids.parent_bone==eye.parent_bone
     assert np.allclose(lids.matrix_parent_inverse,eye.matrix_parent_inverse)
-    if name=="phone":assert np.allclose(lids.matrix_world,eye.matrix_world)
+    if name=="phone":
+        assert np.allclose(lids.matrix_world,eye.matrix_world)
+        local=o.matrix_world.inverted() @ lids.matrix_world
+        blend=lids.data.attributes["Lid blend"].data
+        for mid in (20*19,61*19):
+            # A recessed fold exposes the original painted lash line.
+            assert blend[mid].value==0 and blend[mid+8].value==1
+            gaps=[clearance(scalp,local @ lids.data.vertices[mid+j].co)
+                  for j in range(4,9)]
+            assert min(gaps)>.0001 and max(gaps)<.0006, gaps
     gaze=eye.data.uv_layers["Gaze"]
     assert gaze and eye.data.uv_layers["Portrait"]
     assert any(n.type=="TEX_IMAGE" and n.image.name.startswith("brown_eye")

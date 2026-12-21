@@ -274,7 +274,10 @@ def add_knit(tree, bs, mask, coords):
     layer = nodes.new("ShaderNodeMixRGB")
     layer.blend_type = "MULTIPLY"
     link(mask, layer.inputs[0])
-    link(color.links[0].from_socket, layer.inputs[1])
+    if color.is_linked:
+        link(color.links[0].from_socket, layer.inputs[1])
+    else:
+        layer.inputs[1].default_value = color.default_value
     link(math("MULTIPLY_ADD", height, 0.41, 0.86), layer.inputs[2])
     link(layer.outputs[0], color)
     return bump
