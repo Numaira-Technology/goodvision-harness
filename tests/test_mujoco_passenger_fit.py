@@ -207,6 +207,12 @@ triangles=np.array([t.vertices[:] for t in o.data.loop_triangles])
 def check_skin():
     x,y,z=rest.T
     i,j=edges.T
+    orbital=o.data.attributes["Orbital blend"]
+    weights=np.array([v.value for v in orbital.data])
+    assert np.all((weights>=0)&(weights<=1))
+    assert not weights[(abs(x)>.065)|(y>-.055)|(z<1.485)|(z>1.52)].any()
+    for side in (-1,1):
+        assert np.count_nonzero((x*side>0)&(weights>.6))>5
     regions={
         "Under jaw": ((abs(x)<.030)&(y<-.047)&(y>-.088)&(z<1.422)&(z>1.411),
                       (x<-.044)|(abs(x)>.06)|(z>1.46)|(z<1.36)|(y>.001), .8),
@@ -336,6 +342,14 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
         rest_normals=normals
     if name=="phone":
         check_fixation(eye,phone,glass[0])
+        # The drawn lash line used to slide through the cornea. Inspect
+        # the roots of the actual lowered shape against the moving lid.
+        edge_points=[v.co for v in lids.data.vertices[:][18::19]]
+        root=0
+        for spline in lashes.data.splines:
+            point=downward.data[root].co
+            assert min((p-point).length for p in edge_points)<.0005
+            root+=len(spline.points)
         assert np.median(np.linalg.norm(normals-rest_normals,axis=1))>.02
         # At the centre of each eye the lid previously covered most of
         # the iris. Check the aperture relative to the fitted eye height.
@@ -345,6 +359,12 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
             bottom=eye.data.vertices[column*17+16].co
             edge=lids.data.vertices[column*19+18].co
             assert .32 < (top.z-edge.z)/(top.z-bottom.z) < .55
+            # Test in bind space. Lower rims recessed by over 4 mm
+            # occluded the iris once the passenger tilted her head.
+            assert abs(bottom.y-top.y)<.003, "Refit the socket before projection"
+            inner=eye.data.vertices[side*697+8].co
+            outer=eye.data.vertices[side*697+688].co
+            assert abs(outer.z-inner.z)<.002, "Align both corners to the portrait"
         # Opposite horizontal offsets converge on the phone. A single
         # offset for both pupils sends the eyes toward a distant target.
         dx=(uv-straight)[:,0].reshape(2,-1).mean(axis=1)

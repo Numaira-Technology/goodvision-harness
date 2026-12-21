@@ -1,5 +1,6 @@
 """Supplement the frontal portrait on the registered passenger's jaw and cheek."""
 
+from passenger_eyes import orbital_offset
 from passenger_knit import smooth
 
 
@@ -55,6 +56,27 @@ def fit_skin(mesh):
     if tuple(image.size) != (1536, 1024):
         raise ValueError("Register the jaw and cheek to the 1536 x 1024 portrait first")
     node, link = tree.nodes.new, tree.links.new
+    # The registered portrait already has light falloff under the eyes.
+    # Reduce that baked shadow before the overhead lights add a second one.
+    shadow = mesh.attributes.new(name="Orbital blend", type="FLOAT", domain="POINT")
+    for v in mesh.vertices:
+        x, y, z = v.co
+        if y < -0.055 and 1.485 < z < 1.52:
+            u = orbital_offset(x)
+            shadow.data[v.index].value = (
+                smooth(y, -0.055, -0.08)
+                * smooth(abs(u), 0.03, 0.015)
+                * smooth(z, 1.485, 1.504)
+                * smooth(z, 1.52, 1.509)
+            )
+    mask = node("ShaderNodeAttribute")
+    mask.attribute_name = shadow.name
+    light = node("ShaderNodeMixRGB")
+    light.blend_type = "MULTIPLY"
+    light.inputs[2].default_value = (1.18, 1.22, 1.22, 1)
+    link(mask.outputs["Fac"], light.inputs[0])
+    link(base.links[0].from_socket, light.inputs[1])
+    link(light.outputs[0], base)
     for name, project in (("Under jaw", jaw), ("Cheek tone", cheek)):
         # Like the Ortho layers, store U, V and coverage together in bind
         # space. Two more UV layers exceed this mesh's UV map limit.

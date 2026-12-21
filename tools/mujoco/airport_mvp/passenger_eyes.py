@@ -9,7 +9,38 @@ from mathutils.bvhtree import BVHTree
 from passenger_knit import smooth
 
 
+def orbital_offset(x):
+    # The paired portrait patches have a shared centre 1.1 mm left of
+    # the rig origin. Keep the corners registered when casting onto the face.
+    return abs(x + 0.0011) - 0.0313
+
+
+def _socket_height(x):
+    return -0.105 * orbital_offset(x)
+
+
+def _fit_orbits(mesh):
+    # The flat portrait projection left the lower rim 4-5 mm behind the
+    # upper rim. Head flexion then hides most of the iris from eye level.
+    for vertex in mesh.vertices:
+        x, y, z = vertex.co
+        if y >= -0.056 or not 1.47 < z < 1.584 or abs(x) >= 0.07:
+            continue
+        u = orbital_offset(x)
+        height = z - 1.515
+        side = smooth(y, -0.056, -0.077) * smooth(abs(u), 0.030, 0.014)
+        socket = smooth(abs(height), 0.025, 0.006)
+        brow = smooth(height, 0.006, 0.016) * smooth(height, 0.042, 0.022)
+        vertex.co.y += side * 0.37 * height * socket
+        vertex.co.z += side * (
+            _socket_height(x) * socket + brow * 0.0026 * (0.35 - u / 0.022)
+        )
+    mesh.update()
+
+
 def add_glints(col, rig, body):
+    _fit_orbits(body.data)
+
     rest = rig.data.pose_position
     try:
         rig.data.pose_position = "REST"
@@ -27,6 +58,7 @@ def add_glints(col, rig, body):
             * 0.00164
             / 1.75
         )
+        z += _socket_height(x)
         point = bvh.ray_cast((x, -0.3, z), (0, 1, 0))[0]
         if point is None:
             raise ValueError("Register the portrait UVs before fitting the eye surface")
@@ -85,7 +117,7 @@ def add_glints(col, rig, body):
     rng = random.Random(65)
     hair = bpy.data.curves.new("Lid fibres", "CURVE")
     hair.dimensions = "3D"
-    hair.bevel_depth = 0.000054
+    hair.bevel_depth = 6e-05
     hair.bevel_resolution = 0
     pigment = bpy.data.materials.new("Eyelash")
     pigment.use_nodes = True
@@ -272,7 +304,7 @@ def lid_grid(eye, side, center, sign, bvh):
                 q = sin(s * pi / 2)
                 r = min(1.0, (1 - q) / 0.3)
                 lift = max(0.06, (0.21 + 0.3 * sqrt(1 - (1 - r) ** 2)) * edge)
-                j = 5.6 * q
+                j = 7.5 * q
                 direction = normal(i, j, edge)
                 p = at(i, j) - Vector((0, 0, 0.15 * s * (1 - edge) * mm))
                 p += direction * (lift * mm)
@@ -342,10 +374,13 @@ def make_lids(o, lashes, bvh):
     for sp in lashes.data.splines:
         p = sp.points[0].co
         i = min(range(82), key=lambda i: abs(points[i * 19].x - p.x))
-        d = points[i * 19 + 18] - o.data.vertices[i * 17].co
+        # Anchor each lash at the moving lid instead of translating the
+        # small random offset from the source portrait through the eyeball.
+        d = points[i * 19 + 18] - p.xyz
+        d.x = 0
         for j in range(len(sp.points)):
             droop.data[idx].co += d + Vector(
-                (0, 0.0014 * (j / 6) ** 2, -0.0033 * j / 6)
+                (0, 0.0014 * (j / 6) ** 2 - 0.00003, -0.00348 * j / 6)
             )
             idx += 1
     obj.hide_render = obj.hide_viewport = True

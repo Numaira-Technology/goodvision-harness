@@ -159,9 +159,9 @@ def wait_pose(r, key, turn):
         turn("hand_l", "X", -11)
     else:
         turn("neck_01", "X", 10)
-        turn("head", "X", 15)
-        turn("head", "Z", -7)
-        turn("head", "Y", 10)
+        turn("head", "X", 16)
+        turn("head", "Z", -8)
+        turn("head", "Y", 13)
         solve(
             "upperarm_l", "lowerarm_l", "hand_l", (0.106, -0.285, 1.115), (0.25, 0, -1)
         )
