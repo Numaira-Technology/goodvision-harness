@@ -48,6 +48,19 @@ for sign in (-1,1):
         assert o.data.attributes["Side hem"].data[loop.vertex_index].value > .95
 # The thinnest principal axis of each fingertip used to collapse to
 # 2 mm RMS under a world-space squeeze. Measure it in the donor mesh.
+for side in ("l","r"):
+    palm=scene.objects["Hand_"+side].data
+    rest=np.array([p.vector[:] for p in palm.attributes["hand_rest"].data])
+    assert np.allclose(rest,[p.co[:] for p in palm.vertices])
+    for name in ("hand_tip","hand_knuckle"):
+        mask=np.array([v.value for v in palm.attributes[name].data])
+        assert mask.min()>=0 and .8<mask.max()<=1
+        assert 10<(mask>.4).sum()<len(mask)/2
+    nails=[v.vector.z for v in palm.attributes["hand_nail"].data]
+    assert len(set(nails)-{0.0})==5
+    for slot in (0,3):
+        shader=palm.materials[slot].node_tree.nodes["Principled BSDF"]
+        assert shader.inputs["Normal"].links[0].from_node.type=="BUMP"
 hand=scene.objects["Hand_l"]
 for digit in ("index_03_l", "middle_03_l"):
     index=hand.vertex_groups[digit].index
@@ -82,6 +95,12 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
     assert o.data.shape_keys.key_blocks["Sleeve ease"].value==float(name=="phone")
     locks=scene.objects["Traveller.locks"]
     assert locks.find_armature() == r
+    if name=="stand":
+        # Front and rear fringes alone leave both temples on the smooth shell.
+        locks_xyz=np.array([v.co[:] for v in locks.data.vertices])
+        x,y,z=locks_xyz.T
+        for sign in (-1,1):
+            assert np.count_nonzero((x*sign>.09)&(abs(y)<.035)&(z>1.44))>500
     graph=bpy.context.evaluated_depsgraph_get()
     fibres=locks.evaluated_get(graph)
     scalp=BVHTree.FromObject(o,graph)

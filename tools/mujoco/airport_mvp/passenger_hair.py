@@ -46,7 +46,7 @@ def add_locks(col, rig, body):
 
     # Angles are measured from the nape. The right lock falls forward, the
     # opposite one stays behind the ear. Their tips end at different heights.
-    for section, groups in [("back", 116), ("front", 44), ("side", 26)]:
+    for section, groups in [("back", 116), ("front", 44)]:
         for g in range(groups):
             u = (g + rng.random()) / groups
             phase = rng.uniform(-math.pi, math.pi)
@@ -55,8 +55,6 @@ def add_locks(col, rig, body):
                 if section == "back"
                 else 1.141 + abs(u - 0.5) * 0.12
             )
-            if section == "side":
-                end = 1.371 + rng.uniform(-0.013, 0.027)
             end += (
                 rng.uniform(-0.015, 0.016)
                 + 0.019 * math.sin(31 * u)
@@ -71,7 +69,7 @@ def add_locks(col, rig, body):
                 drift = rng.uniform(-0.008, 0.008)
                 start = rng.uniform(1.52, 1.60)
                 finish = end + rng.uniform(-0.016, 0.021)
-                if j == 1 and section != "side":
+                if j == 1:
                     finish += 0.012
                 off = rng.gauss(0, 0.0024)
                 pts = []
@@ -89,7 +87,7 @@ def add_locks(col, rig, body):
                         x = (u - 0.5) * (0.127 + 0.105 * t) + delta
                         normal = Vector((0, 1, 0))
                         origin = Vector((x, 0.32, z))
-                    elif section == "front":
+                    else:
                         x = (
                             -0.073
                             + (u - 0.5) * (0.031 + 0.047 * t)
@@ -98,13 +96,6 @@ def add_locks(col, rig, body):
                         )
                         normal = Vector((0, -1, 0))
                         origin = Vector((x, -0.32, z))
-                    else:
-                        side = -1 if g % 2 else 1
-                        y = 0.01 + 0.11 * (u - 0.5) + delta + 0.046 * t
-                        if side > 0:
-                            y += 0.034
-                        normal = Vector((side, 0, 0))
-                        origin = Vector((side * 0.32, y, z))
                     hit = bvh.ray_cast(origin, -normal, 0.32)[0]
                     if hit is None or (pts and (hit - pts[-1][0]).length > 0.029):
                         break
@@ -114,10 +105,77 @@ def add_locks(col, rig, body):
                     strand(
                         pts,
                         rng.uniform(0.00083, 0.0021)
-                        if j == 1 and section != "side"
+                        if j == 1
                         else rng.uniform(0.000077, 0.000135),
                         rng.choices([0, 1, 2], weights=[5, 4, 1])[0],
                     )
+    # Sweep around the skull. The projecting ear on the left stays exposed.
+    # Below the shoulder, route strands to the nape or across the right clavicle.
+    for group in range(312):
+        azimuth = math.radians(-135 + (group + rng.random()) * 221 / 176)
+        cross = group >= 176
+        if cross:
+            temple = group < 247
+            azimuth = math.radians(
+                rng.uniform(86, 143) if temple else rng.uniform(-122, -71)
+            )
+        front = azimuth < math.radians(-91)
+        root = rng.uniform(1.607, 1.636)
+        dest = (math.radians(-127) + 0.36 * (azimuth + 2)) if front else 0.53 * azimuth
+        phase = rng.uniform(0, math.tau)
+        volume = rng.uniform(0.0018, 0.0077)
+        length = rng.uniform(1.265, 1.334) if not front else rng.uniform(1.243, 1.304)
+        if cross:
+            length = rng.uniform(1.344, 1.38)
+            dest = rng.uniform(0.88, 1.42) if temple else rng.uniform(-2.17, -1.02)
+        for thread in range(8):
+            fly = thread == 0 and group % 4 == 0
+            breadth = thread in (1, 2)
+            lift = volume + rng.uniform(-0.002, 0.0015) if not fly else 0.012
+            a = azimuth + rng.gauss(0, 0.024)
+            drift = rng.gauss(0, 0.035 if not fly else 0.1)
+            end = length + rng.uniform(-0.013, 0.013)
+            pts = []
+            for i in range(36):
+                t = i / 35
+                z = root + t * (end - root)
+                bend = max(0, min(1, (1.495 - z) / 0.155))
+                angle = a + (dest - azimuth) * (bend * bend * (3 - 2 * bend))
+                angle += (
+                    0.046 * math.sin(phase + 7 * t)
+                    + drift * t
+                    + 0.015 * math.sin(t * 14 + phase)
+                )
+                if cross:
+                    mid = 1.515 if temple else -1.61
+                    phase1 = min(1, t * 1.68) ** 1.1
+                    phase2 = max(0, (t - 0.595) / 0.405)
+                    angle = (
+                        a
+                        + (mid - azimuth) * phase1
+                        + (dest - mid) * phase2
+                        + drift * t
+                        + 0.055 * math.sin(phase + 6 * t)
+                    )
+                normal = Vector((math.sin(angle), math.cos(angle), 0))
+                origin = Vector((0, 0.012, z)) + normal * 0.32
+                hit = bvh.ray_cast(origin, -normal, 0.32)[0]
+                if hit is None or (pts and (hit - pts[-1][0]).length > 0.021):
+                    break
+                pad = (
+                    math.sin(t * math.pi) ** 0.62
+                    * (lift + 0.0018 * math.sin(phase + t * 11))
+                    - 0.00065
+                )
+                pts.append((hit + normal * pad, normal))
+            if len(pts) >= 14:
+                strand(
+                    pts,
+                    rng.uniform(0.00032, 0.00103)
+                    if breadth
+                    else rng.uniform(0.000065, 0.00013),
+                    rng.choices([0, 1, 2], weights=[4, 4, 2])[0],
+                )
     data = bpy.data.meshes.new("Shoulder strands")
     data.from_pydata(vertices, [], faces)
     data.update()
@@ -126,8 +184,8 @@ def add_locks(col, rig, body):
         material.use_nodes = True
         bs = material.node_tree.nodes["Principled BSDF"]
         bs.inputs[0].default_value = (shade, shade * 0.76, shade * 0.66, 1)
-        bs.inputs["Roughness"].default_value = 0.39
-        bs.inputs["Specular IOR Level"].default_value = 0.32
+        bs.inputs["Roughness"].default_value = 0.49
+        bs.inputs["Specular IOR Level"].default_value = 0.225
         data.materials.append(material)
     data.polygons.foreach_set("material_index", colors)
     data.polygons.foreach_set("use_smooth", [True] * len(colors))

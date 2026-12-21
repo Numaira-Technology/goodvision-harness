@@ -659,6 +659,7 @@ def fit(source, donor):
     round_seams(obj.data)
     from passenger_eyes import add_glints
     from passenger_hair import add_locks
+    from passenger_hands import detail_hands
 
     add_locks(col, rig, obj)
     add_glints(col, rig, obj)
@@ -667,6 +668,7 @@ def fit(source, donor):
     from passenger_wait import fit_phone
 
     fit_phone(col, rig)
+    detail_hands(col)
     fit_sweater(obj)
     for o in dst.objects:
         if o.type == "CURVE":
