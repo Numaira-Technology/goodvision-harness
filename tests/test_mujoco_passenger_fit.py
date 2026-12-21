@@ -26,6 +26,16 @@ assert all(e.is_manifold for e in bm.edges)
 bm.free()
 for v in o.data.vertices:
     assert abs(sum(g.weight for g in v.groups)-1)<1e-5
+drape=o.data.shape_keys.key_blocks["Knit drape"]
+assert drape.value==1
+fold=np.array([(a.co-v.co).length for a,v in zip(drape.data,o.data.vertices)])
+z=np.array([v.co.z for v in o.data.vertices])
+assert .007<fold.max()<.035 and np.count_nonzero(fold>.003)>120
+mask=np.array([a.value for a in o.data.attributes["Wool"].data])
+outside=(z<.79)|(z>1.31)
+assert np.all(mask[outside]==0) and np.all(fold[outside]==0)
+assert np.count_nonzero(mask>.95)>120
+assert o.data.uv_layers['Stitches'] and o.data.uv_layers.active.name!='Stitches'
 # The lower half of this garment atlas is denim. Both sleeves used
 # to pick it up when the wrists were cut free of the hip.
 for sign in (-1,1):

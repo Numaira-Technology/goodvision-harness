@@ -663,9 +663,11 @@ def fit(source, donor):
     add_locks(col, rig, obj)
     add_glints(col, rig, obj)
     hand_tone(col)
+    from passenger_knit import fit_sweater
     from passenger_wait import fit_phone
 
     fit_phone(col, rig)
+    fit_sweater(obj)
     for o in dst.objects:
         if o.type == "CURVE":
             o.parent = rig
