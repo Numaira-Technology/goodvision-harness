@@ -43,8 +43,8 @@ def shot(s, path, eye, target, lens, w, h):
     bpy.ops.render.render(write_still=True)
 
 
-def orbit(out, count):
-    s = setup(5)
+def studio(samples):
+    s = setup(samples)
     s.world = bpy.data.worlds.new("Studio")
     s.world.color = (0.58, 0.6, 0.61)
     s.view_settings.look = "AgX - Medium High Contrast"
@@ -59,12 +59,43 @@ def orbit(out, count):
     bpy.ops.mesh.primitive_plane_add(size=160)
     bpy.ops.object.camera_add()
     s.camera = bpy.context.object
+    return s
+
+
+def orbit(out, count, role="A"):
+    if role not in {"A", "B", "C", "D"} or count < 3:
+        raise ValueError("Pass a role A-D and at least three samples per turn")
+    if any(out.glob("[0-9][0-9][0-9][0-9].png")):
+        raise FileExistsError("Choose an empty frame directory for each rig and lens")
+    # Preserve scale between characters. A taller passenger or a nearby
+    # suitcase must fit the frame even when the prop is on the camera side.
+    center = (-0.11 if role == "A" else 0.0, 0.0, 0.86)
+    s = studio(5)
     for i in range(count):
-        a = math.tau * i / count
-        eye = (-0.11 + 3.15 * math.sin(a), -3.15 * math.cos(a), 1.22)
-        path = out / f"{i:04d}.png"
-        if not path.exists():
-            shot(s, path, eye, (-0.11, 0, 0.86), 59, 680, 896)
+        angle = math.tau * i / count
+        eye = (center[0] + 3.15 * math.sin(angle), -3.15 * math.cos(angle), 1.22)
+        shot(s, out / f"{i:04d}.png", eye, center, 54, 680, 896)
+
+
+def details(out):
+    s = studio(16)
+    rig = bpy.data.objects["Traveller"]
+    camera = s.camera
+    camera.data.type = "ORTHO"
+    camera.data.dof.use_dof = False
+    pose(rig, "stand")
+    eyes = rig.pose.bones["head"].matrix @ Vector((0, 0.09, 0.09))
+    for label, center, angle, elevation, span, width, height in [
+        ("eyes", eyes, 0.32, 0, 0.175, 1152, 672),
+        ("locks", (0, 0.05, 1.39), 3.2, 0, 0.563, 1024, 1024),
+        ("fingers", (0.20, -0.102, 0.739), 1.57, 0, 0.30, 920, 780),
+        ("case", (-0.404, -0.08, 0.36), -0.68, 0.273, 0.925, 936, 1072),
+        ("shoulder", (0, 0, 1.29), 0.91, 0.04, 0.74, 1024, 960),
+    ]:
+        center = Vector(center)
+        axis = Vector((math.sin(angle), -math.cos(angle), math.tan(elevation)))
+        camera.data.ortho_scale = span
+        shot(s, out / (label + ".png"), center + 4 * axis, center, 50, width, height)
 
 
 def terminal(out, source, baseline, views):
@@ -129,8 +160,10 @@ if __name__ == "__main__":
     folder, task, *args = sys.argv[sys.argv.index("--") + 1 :]
     out = Path(folder).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    if task == "orbit":
-        orbit(out, int(args[0]))
+    if task == "details":
+        details(out)
+    elif task == "orbit":
+        orbit(out, int(args[0]), *args[1:])
     elif task == "terminal":
         terminal(out, Path(args[0]), Path(args[1]), args[2:])
     else:

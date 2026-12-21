@@ -103,6 +103,33 @@ for name in ('stand','sign','gesture','flex','stand'):
     p=mesh(scene.objects["Hand_r"])
     d=np.maximum(0,np.maximum(grip.min(axis=0)-p,p-grip.max(axis=0)))
     assert np.linalg.norm(d,axis=1).min()<.005
+# The first turntable clipped the wheels on the quarter turn. Project
+# the real ground contacts at every azimuth without invoking Cycles.
+import passenger_views
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from mathutils import Vector
+bottom=np.concatenate([mesh(w) for w in wheels])
+checked=[]
+def frame(scene,path,eye,target,lens,width,height):
+    rot=(Vector(target)-Vector(eye)).to_track_quat("-Z","Y").to_matrix()
+    x,y,z=((bottom-np.array(eye))@np.array(rot)).T
+    assert np.all(z<0)
+    assert np.max(np.abs(y*lens/(36*z)))<.49
+    assert np.max(np.abs(x*lens*height/(36*z*width)))<.49
+    checked.append(path)
+passenger_views.shot=frame
+passenger_views.studio=lambda samples: scene
+with TemporaryDirectory() as folder:
+    passenger_views.orbit(Path(folder),144)
+    assert len(set(checked))==144
+    checked[0].touch()
+    try:
+        passenger_views.orbit(Path(folder),144)
+    except FileExistsError:
+        pass
+    else:
+        raise AssertionError("Never mix frames rendered from different rigs")
 print("Fitted rig OK")
 """
 
