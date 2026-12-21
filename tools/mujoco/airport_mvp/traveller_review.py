@@ -17,7 +17,18 @@ PLACES = [
     (-99.78, 37.68, 17),
     (-98.83, 37.93, -30),
 ]
+ASSISTANCE = [
+    (-101.60, 37.20, 4),
+    (-100.62, 40.55, 138),
+    (-100.03, 38.12, 58),
+    (-98.80, 38.00, -55),
+]
+ASSISTANCE_VIEWS = {
+    "help": ((-101.1, 31.50, 1.51), (-100.30, 37.92, 1.04), 45, 1040 / 1728),
+    "helpdog": ((-101.9, 34.18, 0.66), (-100.29, 37.90, 0.92), 27, 1040 / 1728),
+}
 VIEWS = {
+    **ASSISTANCE_VIEWS,
     "group": ((-100.56, 31.36, 1.39), (-100.42, 37.95, 0.91), 49, 0.50),
     "dog": ((-101.63, 34.36, 0.66), (-100.4, 37.9, 0.93), 27, 0.58),
     "oblique": ((-97.2, 34.02, 1.51), (-100.32, 37.91, 1.04), 29, 0.60),
@@ -50,6 +61,12 @@ def main():
     parser.add_argument("--compare", type=Path)
     parser.add_argument("--traveller", type=Path)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
+    assistance = bool(ASSISTANCE_VIEWS.keys() & set(args.views))
+    if assistance and (not args.traveller or set(args.views) - ASSISTANCE_VIEWS.keys()):
+        parser.error(
+            "Render help or helpdog separately from the lineup with --traveller"
+        )
+    places = ASSISTANCE if assistance else PLACES
     if args.traveller and args.compare:
         parser.error("Use the MPFB reference for direct transfer, omit --traveller")
     if {"rest", "bend"}.intersection(args.views) and (
@@ -82,8 +99,8 @@ def main():
         with bpy.data.libraries.load(str(source)) as (_, dst):
             dst.collections = ["F traveller" if hybrid else "Passenger " + k]
         col = dst.collections[0]
-        actors.append(place(col, k, PLACES[i]))
-        x, y, _ = PLACES[i]
+        actors.append(place(col, k, places[i]))
+        x, y, _ = places[i]
         z = 1.64 if hybrid else CAST[k].height
         VIEWS["face" + k] = ((x - 0.16, y - 1.33, z - 0.12), (x, y, z - 0.17), 81, 0.86)
         VIEWS["body" + k] = (
@@ -92,6 +109,11 @@ def main():
             47,
             1.45,
         )
+    if assistance:
+        from passenger_fit import pose
+
+        pose(actors[0].instance_collection.objects["Traveller"], "sign")
+        bpy.context.view_layer.update()
     crowd = []
     for i, (x, y, theta) in enumerate(
         [
@@ -152,8 +174,11 @@ def main():
         s.render.resolution_x = args.width
         s.render.resolution_y = round(ratio * args.width)
         s.render.filepath = str(args.out / (key + ".png"))
-        if args.save and key == "group":
-            out = (args.out / "F-island-four.blend").resolve()
+        if args.save and key in ("group", "help"):
+            out = (
+                args.out
+                / ("F-assistance.blend" if assistance else "F-island-four.blend")
+            ).resolve()
             if out == Path(bpy.data.filepath).resolve():
                 raise ValueError("Keep the terminal source separate")
             bpy.context.preferences.filepaths.save_version = 0
