@@ -76,7 +76,10 @@ def switch_phone(rig, enabled):
         for obj in col.objects
         if obj.name.startswith("Traveller.surface") and obj.find_armature() == rig
     )
-    surface.data.shape_keys.key_blocks["Sleeve ease"].value = float(enabled)
+    keys = surface.data.shape_keys.key_blocks
+    keys["Sleeve ease"].value = float(enabled)
+    if "Lip corner depressor" in keys:
+        keys["Lip corner depressor"].value = 0.74 if enabled else 0
     phone.hide_render = not enabled
     phone.hide_viewport = not enabled
     children["Hand_l"].data.shape_keys.key_blocks["Phone grip"].value = float(enabled)
@@ -166,15 +169,15 @@ def wait_pose(r, key, turn):
         turn("hand_l", "X", -11)
     else:
         turn("neck_01", "X", 10)
-        turn("head", "X", 16)
-        turn("head", "Z", -8)
+        turn("head", "X", 15)
+        turn("head", "Z", -6)
         turn("head", "Y", 13)
         solve(
             b,
             "upperarm_l",
             "lowerarm_l",
             "hand_l",
-            (0.106, -0.285, 1.115),
+            (0.106, -0.304, 1.16),
             (0.25, 0, -1),
         )
 
@@ -182,8 +185,11 @@ def wait_pose(r, key, turn):
             return Matrix((x, y, z)).transposed().to_4x4()
 
         frame = orient((-0.45, 0, -0.893), (0, -1, 0), (-0.893, 0, 0.45))
+        # Keep the screen normal facing the eyes after raising the wrist.
+        c = 0.7
+        s = math.sqrt(1 - c * c)
         world = Matrix.Rotation(0.255, 4, "Z") @ orient(
-            (-1, 0, 0), (0, -0.66, 0.7513), (0, 0.7513, 0.66)
+            (-1, 0, 0), (0, -c, s), (0, s, c)
         )
         basis = (world @ frame.inverted()).to_quaternion().to_matrix().to_4x4()
         m = basis @ b["hand_l"].bone.matrix_local

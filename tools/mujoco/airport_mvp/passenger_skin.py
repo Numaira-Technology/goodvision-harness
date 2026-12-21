@@ -1,5 +1,7 @@
 """Supplement the frontal portrait on the registered passenger's jaw and cheek."""
 
+from math import exp
+
 from passenger_eyes import orbital_offset
 from passenger_knit import smooth
 
@@ -106,3 +108,59 @@ def fit_skin(mesh):
         link(patch, blend.inputs[2])
         link(blend.outputs[0], base)
     mesh.update()
+
+
+def shape_lips(mesh):
+    import bmesh
+
+    # The front portrait has a lip seam but the original silhouette
+    # runs straight from the philtrum to the chin. Refine only this area.
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+
+    def mouth(p):
+        return abs(p.x) < 0.037 and 1.425 < p.z < 1.468 and p.y < -0.076
+
+    edges = [e for e in bm.edges if all(mouth(v.co) for v in e.verts)]
+    bmesh.ops.subdivide_edges(bm, edges=edges, cuts=5, use_grid_fill=True)
+    uv = bm.loops.layers.uv["Portrait"]
+    for vert in bm.verts:
+        if not mouth(vert.co):
+            continue
+        tex = vert.link_loops[0][uv].uv
+        x = (tex.x * 1536 - 424) / 67
+        if abs(x) >= 1.18:
+            continue
+        # Fit the closed lip line in portrait texels, including the dip
+        # below the cupid's bow and the shallower corners.
+        seam = 613.5 + 2 * exp(-((x / 0.21) ** 2)) - 0.7 * x * x
+        y = (1 - tex.y) * 1024 - seam
+        if abs(y) > 40:
+            continue
+        w = smooth(abs(x), 1.08, 0.33)
+        thickness = 0.42 + 0.58 * w
+        d = y / thickness
+        bow = exp(-(((abs(x) - 0.24) / 0.19) ** 2))
+        upper = (2.5 + 0.46 * bow) * exp(-(((d + 8) / 9.5) ** 2))
+        lower = 3.25 * exp(-(((d - 10) / 10.2) ** 2))
+        crease = 1.2 * exp(-((d / 3.45) ** 2))
+        chin = 0.58 * exp(-(((d - 27) / 7) ** 2))
+        vert.co.y -= 0.001 * w * (upper + lower - crease - chin)
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+
+
+def fit_expression(body):
+    # The portrait's neutral mouth reads as a grin under neck flexion.
+    # Keep the correction animatable and independent of the garment keys.
+    key = body.shape_key_add(name="Lip corner depressor", from_mix=False)
+    for vertex in key.data:
+        x, y, z = vertex.co
+        if abs(x) < 0.049 and y < -0.071 and 1.415 < z < 1.487:
+            falloff = exp(
+                -(((abs(x) - 0.021) / 0.0125) ** 2) - ((z - 1.452) / 0.011) ** 2
+            )
+            falloff *= smooth(y, -0.071, -0.084)
+            vertex.co.z -= (0.0036 if x > 0 else 0.0029) * falloff
+            vertex.co.y -= 0.001 * falloff

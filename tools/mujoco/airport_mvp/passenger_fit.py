@@ -707,7 +707,9 @@ def fit(source, donor):
     rig = make_rig(col)
     donor_mesh = hands(rig, obj, col, donor)
     from passenger_shoes import blend_hem, fit_shoes
+    from passenger_skin import fit_expression, fit_skin, shape_lips
 
+    shape_lips(obj.data)
     fit_shoes(col, rig, obj)
     fade_seams(obj)
     bind(obj, rig)
@@ -723,7 +725,6 @@ def fit(source, donor):
     hand_tone(col)
     from passenger_collar import add_collar
     from passenger_knit import fit_sweater
-    from passenger_skin import fit_skin
     from passenger_wait import fit_phone
 
     fit_phone(col, rig)
@@ -732,6 +733,7 @@ def fit(source, donor):
     ease_joints(obj)
     add_collar(obj, rig, col)
     fit_skin(obj.data)
+    fit_expression(obj)
     fit_ear(col, obj, eyes, locks, donor_mesh)
     for o in dst.objects:
         if o.type == "CURVE":

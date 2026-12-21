@@ -117,7 +117,7 @@ def add_glints(col, rig, body):
     rng = random.Random(65)
     hair = bpy.data.curves.new("Lid fibres", "CURVE")
     hair.dimensions = "3D"
-    hair.bevel_depth = 6e-05
+    hair.bevel_depth = 5e-05
     hair.bevel_resolution = 0
     pigment = bpy.data.materials.new("Eyelash")
     pigment.use_nodes = True
@@ -304,14 +304,14 @@ def lid_grid(eye, side, center, sign, bvh):
                 q = sin(s * pi / 2)
                 r = min(1.0, (1 - q) / 0.3)
                 lift = max(0.06, (0.21 + 0.3 * sqrt(1 - (1 - r) ** 2)) * edge)
-                j = 7.5 * q
+                j = 5.55 * q
                 direction = normal(i, j, edge)
                 p = at(i, j) - Vector((0, 0, 0.15 * s * (1 - edge) * mm))
                 p += direction * (lift * mm)
             points.append(p)
             u = center + sign * t * 38
-            offset = 0.7 if row >= 8 else (8 - row) * 0.4
-            v = 428 - 5 * t - ((1 - a) * 14 + 14.8 + offset) * edge
+            # Avoid repeating the baked lash shadow on the lowered lid.
+            v = 428 - 5 * t - ((1 - a) * 17.2 + 15.7) * edge
             coords.append((u / 1536, 1 - v / 1024))
     return points, coords
 
@@ -380,7 +380,7 @@ def make_lids(o, lashes, bvh):
         d.x = 0
         for j in range(len(sp.points)):
             droop.data[idx].co += d + Vector(
-                (0, 0.0014 * (j / 6) ** 2 - 0.00003, -0.00348 * j / 6)
+                (0, 0.0014 * (j / 6) ** 2 - 0.00003, -0.00232 * j / 6)
             )
             idx += 1
     obj.hide_render = obj.hide_viewport = True

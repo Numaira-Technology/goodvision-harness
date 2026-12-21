@@ -77,9 +77,17 @@ def check_fixation(eye,phone,glass):
             if area_tri(*u)<1e-12:continue
             if intersect_point_tri_2d(pupil.xy,*(p.xy for p in u)):
                 xyz=[m.vertices[i].co for i in t.vertices]
-                hits.append(local @ barycentric_transform(pupil,*u,*xyz))
+                hits.append(barycentric_transform(pupil,*u,*xyz))
         assert hits and all((p-hits[0]).length<1e-5 for p in hits),side
-        ok,point,_,index=phone.ray_cast(origin,hits[0]-origin)
+        # Aiming at the display is necessary but the original phone was
+        # so low that both pupils sat within 1 mm of the lower eyelid.
+        # Interpolate at each pupil's x since the eyes converge.
+        rim=sorted((m.vertices[i].co.x,m.vertices[i].co.z)
+                   for i in range(side*697+16,(side+1)*697,17))
+        hit=hits[0]
+        gap=hit.z-np.interp(hit.x,*zip(*rim))
+        assert gap>.0017, (side,gap,"Raise the phone or adjust the neck pitch")
+        ok,point,_,index=phone.ray_cast(origin,local @ hit-origin)
         assert ok and index==glass.index and (point-glass.center).length<.003,side
 
 def clearance(surface,p):
@@ -131,6 +139,14 @@ assert all(e.is_contiguous for e in bm.edges)
 bm.clear()
 bm.from_mesh(o.data)
 assert all(e.is_manifold for e in bm.edges)
+# A painted mouth can look plausible head-on even when the skin is flat.
+# Cast across the fitted lip seam and sample the profile on both sides.
+profile=BVHTree.FromBMesh(bm)
+def depth(z):
+    return profile.ray_cast((0,-.2,z),(0,1,0))[0].y
+line=depth(1.451)
+for z in (1.449,1.454):
+    assert .00035<line-depth(z)<.004, "Fit both closed lips to the portrait seam"
 bm.free()
 for v in o.data.vertices:
     bones=[g for g in v.groups if o.vertex_groups[g.group].name in r.data.bones]
@@ -202,6 +218,14 @@ for m in o.modifiers:
     if m.type=='SUBSURF':m.show_viewport=False
 edges=np.array([e.vertices[:] for e in o.data.edges])
 rest=np.array([v.co for v in o.data.vertices])
+expression=o.data.shape_keys.key_blocks["Lip corner depressor"]
+offset=np.array([v.co for v in expression.data])-rest
+x,y,z=rest.T
+assert np.linalg.norm(offset,axis=1).max()<.004
+assert not offset[(abs(x)>.05)|(y>-.07)|(abs(z-1.45)>.04)].any()
+for side in (-1,1):
+    corner=(abs(x-side*.021)<.003)&(abs(z-1.452)<.003)&(y<-.084)
+    assert corner.any() and offset[corner,2].min()<-.002
 o.data.calc_loop_triangles()
 triangles=np.array([t.vertices[:] for t in o.data.loop_triangles])
 def check_skin():
@@ -307,6 +331,10 @@ assert (pixels[:,0]>.45).sum()>2000, "Check Blender CJK glyphs and image packing
 for name in ('stand','sign','glance','phone','gesture','flex','stand'):
     pose(r,name)
     assert phone.hide_render==phone.hide_viewport==(name!="phone")
+    if name=="phone":
+        assert .5<expression.value<1
+    else:
+        assert expression.value==0
     assert hand.data.shape_keys.key_blocks["Phone grip"].value==float(name=="phone")
     assert o.data.shape_keys.key_blocks["Sleeve ease"].value==float(name=="phone")
     locks=scene.objects["Traveller.locks"]
