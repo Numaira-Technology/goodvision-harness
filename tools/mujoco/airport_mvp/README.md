@@ -13,6 +13,8 @@ model, the people and the event motion; scenes are modular assets placed by
 rules and varied within plausible ranges. The world recording's format is in
 [sim-world-format-20261205.md](../../../docs/architecture/sim-world-format-20261205.md).
 
+[机场人物动作与巡检事件](action-coverage.md)列出动作组合、易混场景与首轮跌倒评测口径。
+
 ## One Xiang'an model
 
 Edit the site in [layouts/xiangan_t1.py](layouts/xiangan_t1.py), the reusable
