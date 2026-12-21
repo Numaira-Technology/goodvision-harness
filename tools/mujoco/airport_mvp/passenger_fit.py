@@ -269,8 +269,24 @@ def hands(rig, obj, col, donor):
     old = dst.collections[0]
     bpy.context.scene.collection.children.link(old)
     bpy.context.view_layer.update()
+    sys.path.insert(0, str(Path(__file__).parent))
+    from traveller_cast import point_bone
+
     skin = old.objects["A.skin"]
     bones = old.objects["A.rig"]
+    # Curl at the knuckles before baking the donor pose. Squeezing the
+    # whole palm in world space flattened the fingers when viewed in profile.
+    for i, finger in enumerate(("index", "middle", "ring", "pinky")):
+        for joint, bend in enumerate((12, 38, 57), start=1):
+            angle = math.radians(bend + i * 5)
+            point_bone(
+                bones,
+                f"{finger}_0{joint}_l",
+                (-math.sin(angle), 0.04 - 0.025 * i, -math.cos(angle)),
+            )
+    point_bone(bones, "thumb_01_l", (-0.58, -0.62, -0.52))
+    point_bone(bones, "thumb_02_l", (-0.5, -0.34, -0.8))
+    point_bone(bones, "thumb_03_l", (-0.33, 0.24, -0.94))
     for mod in skin.modifiers:
         if mod.type == "MASK" and "Hide helpers" != mod.name:
             mod.show_viewport = False
@@ -310,9 +326,6 @@ def hands(rig, obj, col, donor):
         for v in hand.verts:
             if s == 1:
                 local = v.co - wrist
-                closed = smooth(-local.z, 0.036, 0.132)
-                v.co.y = wrist.y + local.y * (1 - 0.53 * closed) - 0.008 * closed
-                v.co.x -= 0.026 * closed**2
                 v.co.y -= 0.016 * smooth(local.z, -0.006, 0.035)
             v.co.x = wrist.x + (v.co.x - wrist.x) * (
                 1 + 0.16 * smooth(v.co.z - wrist.z, -0.055, 0.018)

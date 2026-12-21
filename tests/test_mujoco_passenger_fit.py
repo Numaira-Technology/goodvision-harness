@@ -35,6 +35,16 @@ for sign in (-1,1):
     for loop in cuffs:
         assert o.data.uv_layers["Side knit"].data[loop.index].uv.y > .5
         assert o.data.attributes["Side hem"].data[loop.vertex_index].value > .95
+# The thinnest principal axis of each fingertip used to collapse to
+# 2 mm RMS under a world-space squeeze. Measure it in the donor mesh.
+hand=scene.objects["Hand_l"]
+for digit in ("index_03_l", "middle_03_l"):
+    index=hand.vertex_groups[digit].index
+    pad=np.array([v.co[:] for v in hand.data.vertices
+                  if any(g.group==index and g.weight>.4 for g in v.groups)])
+    assert len(pad)>20
+    rms=np.linalg.svd(pad-pad.mean(axis=0),compute_uv=False)/np.sqrt(len(pad))
+    assert rms.min()>.003, "Pose the donor finger joints instead of scaling the palm"
 for m in o.modifiers:
     if m.type=='SUBSURF':m.show_viewport=False
 edges=np.array([e.vertices[:] for e in o.data.edges])
