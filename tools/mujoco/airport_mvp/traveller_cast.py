@@ -140,7 +140,7 @@ def build(base, destination, role):
 
     eyes = wear("eyes", "high-poly")
     wear("eyebrows", "eyebrow004")
-    wear("eyelashes", "eyelashes01")
+    lashes = wear("eyelashes", "eyelashes01")
     hair = wear("hair", look.hair)
     if role == "D":
         # Gather the hanging section behind the head, keeping the fitted hairline.
@@ -164,6 +164,20 @@ def build(base, destination, role):
     body.name = role + ".skin"
     rig.name = role + ".rig"
     eyes.name = role + ".eyes"
+    # The stock eyelash card duplicates the lashes on the portrait plate.
+    optics = next(
+        n for n in eyes.active_material.node_tree.nodes if n.type == "BSDF_PRINCIPLED"
+    )
+    optics.inputs["Roughness"].default_value = 0.175
+    optics.inputs["IOR"].default_value = 1.36
+    optics.inputs["Specular IOR Level"].default_value = 0.4
+    tree = lashes.active_material.node_tree
+    alpha = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Alpha"]
+    adjust = tree.nodes.new("ShaderNodeMath")
+    adjust.operation = "MULTIPLY"
+    adjust.inputs[1].default_value = 0.24
+    tree.links.new(alpha.links[0].from_socket, adjust.inputs[0])
+    tree.links.new(adjust.outputs[0], alpha)
     hair.name = role + ".hair"
     for side, sign in [("l", 1), ("r", -1)]:
         reach = (side, role) in [("r", "A"), ("l", "C")]
@@ -298,9 +312,20 @@ def build(base, destination, role):
             point_bone(rig, "thumb_02_" + side, (-sign * 0.58, 0.48, -0.84))
             point_bone(rig, "thumb_03_" + side, (sign * 0.34, 0.55, -0.82))
     if role == "B":
-        point_bone(rig, "upperarm_l", (0.28, -0.39, -1))
-        point_bone(rig, "lowerarm_l", (-0.37, -0.56, 0.76))
-        point_bone(rig, "hand_l", (-0.16, 0.57, 0.83))
+        # Grip the webbing at the chest. Higher than this, the fingertips
+        # hover in front of the collar in profile.
+        point_bone(rig, "upperarm_l", (0.41, -0.066, -1))
+        point_bone(rig, "lowerarm_l", (-0.40, -0.68, 0.61))
+        point_bone(rig, "hand_l", (-0.4, 0.30, 0.92))
+        for digit in ("index", "middle", "ring", "pinky"):
+            for j, direction in enumerate(
+                [(-0.81, 0.46, 0.52), (-0.59, 0.78, -0.1), (-0.04, 0.35, -0.89)], 1
+            ):
+                point_bone(rig, f"{digit}_0{j}_l", direction)
+        for j, direction in enumerate(
+            [(0.47, 0.83, 0.12), (-0.22, 0.78, 0.34), (-0.15, 0.09, 0.79)], 1
+        ):
+            point_bone(rig, f"thumb_0{j}_l", direction)
     if role == "D":
         point_bone(rig, "lowerarm_l", (0.03, -0.45, -1))
         point_bone(rig, "upperarm_r", (-0.20, -0.23, -1))

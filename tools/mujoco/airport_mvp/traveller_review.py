@@ -48,7 +48,10 @@ def main():
     parser.add_argument("--samples", type=int, default=16)
     parser.add_argument("--save", action="store_true")
     parser.add_argument("--compare", type=Path)
+    parser.add_argument("--traveller", type=Path)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
+    if args.traveller and args.compare:
+        parser.error("Use the MPFB reference for direct transfer, omit --traveller")
     if {"rest", "bend"}.intersection(args.views) and (
         args.views != ["rest", "bend"] or not args.compare
     ):
@@ -74,12 +77,14 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     actors = []
     for i, k in enumerate(CAST):
-        with bpy.data.libraries.load(str(args.folder / (k + ".blend"))) as (_, dst):
-            dst.collections = ["Passenger " + k]
+        hybrid = k == "A" and args.traveller is not None
+        source = args.traveller if hybrid else args.folder / (k + ".blend")
+        with bpy.data.libraries.load(str(source)) as (_, dst):
+            dst.collections = ["F traveller" if hybrid else "Passenger " + k]
         col = dst.collections[0]
         actors.append(place(col, k, PLACES[i]))
         x, y, _ = PLACES[i]
-        z = CAST[k].height
+        z = 1.64 if hybrid else CAST[k].height
         VIEWS["face" + k] = ((x - 0.16, y - 1.33, z - 0.12), (x, y, z - 0.17), 81, 0.86)
         VIEWS["body" + k] = (
             (x - 0.21, y - 2.78, 1.29),

@@ -27,7 +27,30 @@ import sys
 import math
 sys.path.insert(0,sys.argv[-1])
 from traveller_cast import CAST,points,point_bone
+from mathutils.bvhtree import BVHTree
+
+def gaps(source,target,predicate):
+    graph=bpy.context.evaluated_depsgraph_get()
+    ev=target.evaluated_get(graph)
+    mesh=ev.to_mesh()
+    bvh=BVHTree.FromPolygons([ev.matrix_world@v.co for v in mesh.vertices],
+                             [p.vertices[:] for p in mesh.polygons])
+    ev.to_mesh_clear()
+    result=[]
+    for v in points(source):
+        if predicate(*v):
+            p,n,_,distance=bvh.find_nearest(v)
+            result.append(math.copysign(distance,(v-p).dot(n)))
+    return sorted(result)
+
+hybrid=bpy.data.collections.get("F traveller")
 for k,look in CAST.items():
+    if hybrid and k=="A":
+        armature=hybrid.objects["Traveller.surface"].find_armature()
+        assert armature==hybrid.objects["Traveller"]
+        assert any(o.instance_collection==hybrid and not o.hide_render
+                   for o in bpy.context.scene.objects)
+        continue
     col=bpy.data.collections["Passenger "+k]
     bpy.context.scene.collection.children.link(col)
     bpy.context.view_layer.update()
@@ -54,6 +77,14 @@ for k,look in CAST.items():
         assert any(i.name.startswith(prefix) for i in images)
         assert all(i.packed_file for i in images)
     top=by_name[look.costume[-2]]
+    if hybrid and k=="B":
+        strap=next(o for o in col.objects if o.name.startswith("Webbing")
+                   and o.data.splines[0].bezier_points[0].co.x>0)
+        contact=gaps(body,strap,lambda x,y,z: .083<x<.23 and y<-.08 and 1.30<z<1.46)
+        back=gaps(top,col.objects["Backpack"],lambda x,y,z: abs(x)<.12
+                  and y>.055 and 1<z<1.38)
+        assert -.004<contact[0]<.003 and contact[50]<.004
+        assert -.004<back[0]<.003 and back[10]<.005
     before=points(top)
     point_bone(rig,'upperarm_l',(.99,-.2,.05))
     after=points(top)
