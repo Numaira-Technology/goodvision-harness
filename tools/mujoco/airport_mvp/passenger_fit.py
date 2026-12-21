@@ -1,0 +1,572 @@
+"""Fit a one-piece passenger by separating contact seams before weight assignment."""
+
+import math
+import sys
+from pathlib import Path
+
+import bmesh
+import bpy
+import numpy as np
+from mathutils import Matrix
+
+NAME = "chinese-woman-in-casual-clothes"
+
+
+def seam(z):
+    return float(
+        np.interp(
+            z,
+            [0.63, 0.80, 0.91, 1.04, 1.14, 1.24],
+            [0.188, 0.188, 0.18, 0.153, 0.141, 0.136],
+        )
+    )
+
+
+def cut(mesh, sign, low, high):
+    # Flatten only in the temporary cutting coordinates. A straight plane in
+    # object space slices into the hip at one end or the elbow at the other.
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    if sign:
+        for v in bm.verts:
+            v.co.x -= sign * seam(v.co.z)
+    zone = [
+        f
+        for f in bm.faces
+        if low - 0.02 < f.calc_center_median().z < high + 0.02
+        and abs(f.calc_center_median().x) < 0.065
+    ]
+    edges = {e for f in zone for e in f.edges}
+    verts = {v for e in edges for v in e.verts}
+    res = bmesh.ops.bisect_plane(
+        bm,
+        geom=[*verts, *edges, *zone],
+        dist=0.000001,
+        plane_co=(0, 0, 0),
+        plane_no=(1, 0, 0),
+    )
+    split = [
+        e
+        for e in res["geom_cut"]
+        if isinstance(e, bmesh.types.BMEdge)
+        and low < (e.verts[0].co.z + e.verts[1].co.z) * 0.5 < high
+    ]
+    if not split:
+        raise ValueError("No contact seam at the expected landmark")
+    bmesh.ops.split_edges(bm, edges=split)
+    bounds = [e for e in bm.edges if e.is_boundary]
+    # The two ends shared at the armpit form a single perimeter. Filling
+    # that perimeter directly would weld both sides of the cut together again.
+    tag = bm.verts.layers.int.get("panel") or bm.verts.layers.int.new("panel")
+    panels = []
+    partitions = {
+        s: {e for e in bounds if s * e.link_faces[0].calc_center_median().x > 0}
+        for s in (-1, 1)
+    }
+    for side in (-1, 1):
+        remaining = partitions[side]
+        while remaining:
+            edge = remaining.pop()
+            ring = list(edge.verts)
+            while True:
+                for e in list(remaining):
+                    if ring[-1] in e.verts:
+                        ring.append(e.other_vert(ring[-1]))
+                    elif ring[0] in e.verts:
+                        ring.insert(0, e.other_vert(ring[0]))
+                    else:
+                        continue
+                    remaining.remove(e)
+                    break
+                else:
+                    break
+            ring = list(dict.fromkeys(ring))
+            for v in ring:
+                v[tag] = side if sign else 2 * side
+            if len(ring) >= 3 and not bm.faces.get(ring):
+                panels.append(bm.faces.new(ring))
+    for f in panels:
+        f.material_index = 2 if sign else 1
+        f.smooth = True
+    for height in np.arange(low, high, 0.018):
+        fs = [
+            f
+            for f in bm.faces
+            if f.material_index
+            and min(v.co.z for v in f.verts) < height < max(v.co.z for v in f.verts)
+            and all(abs(v.co.x) < 0.00001 for v in f.verts)
+        ]
+        if not fs:
+            continue
+        es = {e for f in fs for e in f.edges}
+        vs = {v for e in es for v in e.verts}
+        bmesh.ops.bisect_plane(
+            bm,
+            geom=[*fs, *es, *vs],
+            dist=0.00001,
+            plane_co=(0, 0, height),
+            plane_no=(0, 0, 1),
+        )
+    caps = [
+        f
+        for f in bm.faces
+        if f.material_index and all(abs(v.co.x) < 0.00001 for v in f.verts)
+    ]
+    for f in caps:
+        z = f.calc_center_median().z
+        if sign and z < 0.806:
+            t = next((v[tag] for v in f.verts if v[tag]), 0)
+            f.material_index = 3 if sign * t > 0 else 1
+    bmesh.ops.triangulate(bm, faces=caps, ngon_method="BEAUTY")
+    for v in bm.verts:
+        if abs(v.co.x) > 0.00001:
+            continue
+        far = [
+            other
+            for e in v.link_edges
+            if abs((other := e.other_vert(v)).co.x) > 0.00001
+        ]
+        if far:
+            v[tag] = (1 if sum(o.co.x for o in far) > 0 else -1) * (1 if sign else 2)
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    if sign:
+        for v in bm.verts:
+            v.co.x += sign * seam(v.co.z)
+    if sign:
+        region = [
+            v
+            for v in bm.verts
+            if abs(v[tag]) == 1 and 0.68 < v.co.z < 1.177 and v.co.x * sign > 0
+        ]
+        for _ in range(4):
+            bmesh.ops.smooth_vert(
+                bm,
+                verts=region,
+                factor=0.46,
+                use_axis_x=True,
+                use_axis_y=True,
+                use_axis_z=False,
+            )
+    bm.normal_update()
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+
+
+def smooth(z, a, b):
+    t = min(1, max(0, (z - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+
+def make_rig(col):
+    data = bpy.data.armatures.new("Traveller")
+    rig = bpy.data.objects.new("Traveller", data)
+    col.objects.link(rig)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode="EDIT")
+
+    def add(name, a, b, parent=None):
+        bone = data.edit_bones.new(name)
+        bone.head = a
+        bone.tail = b
+        if parent:
+            bone.parent = data.edit_bones[parent]
+
+    add("Root", (0, 0, 0), (0, 0, 0.12))
+    add("pelvis", (0, 0, 0.80), (0, 0, 0.91), "Root")
+    add("spine_01", (0, 0, 0.91), (0, 0, 1.04), "pelvis")
+    add("spine_02", (0, 0, 1.04), (0, 0, 1.18), "spine_01")
+    add("spine_03", (0, 0, 1.18), (0, 0.02, 1.32), "spine_02")
+    add("neck_01", (0, 0.02, 1.32), (0, 0.028, 1.43), "spine_03")
+    add("head", (0, 0.028, 1.43), (0, 0.028, 1.60), "neck_01")
+    for s, k in [(-1, "_r"), (1, "_l")]:
+        shoulder = (s * 0.159, 0.027, 1.275)
+        elbow = (s * 0.205, 0.008, 1.035)
+        hand = (s * 0.223, -0.043, 0.805)
+        hip = (s * 0.087, 0.01, 0.814)
+        knee = (s * 0.086, 0.008, 0.475)
+        ankle = (s * 0.075, 0.05, 0.091)
+        toe = (s * 0.083, -0.088, 0.042)
+        add("clavicle" + k, (0, 0.02, 1.28), shoulder, "spine_03")
+        add("upperarm" + k, shoulder, elbow, "clavicle" + k)
+        add("lowerarm" + k, elbow, hand, "upperarm" + k)
+        add("hand" + k, hand, (s * 0.22, -0.065, 0.694), "lowerarm" + k)
+        add("thigh" + k, hip, knee, "pelvis")
+        add("calf" + k, knee, ankle, "thigh" + k)
+        add("foot" + k, ankle, toe, "calf" + k)
+        add("ball" + k, toe, (s * 0.088, -0.138, 0.035), "foot" + k)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return rig
+
+
+def bind(obj, rig):
+    mesh = obj.data
+    groups = {b.name: obj.vertex_groups.new(name=b.name) for b in rig.data.bones}
+    for v in mesh.vertices:
+        x, _, z = v.co
+        side = 1 if x >= 0 else -1
+        k = "_l" if side == 1 else "_r"
+        # Adjacent triangles resolve the two vertices at a split edge.
+        d = abs(x) - seam(z)
+        panel = mesh.attributes["panel"].data[v.index].value
+        if abs(panel) == 2:
+            k = "_l" if panel > 0 else "_r"
+        if abs(panel) == 1:
+            d = side * panel * 0.001
+
+        def blend(a, b, t, v=v):
+            if t < 1:
+                groups[a].add([v.index], 1 - t, "REPLACE")
+            if t > 0:
+                groups[b].add([v.index], t, "REPLACE")
+
+        if d > 0 and 0.595 < z < 1.36:
+            if z < 0.91:
+                blend("hand" + k, "lowerarm" + k, smooth(z, 0.77, 0.837))
+            elif z < 1.16:
+                blend("lowerarm" + k, "upperarm" + k, smooth(z, 0.974, 1.096))
+            else:
+                blend(
+                    "upperarm" + k,
+                    "spine_03",
+                    max(
+                        (1 - smooth(abs(x), 0.133, 0.184)) * smooth(z, 1.16, 1.207),
+                        smooth(z, 1.245, 1.36),
+                    ),
+                )
+        elif z < 0.895:
+            if z < 0.20:
+                blend("foot" + k, "calf" + k, smooth(z, 0.073, 0.147))
+            elif z < 0.63:
+                blend("calf" + k, "thigh" + k, smooth(z, 0.396, 0.555))
+            else:
+                blend(
+                    "thigh" + k,
+                    "pelvis",
+                    smooth(
+                        z,
+                        0.675 + 0.10 * smooth(abs(x), 0.01, 0.09),
+                        0.755 + 0.105 * smooth(abs(x), 0.01, 0.09),
+                    ),
+                )
+        elif z < 1.08:
+            blend("pelvis", "spine_01", smooth(z, 0.895, 0.97))
+        elif z < 1.285:
+            blend("spine_01", "spine_03", smooth(z, 1.08, 1.22))
+        else:
+            blend("spine_03", "head", smooth(z, 1.309, 1.434))
+    mod = obj.modifiers.new("Traveller", "ARMATURE")
+    mod.object = rig
+    mod.use_deform_preserve_volume = True
+    obj.modifiers.move(len(obj.modifiers) - 1, 0)
+
+
+def hands(rig, obj, col, donor):
+    # The source has no separate fingers or inner palms. The fitted MPFB
+    # hands retain the grasp of the original local suitcase.
+    with bpy.data.libraries.load(str(donor)) as (_, dst):
+        dst.collections = ["Passenger A"]
+    old = dst.collections[0]
+    bpy.context.scene.collection.children.link(old)
+    bpy.context.view_layer.update()
+    skin = old.objects["A.skin"]
+    bones = old.objects["A.rig"]
+    for mod in skin.modifiers:
+        if mod.type == "MASK" and "Hide helpers" != mod.name:
+            mod.show_viewport = False
+        if mod.type == "SUBSURF":
+            mod.show_viewport = False
+    ev = skin.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    tag = bm.verts.layers.int.get("panel")
+    for s, side in [(-1, "_r"), (1, "_l")]:
+        name = "hand" + side
+        wrist = bones.matrix_world @ bones.pose.bones[name].head
+        palm = bpy.data.meshes.new_from_object(ev)
+        palm.transform(skin.matrix_world)
+        hand = bmesh.new()
+        hand.from_mesh(palm)
+
+        def near(v, wrist=wrist):
+            p = v.co - wrist
+            return -0.24 < p.z < 0.045 and abs(p.x) < 0.10 and abs(p.y) < 0.12
+
+        bmesh.ops.delete(
+            hand, geom=[v for v in hand.verts if not near(v)], context="VERTS"
+        )
+        # Remove disconnected pants/hip fragments by connected component.
+        seed = min(hand.verts, key=lambda v: (v.co - wrist).length)
+        visited = {seed}
+        pending = [seed]
+        while pending:
+            v = pending.pop()
+            for edge in v.link_edges:
+                t = edge.other_vert(v)
+                if t not in visited:
+                    visited.add(t)
+                    pending.append(t)
+        bmesh.ops.delete(hand, geom=list(set(hand.verts) - visited), context="VERTS")
+        for v in hand.verts:
+            if s == 1:
+                local = v.co - wrist
+                closed = smooth(-local.z, 0.036, 0.132)
+                v.co.y = wrist.y + local.y * (1 - 0.47 * closed) - 0.02 * closed
+                v.co.x -= 0.013 * closed
+                v.co.y -= 0.016 * smooth(local.z, -0.006, 0.035)
+            v.co.x = wrist.x + (v.co.x - wrist.x) * (
+                1 + 0.16 * smooth(v.co.z - wrist.z, -0.055, 0.018)
+            )
+        hand.to_mesh(palm)
+        hand.free()
+        palm.update()
+        instance = bpy.data.objects.new("Hand" + side, palm)
+        col.objects.link(instance)
+        instance.modifiers.new("Hand contour", "SUBSURF").render_levels = 1
+        instance.parent = rig
+        instance.parent_type = "BONE"
+        instance.parent_bone = name
+        bpy.context.view_layer.update()
+        anchor = rig.data.bones[name].head_local
+        offset = anchor - wrist
+        instance.matrix_world = Matrix.Translation(offset)
+        if s < 0:
+            for part in list(old.objects):
+                if not part.parent or part.parent.name != "A.accessories":
+                    continue
+                if part.name.split(".")[0] in ("Tote", "Strap", "Hem", "Tag"):
+                    continue
+                prop = part.copy()
+                prop.parent = None
+                col.objects.link(prop)
+                prop.location.x += offset.x
+                prop.location.y += offset.y
+                if part.name.startswith("Rail"):
+                    prop.location.z += offset.z / 2
+                    prop.scale.z *= (prop.dimensions.z + offset.z) / prop.dimensions.z
+                if part.name.startswith("Handle"):
+                    prop.location.z += offset.z
+
+        def on_arm(v, s=s):
+            return s * v.co.x > 0.14 and (
+                s * v[tag] == 1 or s * v.co.x > seam(v.co.z) + 0.000001
+            )
+
+        region = [
+            f
+            for f in bm.faces
+            if 0.73 < f.calc_center_median().z < 0.86
+            and all(on_arm(v) for v in f.verts)
+        ]
+        edges = {e for f in region for e in f.edges}
+        verts = {v for e in edges for v in e.verts}
+        bmesh.ops.bisect_plane(
+            bm,
+            geom=[*region, *edges, *verts],
+            dist=0.000001,
+            plane_co=(0, 0, 0.802),
+            plane_no=(0, 0, 1),
+        )
+        bmesh.ops.delete(
+            bm,
+            geom=[v for v in bm.verts if 0.60 < v.co.z < 0.80199 and on_arm(v)],
+            context="VERTS",
+        )
+        holes = bmesh.ops.holes_fill(
+            bm, edges=[e for e in bm.edges if e.is_boundary], sides=0
+        )
+        for face in holes["faces"]:
+            face.material_index = 2
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
+    bpy.context.scene.collection.children.unlink(old)
+
+
+def fade_seams(obj):
+    mesh = obj.data
+    # Sleeve overlaps and baked-in fingers survive the original side projection.
+    # Reuse clean denim further down the same leg in the fitting coordinates.
+    hip = mesh.attributes.new(name="Hip", type="FLOAT", domain="POINT")
+    uv = mesh.uv_layers.new(name="Denim sample", do_init=False)
+    for loop in mesh.loops:
+        x, y, z = mesh.vertices[loop.vertex_index].co
+        uv.data[loop.index].uv = (
+            (385 + (0.092 + (y + 0.01) * 0.54) * 1042) / 1520,
+            1 - (1850 - (z - 0.19) * 1067) / 1920,
+        )
+    field = mesh.attributes.new(name="Seam fade", type="FLOAT", domain="POINT")
+    for v in mesh.vertices:
+        x, _, z = v.co
+        distance = abs(abs(x) - seam(z))
+        hip.data[v.index].value = (
+            smooth(abs(x), 0.10, 0.15)
+            * smooth(z, 0.575, 0.669)
+            * (1 - smooth(z, 0.772, 0.803))
+        )
+        field.data[v.index].value = (
+            (1 - smooth(distance, 0.007, 0.031))
+            * smooth(z, 0.779, 0.832)
+            * (1 - smooth(z, 1.16, 1.234))
+        )
+    mat = mesh.materials[0]
+    tree = mat.node_tree
+    bs = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+    link = tree.links.new
+    color = bs.inputs["Base Color"]
+    amount = tree.nodes.new("ShaderNodeAttribute")
+    amount.attribute_name = field.name
+    mix = tree.nodes.new("ShaderNodeMixRGB")
+    link(color.links[0].from_socket, mix.inputs[1])
+    link(amount.outputs["Fac"], mix.inputs[0])
+    mix.inputs[2].default_value = (0.49, 0.46, 0.41, 1)
+    den = tree.nodes.new("ShaderNodeMixRGB")
+    tex = tree.nodes.new("ShaderNodeTexImage")
+    tex.image = next(
+        n.image
+        for n in tree.nodes
+        if n.type == "TEX_IMAGE" and n.image and n.image.name.startswith("textile")
+    )
+    coord = tree.nodes.new("ShaderNodeUVMap")
+    coord.uv_map = uv.name
+    link(coord.outputs[0], tex.inputs[0])
+    patch = tree.nodes.new("ShaderNodeAttribute")
+    patch.attribute_name = hip.name
+    link(patch.outputs["Fac"], den.inputs[0])
+    link(mix.outputs[0], den.inputs[1])
+    link(tex.outputs[0], den.inputs[2])
+    link(den.outputs[0], color)
+    mesh.uv_layers.active_index = 0
+    mesh.uv_layers[0].active_render = True
+    for poly in mesh.polygons:
+        if poly.material_index:
+            poly.material_index = 2 if poly.center.z > 0.789 else 1
+    # Keep the hip inside the occluded part of the sweater hem.
+    for v in mesh.vertices:
+        x, y, z = v.co
+        if (
+            0.65 < z < 0.80
+            and abs(x) < 0.193
+            and mesh.attributes["panel"].data[v.index].value * x <= 0
+        ):
+            w = (
+                smooth(abs(x), 0.135, 0.183)
+                * smooth(z, 0.65, 0.701)
+                * (1 - smooth(z, 0.778, 0.809))
+            )
+            v.co.x *= 1 - 0.071 * w
+    for m in (mat, mesh.materials[2]):
+        shader = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        if m == mat:
+            continue
+        shader.inputs["Base Color"].default_value = (0.49, 0.46, 0.41, 1)
+        noise = m.node_tree.nodes.new("ShaderNodeTexNoise")
+        noise.inputs["Scale"].default_value = 410
+        bump = m.node_tree.nodes.new("ShaderNodeBump")
+        bump.inputs["Distance"].default_value = 0.001
+        bump.inputs["Strength"].default_value = 0.32
+        m.node_tree.links.new(noise.outputs[0], bump.inputs["Height"])
+        m.node_tree.links.new(bump.outputs[0], shader.inputs["Normal"])
+
+
+def fit(source, donor):
+    with bpy.data.libraries.load(str(source)) as (src, dst):
+        dst.objects = [n for n in src.objects if n.startswith(NAME)]
+    obj = next(o for o in dst.objects if o.type == "MESH")
+    col = bpy.data.collections.new("F traveller")
+    bpy.context.scene.collection.children.link(col)
+    for o in dst.objects:
+        col.objects.link(o)
+    bpy.context.view_layer.update()
+    transform = obj.matrix_world.copy()
+    transform.translation = (0, 0, obj.location.z)
+    obj.data.transform(transform)
+    obj.matrix_world = Matrix.Identity(4)
+    obj.name = "Traveller.surface"
+    for name, color in [
+        ("Inside denim", (0.097, 0.146, 0.20)),
+        ("Inside knit", (0.54, 0.515, 0.455)),
+        ("Inside palm", (0.49, 0.299, 0.21)),
+    ]:
+        mat = bpy.data.materials.new(name)
+        mat.diffuse_color = (*color, 1.0)
+        mat.use_nodes = True
+        shader = mat.node_tree.nodes["Principled BSDF"]
+        shader.inputs["Base Color"].default_value = (*color, 1.0)
+        shader.inputs["Roughness"].default_value = 0.76
+        obj.data.materials.append(mat)
+    for sign in (-1, 1):
+        cut(obj.data, sign, 0.595, 1.206)
+    cut(obj.data, 0, -0.01, 0.753)
+    rig = make_rig(col)
+    hands(rig, obj, col, donor)
+    fade_seams(obj)
+    bind(obj, rig)
+    for o in dst.objects:
+        if o.type == "CURVE":
+            o.parent = rig
+            o.parent_type = "BONE"
+            o.parent_bone = "head"
+            bpy.context.view_layer.update()
+            o.matrix_world = transform
+    bpy.context.view_layer.update()
+    return rig, obj, col
+
+
+def pose(rig, key):
+    for b in rig.pose.bones:
+        b.matrix_basis = Matrix.Identity(4)
+    bpy.context.view_layer.update()
+
+    def rotate(bone, axis, angle):
+        b = rig.pose.bones[bone]
+        t = Matrix.Translation(b.head)
+        b.matrix = (
+            t @ Matrix.Rotation(math.radians(angle), 4, axis) @ t.inverted() @ b.matrix
+        )
+        bpy.context.view_layer.update()
+
+    rotate("upperarm_r", "Y", 8)
+    rotate("lowerarm_r", "X", -9)
+    if key in ("gesture", "flex"):
+        rotate("head", "Z", -27)
+        rotate("upperarm_l", "Y", -42)
+        rotate("lowerarm_l", "X", -59)
+        rotate("lowerarm_l", "Y", -72)
+    if key == "flex":
+        rotate("thigh_l", "X", -34)
+        rotate("calf_l", "X", 68)
+        rotate("foot_l", "X", -34)
+    if key == "stand":
+        rotate("thigh_l", "X", -6)
+        rotate("thigh_l", "Y", -4)
+        rotate("foot_l", "X", 6)
+        rotate("foot_l", "Z", 3)
+        rotate("foot_r", "Z", 0)
+        rotate("upperarm_l", "Y", -1.5)
+        rotate("lowerarm_l", "X", -18)
+        rotate("lowerarm_l", "Y", 7)
+        rotate("hand_l", "Y", -15)
+        rotate("head", "X", 2)
+        rotate("head", "Z", 18)
+
+
+if __name__ == "__main__":
+    src, donor, out = sys.argv[sys.argv.index("--") + 1 :]
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    rig, obj, col = fit(Path(src), Path(donor))
+    print("HEIGHT", obj.dimensions[:], obj.matrix_world)
+    pose(rig, "stand")
+    shift = rig.pose.bones["hand_r"].head - rig.data.bones["hand_r"].head_local
+    for part in col.objects:
+        if part.parent or part in (rig, obj):
+            continue
+        part.location.x += shift.x
+        part.location.y += shift.y
+        if part.name.startswith("Rail"):
+            part.location.z += shift.z / 2
+            part.scale.z *= (part.dimensions.z + shift.z) / part.dimensions.z
+        if part.name.startswith("Handle"):
+            part.location.z += shift.z
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.ops.wm.save_as_mainfile(filepath=out)

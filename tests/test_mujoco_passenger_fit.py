@@ -1,0 +1,86 @@
+"""Check the local rig after a save/reload, across the three stress poses."""
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+SOURCE = Path(__file__).parents[1] / "tools/mujoco/airport_mvp"
+
+
+CHECK = """
+import bpy
+import bmesh
+import numpy as np
+import sys
+sys.path.insert(0,sys.argv[-1])
+from passenger_fit import pose
+scene=bpy.context.scene
+o=scene.objects["Traveller.surface"]
+r=scene.objects["Traveller"]
+bm=bmesh.new()
+bm.from_mesh(o.data)
+assert all(e.is_manifold for e in bm.edges)
+bm.free()
+for v in o.data.vertices:
+    assert abs(sum(g.weight for g in v.groups)-1)<1e-5
+for m in o.modifiers:
+    if m.type=='SUBSURF':m.show_viewport=False
+edges=np.array([e.vertices[:] for e in o.data.edges])
+rest=np.array([v.co for v in o.data.vertices])
+def length(a):
+    return np.linalg.norm(a[edges[:,0]]-a[edges[:,1]],axis=1)
+def mesh(obj):
+    ev=obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    return np.array([ev.matrix_world@v.co for v in ev.data.vertices])
+handle=next(a for a in scene.objects if a.name.startswith("Handle"))
+initial=None
+for name in ('stand','gesture','flex','stand'):
+    pose(r,name)
+    points=mesh(o)
+    stretch=length(points)-length(rest)
+    print(name,stretch.max(),flush=True)
+    assert np.isfinite(points).all()
+    # The original weight transfer pulled hip vertices over half a metre
+    # towards the raised wrist. Fail that regression even without rendering.
+    assert stretch.max()<.065
+    if name=="stand":
+        a=points.copy()
+        if initial is not None:assert np.allclose(a,initial,atol=1e-5)
+        initial=a
+        for sign in (-1,1):assert abs(a[sign*a[:,0]>.01,2].min())<.006
+    else:
+        assert r.pose.bones["hand_l"].head.z>1.15
+        if name=="flex":assert r.pose.bones["foot_l"].head.z>.17
+    grip=mesh(handle)
+    p=mesh(scene.objects["Hand_r"])
+    d=np.maximum(0,np.maximum(grip.min(axis=0)-p,p-grip.max(axis=0)))
+    assert np.linalg.norm(d,axis=1).min()<.005
+print("Fitted rig OK")
+"""
+
+
+def test_fitted_rig():
+    scene = os.environ.get("FITTED_RIG")
+    if not scene:
+        pytest.skip("Set FITTED_RIG to the standalone rig.blend file")
+    p = subprocess.run(
+        [
+            os.getenv("BLENDER", "blender"),
+            "-b",
+            scene,
+            "--disable-autoexec",
+            "--python-exit-code",
+            "1",
+            "--python-expr",
+            CHECK,
+            "--",
+            str(SOURCE),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert p.returncode == 0 and "Fitted rig OK" in p.stdout, (p.stdout + p.stderr)[
+        -1400:
+    ]
