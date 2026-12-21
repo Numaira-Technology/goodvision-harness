@@ -53,7 +53,7 @@ def character(path):
 def build(folder, out):
     cast = {p.stem: character(p) for p in sorted(folder.glob("*.npz"))}
     template = (WEB / "motion.html").read_text()
-    source = (WEB / "motion.js").read_text()
+    source = (WEB / "passenger.js").read_text() + (WEB / "motion.js").read_text()
     page = (
         template.replace("/* THREE */", three_script(three_archive()))
         .replace(

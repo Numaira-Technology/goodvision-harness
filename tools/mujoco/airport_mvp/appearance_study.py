@@ -80,7 +80,60 @@ def projection(obj, index):
     mesh.uv_layers[0].active_render = True
 
 
-def finish(obj, folder):
+def wrap(obj, xyz, color, plate):
+    from mathutils.bvhtree import BVHTree
+
+    # Six orthos in pairs, rear and both profiles. Mask occlusion in bind
+    # space so a sleeve never prints onto the side of the sweater.
+    mesh = obj.data
+    tree = mesh.materials[0].node_tree
+    normal = obj.matrix_world.to_3x3().normalized()
+    nx, ny, _ = np.array([normal @ v.normal for v in mesh.vertices]).T
+    x, y, z = xyz.T * (1750 / xyz[:, 2].max())
+    index = MODELS.index(obj.name)
+    bvh = BVHTree.FromPolygons(xyz, [p.vertices[:] for p in mesh.polygons])
+    for i, (horizontal, facing, direction) in enumerate(
+        [(-x, ny, (0, 1, 0)), (-y, -nx, (-1, 0, 0)), (y, nx, (1, 0, 0))]
+    ):
+        weight = smooth(facing, 0.29, 0.78)
+        if i:
+            weight *= 1 - smooth(z, 1370, 1460) * (1 - smooth(y, -85, -15))
+        if index == 1:
+            # The raised rear collar on the reference sits above the GLB neckline.
+            weight *= 1 - (1 - smooth(abs(x), 58, 102)) * smooth(z, 1440, 1475) * (
+                1 - smooth(z, 1515, 1540)
+            )
+        axis = Vector(direction)
+        for k in np.flatnonzero(weight):
+            point = Vector(xyz[k])
+            hit = bvh.ray_cast(point + axis * 0.7, -axis, 0.71)[0]
+            if hit is not None:
+                weight[k] *= 1 - float(smooth((hit - point).dot(axis), 0.003, 0.022))
+        center = 375 + 750 * index + 1500 * i
+        coords = np.stack(
+            ((center + 0.963 * horizontal) / 4500, 1 - (1850 - z) / 1920, weight),
+            axis=1,
+        )
+        attr = mesh.attributes.new(
+            name=f"Ortho{i}", type="FLOAT_VECTOR", domain="POINT"
+        )
+        attr.data.foreach_set("vector", coords.astype("f").ravel())
+        data = tree.nodes.new("ShaderNodeAttribute")
+        data.attribute_name = attr.name
+        tex = tree.nodes.new("ShaderNodeTexImage")
+        tex.image = plate
+        split = tree.nodes.new("ShaderNodeSeparateXYZ")
+        mix = tree.nodes.new("ShaderNodeMixRGB")
+        tree.links.new(data.outputs["Vector"], tex.inputs[0])
+        tree.links.new(data.outputs["Vector"], split.inputs[0])
+        tree.links.new(split.outputs["Z"], mix.inputs[0])
+        tree.links.new(color, mix.inputs[1])
+        tree.links.new(tex.outputs[0], mix.inputs[2])
+        color = mix.outputs[0]
+    return color
+
+
+def finish(obj, folder, reverse=None):
     mat = obj.data.materials[0].copy()
     obj.data.materials[0] = mat
     nodes = mat.node_tree.nodes
@@ -111,6 +164,16 @@ def finish(obj, folder):
         amount = node("Attribute")
         amount.attribute_name = key + " mix"
         colour = mix(colour, image.outputs[0], amount.outputs["Fac"])
+    if reverse:
+        mat_world = obj.matrix_world.copy()
+        mat_world.translation = (0, 0, 0)
+        xyz = np.array([mat_world @ v.co for v in obj.data.vertices])
+        xyz[:, 2] -= xyz[:, 2].min()
+        plate = bpy.data.images.load(str(reverse.resolve()), check_existing=True)
+        colour = wrap(obj, xyz, colour, plate)
+        obj["surface"] = (
+            "Portrait and textiles with visibility-masked rear and profile views"
+        )
     link(colour, bs.inputs["Base Color"])
     for k, v in [("Roughness", 0.64), ("Metallic", 0.0), ("Specular IOR Level", 0.24)]:
         for connection in list(bs.inputs[k].links):
@@ -185,7 +248,7 @@ def strands(obj, index):
     return cap
 
 
-def cast(folder):
+def cast(folder, reverse=None):
     for i, stem in enumerate(MODELS):
         bpy.ops.import_scene.gltf(filepath=str(folder / (stem + ".glb")))
         (obj,) = [v for v in bpy.context.selected_objects if v.type == "MESH"]
@@ -218,7 +281,7 @@ def cast(folder):
         if abs(obj.dimensions.z - HEIGHTS[i]) > 0.002:
             raise ValueError(f"{stem}: recheck the GLB scale and upright orientation")
         old = obj.data.materials[0]
-        finish(obj, folder)
+        finish(obj, folder, reverse)
         yield obj, old, obj.data.materials[0], hair
 
 
@@ -226,6 +289,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--reverse", type=Path)
     parser.add_argument("--samples", type=int, default=32)
     parser.add_argument("--width", type=int, default=1920)
     parser.add_argument(
@@ -258,8 +322,9 @@ def main():
     c.data.dof.use_dof = True
     c.data.dof.aperture_fstop = 5.6
     c.data.dof.focus_object = None
-    models = list(cast(args.folder.resolve()))
+    models = list(cast(args.folder.resolve(), args.reverse))
     views = {
+        "rear": ((-99.72, 41.05, 1.55), (-100.32, 37.9, 1.36), 61, 9 / 16),
         "pair": ((-101.46, 34.34, 1.51), (-100.32, 37.88, 1.29), 69, 9 / 16),
         "woman": ((-100.93, 36.66, 1.51), (-100.7, 37.96, 1.445), 78, 1),
         "man": ((-100.58, 36.45, 1.63), (-99.94, 37.75, 1.535), 85, 1),

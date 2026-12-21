@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>翔安 F 岛 · 旅客外观</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #f4f4ef;
+      color: #172e30;
+      max-width: 1760px;
+      width: 94%;
+      margin: auto;
+      font:
+        16px/1.6 -apple-system,
+        'PingFang SC',
+        sans-serif;
+    }
+    header,
+    nav,
+    footer,
+    div {
+      display: flex;
+      align-items: center;
+      gap: 0.5em;
+      flex-wrap: wrap;
+    }
+    header,
+    nav,
+    footer {
+      justify-content: space-between;
+      margin: 15px 0;
+    }
+    header {
+      border-bottom: 1px solid #c1ccc7;
+      padding-bottom: 12px;
+    }
+    b {
+      font-size: 20px;
+    }
+    b:before {
+      content: '';
+      background: #c86937;
+      border-radius: 50%;
+      display: inline-block;
+      width: 11px;
+      height: 11px;
+      margin-right: 10px;
+    }
+    small,
+    footer {
+      font-size: 14px;
+      color: #4d655f;
+    }
+    canvas {
+      background: #dadbd6;
+      display: block;
+      width: 100%;
+      height: clamp(350px, calc(100svh - 214px), 970px);
+      touch-action: none;
+      cursor: grab;
+      border-radius: 12px;
+    }
+    button {
+      padding: 7px 14px;
+      border: 1px solid #ccd4ce;
+      background: #fff;
+      border-radius: 8px;
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+    }
+    button[aria-pressed='true'] {
+      background: #155b50;
+      border-color: #155b50;
+      color: #fff;
+    }
+    @media (max-width: 660px) {
+      body {
+        font-size: 14px;
+      }
+      header,
+      nav,
+      footer {
+        margin: 8px 0;
+      }
+      button {
+        padding: 5px 10px;
+      }
+      canvas {
+        height: 54svh;
+      }
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+    #still {
+      margin: 0;
+      text-align: center;
+      background: #172322;
+      border-radius: 12px;
+      overflow: auto;
+      max-height: calc(100svh - 210px);
+    }
+    #still img {
+      width: 100%;
+      height: calc(100svh - 219px);
+      object-fit: contain;
+      vertical-align: middle;
+      cursor: zoom-in;
+    }
+    #still.zoom img {
+      width: auto;
+      height: auto;
+      cursor: zoom-out;
+    }
+    #gallery {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    @media (max-width: 780px) {
+      #still img {
+        height: auto;
+      }
+    }
+  </style>
+  <header>
+    <b>翔安 F 岛　/　旅客外观</b>
+    <div id="modes"></div>
+  </header>
+  <nav id="stills" hidden>
+    <div id="gallery"></div>
+    <small>Blender Cycles　·　出发大厅</small>
+  </nav>
+  <figure id="still" hidden><img alt="出发大厅旅客渲染" /></figure>
+  <footer id="caption" hidden><span>点击图片查看原始尺寸</span><span id="note"></span></footer>
+  <section id="interactive">
+    <nav>
+      <div id="cast"></div>
+      <div id="angle"></div>
+      <div id="motion"></div>
+    </nav>
+    <canvas aria-label="旅客实时模型"></canvas>
+    <footer><span>拖动旋转 · 滚轮缩放 · 双击复位</span><span id="status">正在载入纹理…</span></footer>
+  </section>
+  <script>
+    /* THREE */
+  </script>
+  <script>
+    const clips = CAST_PAYLOAD;
+    /* ANIMATION */
+    const gallery = STILL_PAYLOAD;
+    let pageView = Object.keys(gallery)[0] || 'live';
+    const labels = {
+      pair: '正面',
+      side: '斜侧',
+      rear: '背面',
+      low: '低机位近景',
+      patrol: '巡检广角',
+      woman: '女旅客近景',
+      man: '男旅客近景',
+      full: '全身',
+      rocket: '原版角色',
+    };
+    function switchView(key) {
+      pageView = key;
+      const live = key === 'live';
+      $('interactive').hidden = !live;
+      for (const id of ['stills', 'still', 'caption']) $(id).hidden = live;
+      if (live) resize();
+      else {
+        $('still').classList.remove('zoom');
+        const img = $('still').firstElementChild;
+        img.src = gallery[key];
+        img.alt = labels[key];
+        $('note').textContent =
+          key === 'rocket'
+            ? '原版 Rocketbox · 与正面使用相同机位'
+            : key === 'patrol'
+              ? 'Go1 · 第 13 秒机位 · 静态旅客'
+              : key === 'low'
+                ? '镜头高度 0.66 米 · 静态构图'
+                : '新版旅客 · 1.64 米与 1.78 米';
+      }
+      for (const b of document.querySelectorAll('button')) b.setAttribute('aria-pressed', b.selected());
+    }
+    const canvas = document.querySelector('canvas');
+    const renderer = new T.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    const scene = new T.Scene(),
+      camera = new T.PerspectiveCamera(27, 1, 0.03, 45);
+    scene.background = new T.Color(0xd7dcd9);
+    const lamp = new T.DirectionalLight(0xffefe1, 1.92);
+    lamp.position.set(-3, -5, 4);
+    const fill = new T.DirectionalLight(0xedf6ff, 1.24);
+    fill.position.set(3, 1, 2);
+    const ambient = new T.HemisphereLight(0xffffff, 0xdfd7d2, 1.86);
+    ambient.position.set(0, 0, 1);
+    scene.add(lamp, fill, ambient);
+    const cast = Object.keys(clips).map(person);
+    const shadow = new T.Mesh(new T.PlaneGeometry(25, 25), new T.ShadowMaterial({ opacity: 0.19 }));
+    lamp.castShadow = true;
+    lamp.shadow.mapSize.set(1536, 1536);
+    Object.assign(lamp.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2, near: 0.5, far: 15 });
+    lamp.shadow.normalBias = 0.003;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = T.PCFSoftShadowMap;
+    shadow.receiveShadow = true;
+    scene.add(shadow);
+    for (const a of cast) scene.add(a.group);
+    let selection = 0,
+      yaw = 0,
+      elevation = 0,
+      zoom = 1,
+      full = false,
+      active = false,
+      clock = 0,
+      previous = 0,
+      dirty = true;
+    function controls(id, entries) {
+      for (const [label, operation, selected] of entries) {
+        const b = document.createElement('button');
+        b.textContent = label;
+        b.onclick = () => {
+          operation();
+          dirty = true;
+        };
+        b.selected = selected;
+        $(id).append(b);
+      }
+    }
+    if (Object.keys(gallery).length) {
+      controls('modes', [
+        ['机场内渲染', () => switchView(Object.keys(gallery)[0]), () => pageView !== 'live'],
+        ['旋转 3D 模型', () => switchView('live'), () => pageView === 'live'],
+      ]);
+      controls(
+        'gallery',
+        Object.keys(gallery).map((key) => [labels[key], () => switchView(key), () => pageView === key]),
+      );
+      $('still').firstElementChild.onclick = () => $('still').classList.toggle('zoom');
+    }
+    function reset() {
+      yaw = elevation = 0;
+      zoom = 1;
+      dirty = true;
+    }
+    controls(
+      'cast',
+      ['双人', '女旅客', '男旅客'].map((label, i) => [
+        label,
+        () => {
+          selection = i;
+          reset();
+        },
+        () => selection === i,
+      ]),
+    );
+    controls(
+      'angle',
+      ['正面', '斜侧', '侧面', '背面'].map((label, i) => {
+        const angle = [0, -0.76, PI / 2, PI][i];
+        return [
+          label,
+          () => {
+            yaw = angle;
+            elevation = 0;
+          },
+          () => Math.abs(yaw - angle) < 0.01,
+        ];
+      }),
+    );
+    controls('motion', [
+      [
+        '全身',
+        () => {
+          full = !full;
+          zoom = 1;
+        },
+        () => full,
+      ],
+      [
+        '转头检查',
+        () => {
+          active = !active;
+          clock = 0;
+        },
+        () => active,
+      ],
+    ]);
+    function resize() {
+      if (pageView !== 'live') return;
+      renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+      camera.aspect = canvas.clientWidth / canvas.clientHeight;
+      camera.updateProjectionMatrix();
+      dirty = true;
+    }
+    window.onresize = resize;
+    let origin;
+    canvas.onpointerdown = (e) => {
+      canvas.setPointerCapture(e.pointerId);
+      origin = [e.clientX, e.clientY, yaw, elevation];
+    };
+    canvas.onpointermove = (e) => {
+      if (!canvas.hasPointerCapture(e.pointerId)) return;
+      yaw = origin[2] - (e.clientX - origin[0]) * 0.008;
+      elevation = clamp(origin[3] + (e.clientY - origin[1]) * 0.004, -0.28, 0.52);
+      dirty = true;
+    };
+    canvas.onwheel = (e) => {
+      e.preventDefault();
+      zoom = clamp(zoom * Math.exp(e.deltaY * 0.001), 0.55, 1.65);
+      dirty = true;
+    };
+    canvas.ondblclick = () => {
+      reset();
+      dirty = true;
+    };
+    function draw(t) {
+      for (const b of document.querySelectorAll('button')) b.setAttribute('aria-pressed', b.selected());
+      const z = full ? 0.91 : [1.365, 1.431, 1.549][selection];
+      const distance =
+        Math.max(full ? 4.33 : selection ? 1.43 : 2.11, (selection ? 1.39 : 3.14) / camera.aspect) * zoom;
+      camera.position.set(distance * sin(yaw), -distance * cos(yaw), z + distance * elevation);
+      camera.up.set(0, 0, 1);
+      camera.lookAt(0, 0, z);
+      cast.forEach((a, i) => {
+        a.sample(0);
+        a.group.visible = !selection || selection === i + 1;
+        if (!selection) a.group.position.x = (i - 0.5) * 0.694;
+        if (active) lookAround(a, (t + 0.55 * i) % 10, i ? -1 : 1);
+      });
+      renderer.render(scene, camera);
+      dirty = false;
+    }
+    function tick(ms) {
+      if (active) clock += Math.min(0.1, (ms - previous) / 1000);
+      previous = ms;
+      if (pageView === 'live' && (active || dirty)) draw(clock);
+      requestAnimationFrame(tick);
+    }
+    Promise.all(pending).then(() => {
+      switchView(pageView);
+      if (pageView === 'live') draw(0);
+      $('status').textContent = '脸和衣料使用烘焙贴图，未加载独立发丝。仅测试上身转动。';
+      window.ready = true;
+      requestAnimationFrame(tick);
+    });
+  </script>
+</html>
