@@ -101,6 +101,13 @@ def check_fixation(eye,lids,phone,glass):
     m.calc_loop_triangles()
     for side in range(2):
         mid=m.vertices[348+side*697].co
+        # In the flat projection the nasal corner protruded past the
+        # pupil. Measure both flanks, since averaging hides that defect.
+        for column in (4,36):
+            flank=m.vertices[side*697+column*17+8].co
+            assert .0025<flank.y-mid.y<.0055, (
+                side,column,"Refit the socket curvature before fitting the lids"
+            )
         origin=local @ (mid+Vector((0,.012,.0012)))
         hits=[]
         for t in m.loop_triangles:

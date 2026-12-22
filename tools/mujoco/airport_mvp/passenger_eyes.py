@@ -3,6 +3,7 @@
 import random
 from math import exp, pi, sin, sqrt
 
+import bmesh
 import bpy
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
@@ -35,6 +36,29 @@ def _fit_orbits(mesh):
         vertex.co.z += side * (
             _socket_height(x) * socket + brow * 0.0026 * (0.35 - u / 0.022)
         )
+    # Only a handful of triangles span each socket. Densify the eye
+    # region before turning the portrait toward the sides of the globe.
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+
+    def near(v):
+        x, y, z = v.co
+        return y < -0.055 and abs(orbital_offset(x)) < 0.022 and abs(z - 1.515) < 0.019
+
+    edges = [e for e in bm.edges if any(near(v) for v in e.verts)]
+    bmesh.ops.subdivide_edges(bm, edges=edges, cuts=4, use_grid_fill=True)
+    for v in bm.verts:
+        if not near(v):
+            continue
+        x, y, z = v.co
+        u = orbital_offset(x)
+        h = z - 1.515
+        weight = smooth(abs(h), 0.016, 0.005) * smooth(abs(u), 0.020, 0.010)
+        # A rounded centre with a soft falloff around the canthi.
+        target = -0.0954 + 0.0059 * (1 - exp(-((u / 0.011) ** 2))) + 0.0006 * u / 0.012
+        v.co.y += (target - y) * weight
+    bm.to_mesh(mesh)
+    bm.free()
     mesh.update()
 
 
@@ -217,10 +241,13 @@ def shade_iris(o):
     trans.convert_from = "OBJECT"
     trans.convert_to = "WORLD"
     t.links.new(n.outputs["Vector"], trans.inputs[0])
-    t.links.new(trans.outputs[0], bs.inputs["Normal"])
+    t.links.new(trans.outputs[0], bs.inputs["Coat Normal"])
+    bs.inputs["Coat Weight"].default_value = 1
+    bs.inputs["Coat IOR"].default_value = 1.376
+    bs.inputs["Coat Roughness"].default_value = 0.042
     t.links.new(mix(orig, iris, attr("Aperture", weight)), bs.inputs[0])
-    bs.inputs["Specular IOR Level"].default_value = 0.55
-    bs.inputs["Roughness"].default_value = 0.09
+    bs.inputs["Specular IOR Level"].default_value = 0.0
+    bs.inputs["Roughness"].default_value = 0.5
     aim_eyes(o)
 
 
@@ -306,7 +333,7 @@ def lid_grid(eye, side, center, sign, bvh):
                 lift = max(0.06, (0.21 + 0.3 * sqrt(1 - (1 - r) ** 2)) * edge)
                 # With the higher phone the pupil clears the bottom lid,
                 # but the old lash line still hid much of the iris.
-                j = 3.65 * q
+                j = 3.35 * q
                 direction = normal(i, j, edge)
                 p = at(i, j) - Vector((0, 0, 0.15 * s * (1 - edge) * mm))
                 p += direction * (lift * mm)

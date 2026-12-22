@@ -177,14 +177,14 @@ def wait_pose(r, key, turn):
     else:
         turn("neck_01", "X", 7)
         turn("head", "X", 11)
-        turn("head", "Z", -10)
+        turn("head", "Z", -4)
         turn("head", "Y", 8)
         solve(
             b,
             "upperarm_l",
             "lowerarm_l",
             "hand_l",
-            (0.106, -0.34, 1.207),
+            (0.148, -0.34, 1.207),
             (0.64, 0, -1),
         )
 
@@ -195,7 +195,7 @@ def wait_pose(r, key, turn):
         # Keep the screen normal facing the eyes after raising the wrist.
         c = 0.61
         s = math.sqrt(1 - c * c)
-        world = Matrix.Rotation(0.18, 4, "Z") @ orient(
+        world = Matrix.Rotation(0.30, 4, "Z") @ orient(
             (-1, 0, 0), (0, -c, s), (0, s, c)
         )
         basis = (world @ frame.inverted()).to_quaternion().to_matrix().to_4x4()
