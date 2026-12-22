@@ -128,6 +128,17 @@ def phone_details(out):
     )
 
 
+TERMINAL_VIEWS = {
+    "face": ((0.22, -1.06, 1.51), (0, -0.026, 1.47), 72, 1280, 1160),
+    "full": ((0.42, -2.74, 1.34), (-0.13, 0, 0.89), 47, 1056, 1440),
+    "low": ((-0.79, -2.4, 0.66), (-0.11, 0, 0.864), 29, 1600, 1120),
+    "hall": ((-1.45, -6.8, 1.49), (-0.12, 0, 1.08), 48, 1920, 1080),
+    "side": ((2.56, -0.46, 1.42), (-0.03, 0, 0.89), 44, 1000, 1380),
+    "rear": ((-0.64, 2.62, 1.47), (-0.11, 0, 0.89), 44, 1000, 1380),
+    "flex": ((0.25, -2.85, 1.26), (0, 0, 0.89), 49, 1140, 1430),
+}
+
+
 def terminal(out, source, baseline, views):
     s = setup(16)
     with bpy.data.libraries.load(str(source)) as (_, dst):
@@ -146,15 +157,6 @@ def terminal(out, source, baseline, views):
     before.instance_type = "COLLECTION"
     before.instance_collection = dst.collections[0]
     s.collection.objects.link(before)
-    viewspec = {
-        "face": ((0.22, -1.06, 1.51), (0, -0.026, 1.47), 72, 1280, 1160),
-        "full": ((0.42, -2.74, 1.34), (-0.13, 0, 0.89), 47, 1056, 1440),
-        "low": ((-0.79, -2.4, 0.66), (-0.11, 0, 0.864), 29, 1600, 1120),
-        "hall": ((-1.45, -6.8, 1.49), (-0.12, 0, 1.08), 48, 1920, 1080),
-        "side": ((2.56, -0.46, 1.42), (-0.03, 0, 0.89), 44, 1000, 1380),
-        "rear": ((-0.64, 2.62, 1.47), (-0.11, 0, 0.89), 44, 1000, 1380),
-        "flex": ((0.25, -2.85, 1.26), (0, 0, 0.89), 49, 1140, 1430),
-    }
     variants = {
         "sign": ("full", "sign"),
         "glance": ("full", "glance"),
@@ -170,7 +172,7 @@ def terminal(out, source, baseline, views):
         mode = key.removeprefix("old-")
         lens_key, stance = variants.get(mode, (mode, "stand"))
         pose(rig, stance)
-        eye, target, lens, w, h = viewspec[lens_key]
+        eye, target, lens, w, h = TERMINAL_VIEWS[lens_key]
         shot(
             s,
             out / (key + ".png"),
