@@ -304,7 +304,9 @@ def lid_grid(eye, side, center, sign, bvh):
                 q = sin(s * pi / 2)
                 r = min(1.0, (1 - q) / 0.3)
                 lift = max(0.06, (0.21 + 0.3 * sqrt(1 - (1 - r) ** 2)) * edge)
-                j = 5.55 * q
+                # With the higher phone the pupil clears the bottom lid,
+                # but the old lash line still hid much of the iris.
+                j = 3.65 * q
                 direction = normal(i, j, edge)
                 p = at(i, j) - Vector((0, 0, 0.15 * s * (1 - edge) * mm))
                 p += direction * (lift * mm)

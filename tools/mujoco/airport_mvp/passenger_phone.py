@@ -222,6 +222,9 @@ def itinerary(mesh):
     bs = tree.nodes.get("Principled BSDF")
     texture = tree.nodes.new("ShaderNodeTexImage")
     texture.image = image
+    # The glass includes the bezel, so its outer UVs run beyond the
+    # active display. Repeating the itinerary makes the frame light up.
+    texture.extension = "CLIP"
     tree.links.new(texture.outputs["Color"], bs.inputs["Emission Color"])
     bs.inputs["Emission Strength"].default_value = 0.66
     bs.inputs["Coat Weight"].default_value = 0

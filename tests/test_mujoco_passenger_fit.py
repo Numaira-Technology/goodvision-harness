@@ -91,7 +91,7 @@ def check_grip(hand, handle, graph, name):
     assert max(nearest.values())<.001, (name,"Seat all five fingers",nearest)
     return np.array(points)
 
-def check_fixation(eye,phone,glass):
+def check_fixation(eye,lids,phone,glass):
     # Reconstruct both sightlines from the actual UV triangles, independent
     # of the rig's aiming function. Matching vergence alone can miss the screen.
     m=eye.data
@@ -119,6 +119,10 @@ def check_fixation(eye,phone,glass):
         hit=hits[0]
         gap=hit.z-np.interp(hit.x,*zip(*rim))
         assert gap>.0017, (side,gap,"Raise the phone or adjust the neck pitch")
+        upper=sorted((v.co.x,v.co.z)
+                     for v in lids.data.vertices[:][side*779+18:(side+1)*779:19])
+        margin=np.interp(hit.x,*zip(*upper))-hit.z
+        assert .0032<margin<.0044, (side,margin,"Refit the upper eyelid")
         ok,point,_,index=phone.ray_cast(origin,local @ hit-origin)
         assert ok and index==glass.index and (point-glass.center).length<.003,side
 
@@ -369,7 +373,9 @@ glass=[p for p in phone.data.polygons
        if phone.data.materials[p.material_index]==display]
 assert len(glass)==1 and glass[0].normal.z>.999
 bs=display.node_tree.nodes["Principled BSDF"]
-image=bs.inputs["Emission Color"].links[0].from_node.image
+display_tex=bs.inputs["Emission Color"].links[0].from_node
+assert display_tex.extension=="CLIP", "Keep the display off the bezel"
+image=display_tex.image
 assert image.packed_file and phone.data.uv_layers.active.name=="Display"
 pixels=np.array(image.pixels[:]).reshape(-1,4)
 assert (pixels[:,0]>.45).sum()>2000, "Check Blender CJK glyphs and image packing"
@@ -482,7 +488,7 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
         straight=uv
         rest_normals=normals
     if name=="phone":
-        check_fixation(eye,phone,glass[0])
+        check_fixation(eye,lids,phone,glass[0])
         # The drawn lash line used to slide through the cornea. Inspect
         # the roots of the actual lowered shape against the moving lid.
         edge_points=[v.co for v in lids.data.vertices[:][18::19]]
@@ -499,7 +505,9 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
             top=eye.data.vertices[column*17].co
             bottom=eye.data.vertices[column*17+16].co
             edge=lids.data.vertices[column*19+18].co
-            assert .32 < (top.z-edge.z)/(top.z-bottom.z) < .55
+            assert .18 < (top.z-edge.z)/(top.z-bottom.z) < .30, (
+                "Lower the reading lid without hiding the pupil at eye height"
+            )
             # Test in bind space. Lower rims recessed by over 4 mm
             # occluded the iris once the passenger tilted her head.
             assert abs(bottom.y-top.y)<.003, "Refit the socket before projection"
