@@ -1,0 +1,184 @@
+# MuJoCo airport patrol: synthetic data
+
+A robot dog (Unitree Go1, camera 0.66 m up) patrols an airport departure hall
+with walking and queuing people and three staged events: a fall, a fight and a
+person holding a knife. MuJoCo walks the robot and renders its camera on a
+laptop; rays label when each event is visible. The output feeds the event
+detectors.
+
+What we build and why is in
+[sim-synthetic-data-20261206.md](../../../docs/architecture/sim-synthetic-data-20261206.md):
+the background only has to be recognisable; the effort goes to the camera
+model, the people and the event motion; scenes are modular assets placed by
+rules and varied within plausible ranges. The world recording's format is in
+[sim-world-format-20261205.md](../../../docs/architecture/sim-world-format-20261205.md).
+
+## Produce a dataset
+
+```sh
+python -m pip install '.[sim]'          # Python 3.12 (Filament needs it)
+python tools/mujoco/airport_mvp/produce.py --out outputs/mujoco/dataset \
+  --layouts generated --seeds 0-19 --mode train --jobs 4
+```
+
+Each clip lands in `<out>/<layout>-<seed>/run/` (`walk.mp4`, `labels.json`,
+`event-visibility.csv`, `camera-trace.csv`, `result.json`), and
+`<out>/manifest.jsonl` gets a line per clip with its events and the variation
+it was drawn with. `--mode demo` keeps the site as it looks and the camera
+ideal. A clip is reused only when its saved request (including mode and
+labels-only versus video), pipeline source fingerprint, and required artifacts
+match. Older or incomplete caches are regenerated. Labels-only manifest entries
+have `clip: null` rather than advertising a video that was not rendered.
+The first run downloads the Go1 model and policy, the floor texture and the
+screen font, each at a pinned SHA-256, into `outputs/mujoco/assets/`.
+
+## Pipeline
+
+| Step | Module | Writes |
+| --- | --- | --- |
+| Layout | `layouts/generated.py` (seeded), built from `assets/` | `layout.json`: every part with its semantic class and material; lights |
+| Scenario | `scenario.py`, `people.py`, `variation.py`, `lighting.py` | `route.json`, `people.json`, `events.json`, `scene.json` (with the variation) |
+| Robot | `walk_robot.py` | `go1/robot-trace.csv`: camera pose every 20 ms |
+| World | `record_world.py`, `world.py`, `usd_schema/` | `world.usdc`: OpenUSD recording of geometry, people, camera and events over time |
+| Render | `render_route.py` (`mjcf/`, `sensor.py`) | `walk.mp4` through the camera model, `result.json` |
+| Labels | `labels.py` | `labels.json`, `event-visibility.csv` |
+
+Run the steps one by one for a single clip:
+
+```sh
+T=outputs/mujoco/terminal-7
+python tools/mujoco/airport_mvp/scenario.py --seed 7 --out $T   # --vary for training
+python tools/mujoco/airport_mvp/walk_robot.py $T/route.json --out $T/go1
+python tools/mujoco/airport_mvp/record_world.py $T --trace $T/go1/robot-trace.csv
+python tools/mujoco/airport_mvp/render_route.py $T/world.usdc --out $T/run --sensor $T/scene.json
+python tools/mujoco/airport_mvp/render_route.py $T/world.usdc --plan --cut-z 6 --out $T/plan
+```
+
+`--labels-only` skips the video; `record_world.py --no-textures` skips the
+downloads and `--no-people` the people (the bare scene, for judging it
+against photos); leaving out `--trace` glides the camera along the route
+without a gait. Axes: +X along the hall, +Y from the landside facade toward
+airside, +Z up, metres.
+
+## Assets and layouts
+
+An asset is built once in its own frame and placed with a
+`Pose(x, y, z, heading_deg)`. It makes its parts through `assets.Builder`
+(`box`, `cylinder`, `ellipsoid`, `strut`, `downlight`), and every part declares its
+semantic class (`cls=`). The hall refuses a class that is not in
+`hall.SEMANTIC_CLASSES`, so labels never guess a class from a name. An asset's
+dimensions and options are a spec dataclass and its colours a looks dataclass,
+e.g. `CheckinIsland` (counters, queue maze, optional head `Pod` and LED
+`Ring`, kiosks) with `IslandLooks`.
+
+- `assets/` holds the elements a hall is built from, each with a spec
+  dataclass whose defaults are Xiang'an T1's
+  (`xiangan-t1-survey-20261205.md`, the customer's hall): the check-in
+  island (`checkin.py`) and the tree column (`tree_column.py`). A layout
+  says only which, with what spec, at which `Pose`.
+- `layouts/generated.py` places the island and tree column assets in a
+  seeded hall.
+  Per seed it draws the island count (4-6), counter pitch (2.0-2.4 m), queue
+  depth (4.5-7 m), aisle width, head pod and ring, zones and columns. The
+  ranges come from eleven Chinese terminals and planning guidance
+  (`terminal-survey-20261204.md`).
+
+Photos and videos are only a reference for measuring: they stay out of the
+repo and out of training data.
+
+## Variation and camera model
+
+`variation.py` draws what any layout may vary for a training clip:
+- the palette and the luminaires' colour temperature;
+- luminaire and daylight levels;
+- crowd density;
+- camera height (0.60-0.72 m) and pitch (8-20 degrees);
+- the sensor.
+
+`variation.DEMO` keeps the site as it looks. `lighting.py` sizes the
+luminaires so the hall as designed meets GB 50034-2013: 200 lx on a departure
+hall's floor, uniformity of at least 0.40. By the lumen method, counting the
+scene's own fittings (an island's ring downlights), so the ceiling grid gives
+only what they leave.
+
+Filament renders the luminaires in their colour temperature, white-balanced
+to their median as a camera would, and each reaches as far as it still puts
+5 lx on a surface. The sun casts shadows, and glass casts none, so daylight
+comes in through the skylights, dimmed by the glazing's transmittance (0.5).
+`lighting.Daylight` is the one model of the outdoors: the sun, a CIE
+overcast sky and the paving. Materials describe glazing as glass only;
+since Filament draws nothing outside, `mjcf/looks.py` makes facades and
+skylights glow as the outdoors through them (by day about 1000 and 3000
+cd/m2), so they follow the daylight's variation and never read black.
+
+Filament draws no light between surfaces; a uniform image light stands in
+for it, at an assumed 60 lx on every surface. The exposure is metered on the
+floor: Filament's default camera is set for 80,000 lx of sunlight, so the
+hall needs log2(80,000 / (200 lx + 60 lx)) more. Emission is calibrated (1 = 21,500 cd/m2, scaled
+by opacity), as is the image light (1 = 3.9 lx). Tone mapping is Khronos PBR
+Neutral. These choices live in `mjcf/` (Filament's measured units in
+`mjcf/filament.py`, materials and glows in `mjcf/looks.py`, lights in
+`mjcf/lights.py`); `tests/test_mujoco_world.py` and
+`tests/test_mujoco_render.py` hold them.
+
+`sensor.py` applies the sensor to each rendered frame before encoding:
+- exposure, white balance and vignetting;
+- defocus and motion blur;
+- shot noise;
+- the H.264 rate factor.
+
+None of these moves a pixel, so the ray-cast labels stay exact. Lens
+distortion waits until it can be applied to the label projection as well.
+All ranges are assumptions until they are calibrated on the robot's real
+videos (robot41).
+
+## People and events
+
+People are an eleven-joint skeleton (`people.SKELETON`). A `people.Body`
+dresses it; today that is capsule, sphere and box proxies. A `people.Motion`
+moves it; today that is scripted walk, stand and event curves.
+`record_world.py` writes both as UsdSkel. Skinned bodies and motion capture
+plug into these two interfaces once their licences are cleared.
+
+Walkers loop beside the patrol corridors; others stand at counters or in
+queue mazes. Each event gets its own straight stretch of the patrol, sits
+1.6-2.5 m off the robot's line, and starts when the robot is 8 m away:
+- **fall**: a person tips over in 1 s and stays down;
+- **fight**: two people lunge and punch for 8 s;
+- **weapon**: a person holds a 24 cm knife.
+
+`--events fall,fight` stages a subset and `--events none` stages none.
+
+## Robot and labels
+
+`walk_robot.py` walks a Go1 (MuJoCo Menagerie, BSD-3-Clause) along the route
+with the joystick policy from [MuJoCo Playground](https://playground.mujoco.org/)
+(ONNX, Apache-2.0). Both are downloaded by `fetch_go1.py`. Every 50 Hz step
+it commands the velocity that keeps the robot on the route's clock, and it
+stops if the robot falls or strays more than 0.3 m.
+
+`labels.py` projects key points on the event people's limbs and casts a
+MuJoCo ray to each. An event is visible when at least 30 % of its points are
+unoccluded and their box is at least 24 px. Labels need no OpenGL.
+
+## Tests
+
+| File | Checks |
+| --- | --- |
+| `test_mujoco_terminal.py` | For generated and varied seeds: the route keeps 0.5 m from obstacles; people clear obstacles, the robot and each other; events are under way and off the line when the robot passes; counters, queues and aisles are in the measured ranges; the lighting meets GB 50034 as designed; the same seed gives the same output |
+| `test_mujoco_assets.py` | Every asset is the same wherever it stands, an island however it turns; every island variant keeps its parts on it; a tree column mirrors; unknown classes are refused |
+| `test_mujoco_sensor.py` | The camera model's effects, and that variations and noise reproduce from their seeds |
+| `test_mujoco_world.py` | `world.usdc` round trip: classes, places, sizes, events, camera and every joint angle match; validation refuses missing labels |
+| `test_mujoco_screens.py` | Screen pictures wrap and read correctly |
+| `test_mujoco_labels.py`, `test_mujoco_gait.py`, `test_mujoco_render.py` | Labels on small worlds and staged events; the Go1 holds the route; both renderers draw the floor ahead (needs the `sim` extra, the Go1 files and OpenGL; skip otherwise) |
+
+Text files are UTF-8: every `open`, `read_text`, `write_text` and
+`subprocess.run(text=True)` here names `encoding="utf-8"`, since Windows reads
+text as cp1252 by default. CI runs the sim tests with an `EncodingWarning` as
+an error, which a call without an encoding raises on any OS; run them the same
+way locally:
+
+```sh
+PYTHONWARNDEFAULTENCODING=1 PYTHONWARNINGS=error::EncodingWarning \
+  python -m pytest tests/test_mujoco_*.py
+```
