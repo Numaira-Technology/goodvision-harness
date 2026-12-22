@@ -710,11 +710,12 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
             screen_normal=np.array(phone.matrix_world.to_3x3())[:,2]
             direction=mesh(eye).mean(axis=0)-np.array(phone.matrix_world.translation)
             assert direction @ screen_normal > .9*np.linalg.norm(direction)
-            # Lifting the phone alone looked fine in front but increased the
-            # bend to 69 degrees in profile. Keep the elbow in the IK solve.
+            # Pulling only the elbow in made the profile worse (54 degrees).
+            # Check the hand and forearm together, independent of the camera.
             forearm=r.pose.bones["lowerarm_l"]
             bend=np.degrees(forearm.vector.angle(r.pose.bones["hand_l"].vector))
-            assert bend<46, (bend,"Move the elbow out to relax the reading wrist")
+            assert bend<25, (bend,"Roll the screen to align hand and forearm")
+            assert forearm.head.x<.19, "Relax the elbow while holding the phone"
             distance=np.linalg.norm(direction)
             assert .27<distance<.42, (distance,"Move the screen along the gaze line")
     elif name=="sign":

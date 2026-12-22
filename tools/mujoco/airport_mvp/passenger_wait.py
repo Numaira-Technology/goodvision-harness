@@ -7,6 +7,22 @@ from mathutils import Matrix, Vector
 from passenger_phone import build_phone
 
 
+def phone_frame():
+    return (
+        Matrix(
+            (
+                (-0.32924, -0.02215, -0.94396),
+                (-0.11190, -0.99176, 0.06230),
+                (-0.93757, 0.12615, 0.32405),
+            )
+        )
+        .transposed()
+        .to_quaternion()
+        .to_matrix()
+        .to_4x4()
+    )
+
+
 def fit_phone(collection, rig):
     surface = collection.objects["Traveller.surface"]
     surface.shape_key_add(name="Basis")
@@ -35,19 +51,7 @@ def fit_phone(collection, rig):
         grasp.data[v.index].co += 0.015 * w * Vector((-0.893, 0, 0.45))
     # Fitted against the palm and fingertip surfaces in the donor's rest frame.
     b = rig.pose.bones["hand_l"]
-    f = (
-        Matrix(
-            (
-                (-0.32924, -0.02215, -0.94396),
-                (-0.11190, -0.99176, 0.06230),
-                (-0.93757, 0.12615, 0.32405),
-            )
-        )
-        .transposed()
-        .to_quaternion()
-        .to_matrix()
-        .to_4x4()
-    )
+    f = phone_frame()
     f.translation = b.bone.head_local + Vector((-0.05786, -0.06303, -0.09578))
     phone = build_phone(
         collection,
@@ -184,22 +188,26 @@ def wait_pose(r, key, turn):
             "upperarm_l",
             "lowerarm_l",
             "hand_l",
-            (0.148, -0.34, 1.207),
-            (0.64, 0, -1),
+            (0.121, -0.329, 1.145),
+            (0.44, 0, -1),
         )
 
         def orient(x, y, z):
             return Matrix((x, y, z)).transposed().to_4x4()
 
         frame = orient((-0.45, 0, -0.893), (0, -1, 0), (-0.893, 0, 0.45))
-        # Keep the screen normal facing the eyes after raising the wrist.
+        # Keep the screen normal facing the eyes as the elbow comes in.
         c = 0.61
         s = math.sqrt(1 - c * c)
-        world = Matrix.Rotation(0.30, 4, "Z") @ orient(
+        world = Matrix.Rotation(0.46, 4, "Z") @ orient(
             (-1, 0, 0), (0, -c, s), (0, s, c)
         )
         basis = (world @ frame.inverted()).to_quaternion().to_matrix().to_4x4()
-        m = basis @ b["hand_l"].bone.matrix_local
+        # Roll in the plane of the display so the knuckles follow the
+        # forearm without turning the screen away from the passenger.
+        normal = (basis @ phone_frame()).col[2].xyz
+        roll = Matrix.Rotation(0.28, 4, normal)
+        m = roll @ basis @ b["hand_l"].bone.matrix_local
         m.translation = b["hand_l"].head
         b["hand_l"].matrix = m
         update()
