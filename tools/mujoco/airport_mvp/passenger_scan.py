@@ -157,6 +157,19 @@ def reading_pose(rig, *, turn=0, raise_arm=0, bend=0):
         update()
 
 
+def hide_reader(rig):
+    # The surface, hair and knit follow the armature via modifiers.
+    # They are independent roots, just like the pieces of the suitcase.
+    members = list(rig.users_collection[0].objects)
+    roots = [o for o in members if o.parent is None]
+    for root in roots:
+        if root == rig or root.find_armature() == rig:
+            for part in (root, *root.children_recursive):
+                part.hide_render = True
+                part.hide_set(True)
+    return [o for o in roots if not o.hide_render]
+
+
 def replace_reader(folder, *, bind=False):
     import bpy
     from mathutils import Matrix, Vector
@@ -166,21 +179,16 @@ def replace_reader(folder, *, bind=False):
     if rig.hide_render:
         raise ValueError("Load a fresh F-phone scene for each comparison")
     origin = rig.matrix_world.translation.copy()
+    parts = hide_reader(rig)
     obj = import_scan(folder, origin)
-    # The prop meshes are independent roots. Prefix matching Hand also
-    # caught Handle, leaving two exposed rods on the reference suitcase.
-    for ob in [rig, *rig.children_recursive]:
-        ob.hide_render = True
-        ob.hide_set(True)
     offset = Vector((0, -0.18, 0))
     mirror = (
         Matrix.Translation(origin + offset)
         @ Matrix.Rotation(math.pi, 4, "Z")
         @ Matrix.Translation(-origin)
     )
-    for part in rig.users_collection[0].objects:
-        if part.parent is None and part != rig and part != obj:
-            part.matrix_world = mirror @ part.matrix_world
+    for part in parts:
+        part.matrix_world = mirror @ part.matrix_world
     return obj, bind_reading(obj) if bind else None
 
 

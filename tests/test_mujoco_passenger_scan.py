@@ -48,6 +48,10 @@ scene=bpy.context.scene
 obj,rig=replace_reader(Path(os.environ["HSR_READER"]),bind=True)
 assert scene.objects["Traveller"].hide_render
 parts=scene.objects["Traveller"].users_collection[0].objects
+for part in parts:
+    if part.name.startswith(("Traveller","Hand_","Phone")):
+        assert part.hide_render,part.name
+assert not obj.hide_render
 handles=[o for o in parts if o.name.split(".")[0]=="Handle"]
 assert len(handles)==1 and not handles[0].hide_render
 key_reading_checks(scene,rig)
