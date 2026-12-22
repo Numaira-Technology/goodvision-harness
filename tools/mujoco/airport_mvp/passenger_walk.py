@@ -88,7 +88,7 @@ def extract(fbx, dest):
             for s in "lr":
                 d = at(f"{s.upper()} {b}") - at(f"{s.upper()} {a}")
                 clip[f"{limb}_{s}"].append((d / np.linalg.norm(d)).tolist())
-    dest.write_text(json.dumps(clip))
+    dest.write_text(json.dumps(clip), encoding="utf-8")
     print("CLIP", len(clip["pelvis_z"]), "frames")
 
 
@@ -363,7 +363,11 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     perform(
-        json.loads(args.clip.read_text()), out, args.samples, args.scale, args.frames
+        json.loads(args.clip.read_text(encoding="utf-8")),
+        out,
+        args.samples,
+        args.scale,
+        args.frames,
     )
 
 

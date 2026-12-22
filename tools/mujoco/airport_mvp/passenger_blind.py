@@ -158,9 +158,9 @@ def build(spec, base, out, seed=None):
 <button type="button" id="open">揭晓方案名</button><pre id="result"></pre></div>
 <div id="after" hidden>{"".join(after)}</div>
 </main><script>{SCRIPT}</script></body></html>"""
-    (out / "index.html").write_text(page)
+    (out / "index.html").write_text(page, encoding="utf-8")
 
 
 if __name__ == "__main__":
     spec_path, folder = Path(sys.argv[1]), Path(sys.argv[2])
-    build(json.loads(spec_path.read_text()), spec_path.parent, folder)
+    build(json.loads(spec_path.read_text(encoding="utf-8")), spec_path.parent, folder)

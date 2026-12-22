@@ -168,14 +168,16 @@ def test_blind_page_hides_the_routes(tmp_path):
         "after": [{"title": "Notes", "text": ["Defects"]}],
     }
     blind["build"](spec, tmp_path, tmp_path / "out", seed=1)
-    page = (tmp_path / "out/index.html").read_text()
+    page = (tmp_path / "out/index.html").read_text(encoding="utf-8")
     assert "rig" not in page and "repaint" not in page
     used = re.findall(r"media/[0-9a-f]+\.mp4", page)
     assert len(used) == 2 and all((tmp_path / "out" / u).is_file() for u in used)
     sealed = re.search(r'data-sealed="([^"]+)"', page)[1]
     answers = json.loads(base64.b64decode(sealed))["0"]
     for slot, path in zip("AB", used, strict=True):
-        assert (tmp_path / "out" / path).read_text() == f"{answers[slot]}-walk.mp4"
+        assert (tmp_path / "out" / path).read_text(
+            encoding="utf-8"
+        ) == f"{answers[slot]}-walk.mp4"
 
 
 @pytest.mark.skipif(
@@ -199,6 +201,7 @@ def test_queue_stands_clear_and_on_the_floor(tmp_path):
         ],
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
     assert run.returncode == 0, run.stdout[-2000:] + run.stderr[-2000:]
     assert "CONTACTS []" in run.stdout
@@ -227,6 +230,7 @@ def test_walk_does_not_skate(tmp_path):
         ],
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
     assert run.returncode == 0, run.stdout[-2000:] + run.stderr[-2000:]
     line = next(x for x in run.stdout.splitlines() if x.startswith("SPEED"))

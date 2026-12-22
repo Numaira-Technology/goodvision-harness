@@ -247,6 +247,9 @@ def paint(model, work, out, control, steps, count, seed, strength, guidance):
     fill = {"mask": np.full_like(video, 128), "depth": np.stack([depth] * 3, -1)}
     video = np.where(mask[..., None], fill[control], video).astype(np.uint8)
     device = "cuda" if torch.cuda.is_available() else "mps"
+    # The scheduler solves a small system from step three on. cuSOLVER needs its
+    # own memory for that, and by then the model has taken all of it.
+    torch.linalg.solve(torch.eye(2, device=device), torch.ones(2, device=device))
     vae = AutoencoderKLWan.from_pretrained(
         model, subfolder="vae", torch_dtype=torch.float32
     )
@@ -283,7 +286,7 @@ def paint(model, work, out, control, steps, count, seed, strength, guidance):
     note["seconds"] = round(time.time() - start)
     if device == "cuda":
         note["vram_gb"] = round(torch.cuda.max_memory_allocated() / 1e9, 2)
-    (out / "run.json").write_text(json.dumps(note, indent=2))
+    (out / "run.json").write_text(json.dumps(note, indent=2), encoding="utf-8")
     print("PAINTED", note)
 
 
