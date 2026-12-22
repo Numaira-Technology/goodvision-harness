@@ -10,6 +10,7 @@ import pytest
 SOURCE = Path(__file__).parents[1] / "tools/mujoco/airport_mvp"
 queue = runpy.run_path(str(SOURCE / "passenger_queue.py"))
 walk = runpy.run_path(str(SOURCE / "passenger_walk.py"))
+repaint = runpy.run_path(str(SOURCE / "passenger_repaint.py"))
 
 
 def test_floor_patch_is_trimmed_below_the_shoes():
@@ -93,6 +94,51 @@ def test_walk_clip_loops():
     first, later = (walk["sample"](clip, t) for t in (0.05, 0.05 + 3 / 30))
     assert first["pelvis_z"] == pytest.approx(1.5)
     assert later["pelvis_z"] == pytest.approx(first["pelvis_z"])
+
+
+def test_crop_follows_an_approaching_passenger():
+    distance = np.linspace(6.8, 2.7, 65)
+    tall = 2800 / distance
+    step = 6 * np.sin(np.arange(65))
+    boxes = np.stack([340 - tall * 0.2, 640 - tall / 2, 340 + tall * 0.2], axis=1)
+    boxes = np.column_stack([boxes, 640 + tall / 2 + step])
+    windows = repaint["follow_windows"](boxes, (720, 1248))
+    assert np.all(windows[:, :2] <= boxes[:, :2])
+    assert np.all(windows[:, 2:] >= boxes[:, 2:])
+    assert windows.min() >= 0 and windows[:, 3].max() <= 1248
+    shape = (windows[:, 2] - windows[:, 0]) / (windows[:, 3] - windows[:, 1])
+    np.testing.assert_allclose(shape, 480 / 832)
+    # The hall must not shake with her steps.
+    assert np.abs(np.diff(windows, 2, axis=0)).max() < 3
+
+
+def test_crop_and_paste_agree():
+    y, x = np.mgrid[0:120, 0:90].astype(float)
+    image = np.stack([x, y, x + y], -1)
+    window = (20, 30, 60, 100)
+    crop = repaint["resample"](image, window, (80, 140))
+    back = repaint["resample"](crop, (-40, -60, 140, 180), (90, 120))
+    np.testing.assert_allclose(back[32:98, 22:58], image[32:98, 22:58], atol=0.3)
+
+
+def test_seam_lies_inside_the_generated_area():
+    mask = np.zeros((60, 60), bool)
+    mask[20:40, 20:40] = True
+    assert repaint["grow"](mask, 3).sum() == 26 * 26
+    weight = repaint["soft_edge"](mask, 5)
+    assert weight[30, 30] == 1
+    assert weight[~mask].max() == 0
+    assert 0 < weight[30, 21] < weight[30, 24]
+
+
+def test_swinging_foot_does_not_dim_the_body():
+    mask = np.ones((40, 20), bool)
+    body = np.full((40, 20), 4.0)
+    swinging = body.copy()
+    swinging[36:] = 3.4
+    still, moved = (repaint["near_depth"](z, mask) for z in (body, swinging))
+    np.testing.assert_allclose(still[:36], moved[:36])
+    assert moved[38, 5] > moved[10, 5]
 
 
 @pytest.mark.skipif(
