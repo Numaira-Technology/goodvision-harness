@@ -6,7 +6,7 @@ describes an invented person: the scans show real people, and generating one of
 them walking through a named airport would show something they never did.
 
     python passenger_repaint.py prepare FRAMES WORK      # Blender's Python
-    python passenger_repaint.py describe MODEL WORK      # about 12 GB of RAM
+    python passenger_repaint.py describe MODEL WORK      # 12 GB, RAM plus GPU
     python passenger_repaint.py paint MODEL WORK OUT     # 8 GB GPU
     python passenger_repaint.py restore FRAMES WORK OUT  # Blender's Python
 
@@ -190,8 +190,12 @@ def describe(model, work):
     from transformers import AutoTokenizer, UMT5EncoderModel
 
     tokens = AutoTokenizer.from_pretrained(model / "tokenizer")
+    split = {}
+    if torch.cuda.is_available():
+        # 11 GB of weights: more than the GPU holds, and nearly all of the RAM.
+        split = {"device_map": "auto", "max_memory": {0: "6GiB", "cpu": "9GiB"}}
     encoder = UMT5EncoderModel.from_pretrained(
-        model / "text_encoder", dtype=torch.bfloat16
+        model / "text_encoder", dtype=torch.bfloat16, **split
     ).eval()
     out = {}
     for name, text in (("prompt", PROMPT), ("negative", NEGATIVE)):
@@ -204,7 +208,9 @@ def describe(model, work):
             return_tensors="pt",
         )
         with torch.no_grad():
+            batch = batch.to(encoder.device)
             state = encoder(batch.input_ids, batch.attention_mask).last_hidden_state
+        state = state.cpu()
         # Wan pads with zeros, not with the encoder's output for padding.
         length = int(batch.attention_mask.sum())
         state[:, length:] = 0

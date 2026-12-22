@@ -1,5 +1,8 @@
+import base64
+import json
 import math
 import os
+import re
 import runpy
 import subprocess
 from pathlib import Path
@@ -11,6 +14,7 @@ SOURCE = Path(__file__).parents[1] / "tools/mujoco/airport_mvp"
 queue = runpy.run_path(str(SOURCE / "passenger_queue.py"))
 walk = runpy.run_path(str(SOURCE / "passenger_walk.py"))
 repaint = runpy.run_path(str(SOURCE / "passenger_repaint.py"))
+blind = runpy.run_path(str(SOURCE / "passenger_blind.py"))
 
 
 def test_floor_patch_is_trimmed_below_the_shoes():
@@ -139,6 +143,32 @@ def test_swinging_foot_does_not_dim_the_body():
     still, moved = (repaint["near_depth"](z, mask) for z in (body, swinging))
     np.testing.assert_allclose(still[:36], moved[:36])
     assert moved[38, 5] > moved[10, 5]
+
+
+def test_blind_page_hides_the_routes(tmp_path):
+    for name in ("rig-walk.mp4", "repaint-walk.mp4"):
+        (tmp_path / name).write_bytes(name.encode())
+    spec = {
+        "title": "T",
+        "intro": "I",
+        "rounds": [
+            {
+                "title": "Walk",
+                "question": "Q",
+                "candidates": {"rig": "rig-walk.mp4", "repaint": "repaint-walk.mp4"},
+            }
+        ],
+        "after": [{"title": "Notes", "text": ["Defects"]}],
+    }
+    blind["build"](spec, tmp_path, tmp_path / "out", seed=1)
+    page = (tmp_path / "out/index.html").read_text()
+    assert "rig" not in page and "repaint" not in page
+    used = re.findall(r"media/[0-9a-f]+\.mp4", page)
+    assert len(used) == 2 and all((tmp_path / "out" / u).is_file() for u in used)
+    sealed = re.search(r'data-sealed="([^"]+)"', page)[1]
+    answers = json.loads(base64.b64decode(sealed))["0"]
+    for slot, path in zip("AB", used, strict=True):
+        assert (tmp_path / "out" / path).read_text() == f"{answers[slot]}-walk.mp4"
 
 
 @pytest.mark.skipif(
