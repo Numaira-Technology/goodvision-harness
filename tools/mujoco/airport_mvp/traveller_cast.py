@@ -142,21 +142,6 @@ def build(base, destination, role):
     wear("eyebrows", "eyebrow004")
     lashes = wear("eyelashes", "eyelashes01")
     hair = wear("hair", look.hair)
-    if role == "D":
-        # Gather the hanging section behind the head, keeping the fitted hairline.
-        from mathutils import Vector
-
-        center = Vector((0, 0.075, 1.345))
-        for v in hair.data.vertices:
-            if v.co.y > 0.028 and v.co.z < 1.364:
-                t = min(1, max(0, (1.364 - v.co.z) * 20))
-                v.co = v.co.lerp(
-                    center
-                    + Vector(
-                        (v.co.x * 0.84, (v.co.y - 0.082) * 0.5, (v.co.z - 1.26) * 0.28)
-                    ),
-                    t,
-                )
     garments = [wear("clothes", x) for x in look.costume]
     for image in bpy.data.images:
         if "blue_eye" in image.filepath:
@@ -300,6 +285,10 @@ def build(base, destination, role):
         layer(obj, "ABCD".index(role), look.height, base.parent, kind)
     if role != "D":
         layer(garments[1], "ABCD".index(role), look.height, base.parent, "top")
+    if role in {"B", "C", "D"}:
+        from traveller_groom import groom
+
+        groom(role, rig, hair)
     for image in bpy.data.images:
         if image.source == "FILE" and not image.packed_file and image.users:
             image.pack()

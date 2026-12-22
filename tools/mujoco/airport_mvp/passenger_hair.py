@@ -416,7 +416,7 @@ def add_locks(col, rig, body):
     return hair
 
 
-def render_fibres(guides):
+def render_fibres(guides, name="Traveller.fibres"):
     mat = bpy.data.materials.new("Dark hair")
     mat.use_nodes = True
     tree = mat.node_tree
@@ -424,7 +424,7 @@ def render_fibres(guides):
     bs = tree.nodes.new("ShaderNodeBsdfHairPrincipled")
     bs.model = "CHIANG"
     bs.parametrization = "MELANIN"
-    for name, value in [
+    for socket, value in [
         ("Melanin", 0.962),
         ("Melanin Redness", 0.04),
         ("Roughness", 0.285),
@@ -432,12 +432,12 @@ def render_fibres(guides):
         ("Random Color", 0.046),
         ("Random Roughness", 0.31),
     ]:
-        bs.inputs[name].default_value = value
+        bs.inputs[socket].default_value = value
     out = tree.nodes.new("ShaderNodeOutputMaterial")
     tree.links.new(bs.outputs[0], out.inputs[0])
     # Cycles ignores a curves-only result on the mesh object in Blender 5.1.
     # A Curves object reads the deformed wire guides in their local frame.
-    hair = bpy.data.objects.new("Traveller.fibres", bpy.data.hair_curves.new("Hair"))
+    hair = bpy.data.objects.new(name, bpy.data.hair_curves.new("Hair"))
     guides.users_collection[0].objects.link(hair)
     hair.parent = guides
     hair.data.materials.append(mat)
@@ -473,3 +473,4 @@ def render_fibres(guides):
             link(pipeline[i - 1].outputs[0], n.inputs[0])
     attr.location = (190, -220)
     link(attr.outputs["Attribute"], radius.inputs["Radius"])
+    return mat

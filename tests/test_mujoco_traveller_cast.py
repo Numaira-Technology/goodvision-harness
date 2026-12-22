@@ -50,6 +50,68 @@ def gaps(source,target,predicate):
             result.append(math.copysign(distance,(v-p).dot(n)))
     return sorted(result)
 
+def check_groom(col,k,rig):
+    from mathutils import Matrix
+    scalp=col.objects[k+".hair"]
+    # Loose cards over the skull are conspicuous when seen edge-on.
+    mesh=bmesh.new()
+    mesh.from_mesh(scalp.data)
+    stack=[next(iter(mesh.verts))]
+    seen=set(stack)
+    while stack:
+        v=stack.pop()
+        for e in v.link_edges:
+            u=e.other_vert(v)
+            if u not in seen:
+                seen.add(u)
+                stack.append(u)
+    assert len(seen)==len(mesh.verts), (k,"Remove loose cards from the scalp")
+    mesh.free()
+    locks=col.objects[k+".locks"]
+    hair=col.objects[k+".fibres"]
+    assert locks.find_armature()==rig and hair.parent==locks
+    assert hair.type=="CURVES" and not hair.hide_render
+    bone=rig.pose.bones["head"]
+    rest=bone.matrix_basis.copy()
+
+    def sample():
+        bpy.context.view_layer.update()
+        graph=bpy.context.evaluated_depsgraph_get()
+        guides=locks.evaluated_get(graph)
+        drawn=hair.evaluated_get(graph)
+        # Keep the geometry set alive while reading the evaluated curves.
+        geometry=drawn.evaluated_geometry()
+        strands=geometry.curves
+        verts=guides.data.vertices
+        count=len(verts)
+        assert count and strands and len(strands.points)==count
+        assert len(strands.curves)==count-len(guides.data.edges)>15000
+        wanted=locks.data.attributes["Fibre radius"].data
+        radii=strands.attributes["radius"].data
+        result=[]
+        for i in range(0,count,max(1,count//500)):
+            p=drawn.matrix_world@strands.points[i].position
+            assert (p-guides.matrix_world@verts[i].co).length<1e-5, (
+                k,i,"Read the deformed guides of this passenger")
+            r=radii[i].value
+            assert 0<r<.00008 and abs(r-wanted[i].value)<1e-7, (
+                k,i,"Link Fibre radius to Set Curve Radius")
+            result.append(p)
+        return result,rig.matrix_world@bone.matrix
+
+    before,old=sample()
+    try:
+        bone.matrix_basis=rest@Matrix.Rotation(.35,4,"X")
+        after,new=sample()
+    finally:
+        bone.matrix_basis=rest
+        bpy.context.view_layer.update()
+    turn=new@old.inverted()
+    assert max((a-b).length for a,b in zip(before,after))>.02, (
+        k,"Bind the locks to the head bone")
+    assert max((turn@a-b).length for a,b in zip(before,after))<1e-4, (
+        k,"Give every lock vertex full head weight")
+
 hybrid=bpy.data.collections.get("F traveller")
 for k,look in CAST.items():
     if hybrid and k=="A":
@@ -127,6 +189,8 @@ for k,look in CAST.items():
                   and y>.055 and 1<z<1.38)
         assert -.004<contact[0]<.003 and contact[50]<.004
         assert -.004<back[0]<.003 and back[10]<.005
+    if k!="A":
+        check_groom(col,k,rig)
     before=points(top)
     point_bone(rig,'upperarm_l',(.99,-.2,.05))
     after=points(top)
