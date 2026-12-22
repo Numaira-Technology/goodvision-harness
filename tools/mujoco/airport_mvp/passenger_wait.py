@@ -19,11 +19,11 @@ def fit_phone(collection, rig):
     # hidden stump so rotating the wrist cannot expose it outside the knit.
     for v in hand.data.vertices:
         p = v.co - anchor
-        a = min(1, max(0, (p.z + 0.009) / 0.040))
+        a = min(1, max(0, (p.z - 0.009) / 0.030))
         if a > 0:
             v.co.x -= a * 0.55 * (p.x + 0.007)
             v.co.y -= a * 0.55 * (p.y + 0.004)
-            v.co.z -= a * 0.018
+            v.co.z -= a * 0.009
     hand.shape_key_add(name="Basis")
     grasp = hand.shape_key_add(name="Phone grip")
     for v in hand.data.vertices:
@@ -163,8 +163,8 @@ def wait_pose(r, key, turn):
             "upperarm_l",
             "lowerarm_l",
             "hand_l",
-            (0.146, -0.099, 0.817) if board else (0.174, -0.082, 0.827),
-            (0.10 if board else 0.385, 1, -0.1),
+            (0.195, -0.114, 0.817) if board else (0.195, -0.093, 0.827),
+            (0.23 if board else 0.385, 1, -0.1),
         )
         mat = b["hand_l"].bone.matrix_local.copy()
         mat.translation = b["hand_l"].head

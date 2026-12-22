@@ -324,6 +324,41 @@ def check_skin():
 
 check_skin()
 
+waistband=scene.objects.get("Traveller.hem")
+assert waistband and waistband.find_armature()==r, "Rebuild the ribbed sweater hem"
+sleeve=np.array([any(o.vertex_groups[g.group].name.startswith(("lowerarm_","hand_"))
+                     for g in v.groups) for v in o.data.vertices])
+arms=triangles[sleeve[triangles].all(axis=1)]
+# A flat cap used to hide the wrist boundary while leaving a sawtooth
+# line on the visible hand. Probe the recess from below on both sides.
+rib=np.array([a.value for a in o.data.attributes["Ribbing"].data])
+def check_ribbing():
+    knit=BVHTree.FromPolygons(rest,arms,all_triangles=True)
+    for side in "lr":
+        wrist=r.data.bones["hand_"+side].head_local
+        centre=knit.ray_cast(wrist-Vector((0,0,.04)),(0,0,1),.07)[0]
+        assert centre and centre.z>wrist.z+.005, "Turn the sleeve edge back inside"
+        for a in np.arange(16)*np.pi/8:
+            origin=wrist+Vector((.029*np.cos(a),.034*np.sin(a),-.04))
+            hit,_,i,_=knit.ray_cast(origin,(0,0,1),.07)
+            assert hit and hit.z<centre.z-.004 and min(rib[arms[i]])>.95, (
+                side,"Carry the ribbed lip around the wrist")
+    torso=triangles[~sleeve[triangles].any(axis=1)]
+    base=BVHTree.FromPolygons(rest,torso,all_triangles=True)
+    hem=BVHTree.FromPolygons([v.co for v in waistband.data.vertices],
+                             [p.vertices[:] for p in waistband.data.polygons])
+    # The first band sat behind the front of the sweater and emerged
+    # through the sides, exposing two different lower edges.
+    for a in np.arange(96)*np.pi/48:
+        ray=Vector((np.cos(a),np.sin(a),0))
+        for height in (.843,.855,.865):
+            p=ray*.3+Vector((0,0,height))
+            inner,outer=base.ray_cast(p,-ray)[3],hem.ray_cast(p,-ray)[3]
+            assert None not in (inner,outer), "Close the entire band around the waist"
+            gap=inner-outer
+            assert .0005<gap<.017,(a,height,gap,"Wrap the hem around the knit")
+check_ribbing()
+
 def check_waiting_pose(points,soles):
     # The staggered legs overlap in front projection. Compare triangle
     # surfaces below the crotch rather than axis-aligned bounding boxes.
@@ -564,6 +599,12 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
     offsets=[scalp.find_nearest(to_local @ v.co)[3] for v in eye.data.vertices]
     assert .0005<max(offsets)<.002, "Corneal shells must follow the head"
     points=mesh(o)
+    hem_surface=triangles_world(waistband,graph)[-1]
+    sleeves=BVHTree.FromPolygons(points,arms,all_triangles=True)
+    assert not sleeves.overlap(hem_surface), (name,"Move the sleeves clear of the hem")
+    for palm in (hand,right_hand):
+        assert not triangles_world(palm,graph)[-1].overlap(hem_surface), (
+            name,palm.name,"Move the free hand clear of the hem")
     stretch=length(points)-length(rest)
     print(name,stretch.max(),flush=True)
     assert np.isfinite(points).all()

@@ -222,7 +222,7 @@ def bind(obj, rig):
 
         if d > 0 and 0.595 < z < 1.36:
             if z < 0.91:
-                blend("hand" + k, "lowerarm" + k, smooth(z, 0.77, 0.837))
+                blend("hand" + k, "lowerarm" + k, smooth(z, 0.791, 0.856))
             elif z < 1.16:
                 blend("lowerarm" + k, "upperarm" + k, smooth(z, 0.974, 1.096))
             else:
@@ -271,6 +271,7 @@ def hands(rig, obj, col, donor):
     bpy.context.view_layer.update()
     sys.path.insert(0, str(Path(__file__).parent))
     from passenger_hands import pose_grip, release_folds
+    from passenger_knit import add_cuff
     from traveller_cast import point_bone
 
     skin = old.objects["A.skin"]
@@ -340,6 +341,7 @@ def hands(rig, obj, col, donor):
                 a = smooth(local.z, 0.005, 0.037)
                 v.co.x -= a * 0.48 * local.x
                 v.co.y -= a * 0.48 * local.y
+                v.co.z -= a * 0.004
             release_folds(hand)
         hand.to_mesh(palm)
         hand.free()
@@ -376,36 +378,7 @@ def hands(rig, obj, col, donor):
                 if part.name.startswith("Handle"):
                     prop.location.z += case_offset.z
 
-        def on_arm(v, s=s):
-            return s * v.co.x > 0.14 and (
-                s * v[tag] == 1 or s * v.co.x > seam(v.co.z) + 0.000001
-            )
-
-        region = [
-            f
-            for f in bm.faces
-            if 0.73 < f.calc_center_median().z < 0.86
-            and all(on_arm(v) for v in f.verts)
-        ]
-        edges = {e for f in region for e in f.edges}
-        verts = {v for e in edges for v in e.verts}
-        bmesh.ops.bisect_plane(
-            bm,
-            geom=[*region, *edges, *verts],
-            dist=0.000001,
-            plane_co=(0, 0, 0.802),
-            plane_no=(0, 0, 1),
-        )
-        bmesh.ops.delete(
-            bm,
-            geom=[v for v in bm.verts if 0.60 < v.co.z < 0.80199 and on_arm(v)],
-            context="VERTS",
-        )
-        holes = bmesh.ops.holes_fill(
-            bm, edges=[e for e in bm.edges if e.is_boundary], sides=0
-        )
-        for face in holes["faces"]:
-            face.material_index = 2
+        add_cuff(bm, tag, s, anchor)
     bm.to_mesh(obj.data)
     bm.free()
     obj.data.update()
@@ -485,7 +458,7 @@ def fade_seams(obj):
     def cuff(v):
         x, _, z = v.co
         tag = mesh.attributes["panel"].data[v.index].value
-        return 0.8019 < z < 0.887 and (
+        return 0.800 < z < 0.887 and (
             tag * x > 0 or (tag == 0 and abs(x) > seam(z) + 1e-6)
         )
 
@@ -786,12 +759,13 @@ def fit(source, donor):
     eyes = add_glints(col, rig, obj)
     hand_tone(col)
     from passenger_collar import add_collar
-    from passenger_knit import fit_sweater
+    from passenger_knit import add_waistband, fit_sweater
     from passenger_wait import fit_phone
 
     fit_phone(col, rig)
     detail_hands(col)
     fit_sweater(obj)
+    add_waistband(obj, rig, col)
     ease_joints(obj)
     add_collar(obj, rig, col)
     fit_skin(obj.data)
@@ -837,7 +811,7 @@ def pose(rig, key):
         rotate("calf_l", "X", 68)
         rotate("foot_l", "X", -34)
     if key in ("stand", "sign", "glance", "phone"):
-        rotate("upperarm_l", "Y", -1.5)
+        rotate("upperarm_l", "Y", -5.5 if key == "stand" else -1.5)
         rotate("lowerarm_l", "X", -18)
         rotate("lowerarm_l", "Y", 7)
         rotate("hand_l", "Y", -15)
