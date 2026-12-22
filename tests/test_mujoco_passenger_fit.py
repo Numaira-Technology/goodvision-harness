@@ -490,7 +490,13 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
     if name=="stand":
         tree=strands.materials[0].node_tree
         output=next(n for n in tree.nodes if n.type=="OUTPUT_MATERIAL")
-        assert output.inputs["Surface"].links[0].from_node.type=="BSDF_HAIR_PRINCIPLED"
+        shader=output.inputs["Surface"].links[0].from_node
+        assert shader.type=="BSDF_HAIR_PRINCIPLED"
+        assert shader.parametrization=="COLOR", "Use direct hair reflectance"
+        tint=shader.inputs["Color"].links[0].from_node
+        pigment=tint.inputs[0].links[0].from_node.attribute_name
+        tones=np.empty(len(strands.points),np.float32)
+        strands.attributes[pigment].data.foreach_get("value",tones)
         radii=np.empty(len(strands.points),np.float32)
         strands.attributes["radius"].data.foreach_get("value",radii)
         offsets=np.array([a.value for a in strands.curve_offset_data])
@@ -498,6 +504,14 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
         # The atlas can show long dark ends even when no fibres reach
         # the knit. Check continuous curves, not isolated points at each end.
         roots,tips=offsets[:-1],offsets[1:]-1
+        # Uniformly thick guides obscured the part even in daylight.
+        assert .000025<np.median(radii[roots])<.000060
+        mask=np.empty(len(strands.points),np.float32)
+        strands.attributes["Shoulder locks"].data.foreach_get("value",mask)
+        shoulder=mask[roots]>.5
+        assert shoulder.sum()>500 and np.ptp(x[tips[shoulder]])>.060
+        assert np.array_equal(tones[roots],tones[tips]), "Keep one tone per strand"
+        assert np.ptp(tones[roots[shoulder]])>.015, "Vary reflectance across the locks"
         for side,height,span in [(-1,1.145,.04),(1,1.19,.115)]:
             falls=(z[roots]>1.35)&(side*y[tips]>.09)&(z[tips]<height)
             ends=x[tips[falls]]
@@ -508,6 +522,13 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
         assert np.all(radii[offsets[1:]-1]<.05*radii[offsets[:-1]])
     scalp=BVHTree.FromObject(o,graph)
     check_temple(strands,locks,graph,scalp,roots,tips)
+    # Sampling every 67th guide point missed individual tips inside
+    # the pullover when the traveller leaned into the phone pose.
+    local=o.matrix_world.inverted() @ drawn.matrix_world
+    ends=[clearance(scalp,local @ strands.points[i].position) for i in tips[shoulder]]
+    assert min(ends)>0 and max(ends)<.022, (
+        name,min(ends),max(ends),"Drape the loose ends just outside the knit"
+    )
     # A side view hid a small patch of the wrist above the cuff. Verify
     # the entire open rim on the deformed hand in every pose.
     for palm_mesh in (right_hand,hand):

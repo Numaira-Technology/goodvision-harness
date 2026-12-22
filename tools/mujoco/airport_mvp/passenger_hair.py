@@ -126,17 +126,77 @@ def temple_locks(bvh, strand):
             strand(pts, rng.uniform(0.000034, 0.000070))
 
 
+def shoulder_locks(bvh, strand):
+    # Sweep bundles over the right clavicle. Following each triangle
+    # directly leaves a kink where the underlying hair meets the sweater.
+    rng = random.Random(9137)
+    n = Vector((0, -1, 0))
+    bundles = 11
+    samples = 38
+    for k in range(bundles):
+        u = (k + rng.uniform(0.15, 0.85)) / bundles
+        top = -0.091 + 0.031 * u
+        end = -0.121 + 0.083 * u
+        height = 1.132 + 0.19 * (u - 0.54) ** 2 + rng.uniform(-0.015, 0.021)
+        phase = rng.uniform(0, math.tau)
+        wave = rng.uniform(0.004, 0.010)
+        half = rng.uniform(0.005, 0.011)
+        crest = rng.uniform(0.009, 0.012)
+        tone = 0.005 + 0.055 * math.sin(1.94 * k + 0.2) ** 6
+        for _ in range(89):
+            offset = rng.uniform(-1, 1)
+            start = rng.uniform(1.428, 1.472)
+            stop = max(1.125, height + 0.016 * offset**2 + rng.gauss(0, 0.009))
+            drift = rng.gauss(0, 0.002)
+            radius = crest * (1 - 0.22 * offset**2) + rng.gauss(0, 0.0006)
+            hits = []
+            for i in range(samples):
+                t = i / (samples - 1)
+                a = smooth(t, 0.08, 0.73)
+                spread = half * (0.5 + 0.65 * math.sin(math.pi * t) - 0.28 * t)
+                x = top + (end - top) * a + offset * spread
+                x += wave * math.sin(phase + 7 * t) * min(1, 2 * t) + drift * t
+                z = start + (stop - start) * t
+                if x > -0.044 and z > 1.34:
+                    break
+                p = bvh.ray_cast((x, -0.32, z), -n, 0.31)[0]
+                if p is None or (hits and abs(p.y - hits[-1].y) > 0.018):
+                    break
+                hits.append(p)
+            if len(hits) < samples:
+                continue
+            points = []
+            for i, p in enumerate(hits):
+                a, b = hits[max(0, i - 1)], hits[min(samples - 1, i + 1)]
+                lift = radius * smooth(i, 0, 10) - 0.0006
+                q = p.copy()
+                q.y = (
+                    min(p.y, (a.y + 2 * p.y + b.y) / 4)
+                    - lift
+                    - 0.0025 * smooth(p.z, 1.17, 1.13)
+                )
+                points.append((q, n))
+            strand(
+                points, rng.uniform(0.000078, 0.000133), tone * (1 - 0.32 * offset**2)
+            )
+
+
 def add_locks(col, rig, body):
     rng = random.Random(105)
     mesh = body.data
     bvh = BVHTree.FromPolygons(
         [v.co for v in mesh.vertices], [p.vertices[:] for p in mesh.polygons]
     )
-    vertices, edges, radii = [], [], []
+    vertices, edges, radii, pigment = [], [], [], []
     blends = {}
     flyaways = random.Random(184)
 
-    def strand(points, width):
+    shade = random.Random(769)
+
+    def strand(points, width, tone=None):
+        pigment.extend(
+            [tone if tone is not None else shade.uniform(0.0025, 0.013)] * len(points)
+        )
         # Vary the spring and taper of shorter hairs independently of the
         # bundle layout so tuning them cannot shift the part or the sideburns.
         loose = len(points) > 24 and flyaways.random() < 0.075
@@ -155,7 +215,7 @@ def add_locks(col, rig, body):
                     + drift * (0.0035 + arc * 0.6) * math.sin(phase + 9 * t)
                 )
             # A few thicker guide strands support coverage at patrol distance.
-            radii.append(width * max(0.02, 1 - t**3.15))
+            radii.append(width * 0.56 * max(0.02, 1 - t**3.15))
             k = len(vertices)
             vertices.append(point)
             if i:
@@ -393,11 +453,16 @@ def add_locks(col, rig, body):
     start_temple = len(vertices)
     temple_locks(bvh, strand)
     temple_ids = range(start_temple, len(vertices))
+    start_shoulder = len(vertices)
+    shoulder_locks(bvh, strand)
     data = bpy.data.meshes.new("Hair guides")
     data.from_pydata(vertices, edges, [])
     data.update()
     data.attributes.new("Fibre radius", "FLOAT", "POINT").data.foreach_set(
         "value", radii
+    )
+    data.attributes.new("Lock reflectance", "FLOAT", "POINT").data.foreach_set(
+        "value", pigment
     )
     hair = bpy.data.objects.new("Traveller.locks", data)
     col.objects.link(hair)
@@ -409,11 +474,31 @@ def add_locks(col, rig, body):
         if blend < 100:
             spine.add(ids, 1 - blend / 100, "REPLACE")
     hair.vertex_groups.new(name="Temple locks").add(list(temple_ids), 1, "REPLACE")
+    hair.vertex_groups.new(name="Shoulder locks").add(
+        list(range(start_shoulder, len(vertices))), 1, "REPLACE"
+    )
     mod = hair.modifiers.new("Traveller", "ARMATURE")
     mod.object = rig
     mod.use_deform_preserve_volume = True
-    render_fibres(hair)
+    shade_locks(render_fibres(hair))
     return hair
+
+
+def shade_locks(material):
+    # Lower melanin alone turns backlit hair brown. Direct reflectance
+    # keeps the colour variation subtle across the black bundles.
+    tree = material.node_tree
+    bs = next(n for n in tree.nodes if n.type == "BSDF_HAIR_PRINCIPLED")
+    bs.parametrization = "COLOR"
+    bs.inputs["Roughness"].default_value = 0.226
+    bs.inputs["Radial Roughness"].default_value = 0.32
+    attr = tree.nodes.new("ShaderNodeAttribute")
+    attr.attribute_name = "Lock reflectance"
+    tint = tree.nodes.new("ShaderNodeVectorMath")
+    tint.operation = "MULTIPLY"
+    tint.inputs[1].default_value = (1, 0.87, 0.8)
+    tree.links.new(attr.outputs["Fac"], tint.inputs[0])
+    tree.links.new(tint.outputs[0], bs.inputs["Color"])
 
 
 def render_fibres(guides, name="Traveller.fibres"):
