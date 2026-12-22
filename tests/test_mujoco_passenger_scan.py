@@ -119,12 +119,77 @@ print("scan poses OK")
 """
 
 
-@pytest.mark.parametrize("source", [CHECK, PORTRAIT], ids=["scan", "portrait"])
+OUTFIT = r"""
+import os
+import sys
+from pathlib import Path
+import bpy
+import numpy as np
+sys.path.insert(0, sys.argv[-1])
+from passenger_outfit import fit_outfit
+from passenger_portrait import key_checks
+
+top, pants, rig = fit_outfit(
+    Path(os.environ["HSR_READER"]), Path(os.environ["F_WARDROBE"])
+)
+scene = bpy.context.scene
+key_checks(scene, rig)
+
+def coords(obj):
+    ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    co = np.empty(len(ev.data.vertices) * 3, np.float32)
+    ev.data.vertices.foreach_get("co", co)
+    return co.reshape(-1, 3).astype(float)
+
+
+shell = scene.objects["Traveller.handset"]
+for obj in (top, pants, shell):
+    assert obj.find_armature() == rig and not obj.hide_render
+    assert all(abs(sum(g.weight for g in v.groups)-1)<1e-5
+               for v in obj.data.vertices)
+for obj in (top, pants):
+    assert len(obj.data.polygons)>1000 and obj.data.uv_layers.active
+for name in ("Traveller.surface", "Hand_l", "Phone", "Traveller.fibres"):
+    assert scene.objects[name].hide_render, name
+assert not scene.objects["Hand_r"].hide_render
+
+def pose(frame):
+    scene.frame_set(frame)
+    return coords(top),coords(pants),coords(shell)
+
+t,p,h = pose(1)
+head = t[:,2]>1.48
+phone = (t[:,1]<-.23)&(t[:,2]>1.05)&(t[:,0]>-.05)
+left = (p[:,2]<.145)&(p[:,0]>0)
+right = (p[:,2]<.145)&(p[:,0]<-.052)
+for mask in (head, phone, left, right):
+    assert mask.sum()>10
+for f in (10,28):
+    assert np.median(np.linalg.norm((pose(f)[0]-t)[head],axis=1))>.005
+a,_,b=pose(49)
+assert (b-h)[:,2].mean()>.005
+assert (a-t)[phone,2].mean()>.005
+for f,lift,planted in ((73,left,right),(97,right,left)):
+    delta=pose(f)[1]-p
+    assert delta[lift,2].mean()>.005
+    assert abs(delta[planted]).max()<1e-4
+for rest, end in zip((t,p,h),pose(109)):
+    np.testing.assert_allclose(end,rest,atol=1e-5)
+print("scan poses OK")
+
+"""
+
+
+@pytest.mark.parametrize(
+    "source", [CHECK, PORTRAIT, OUTFIT], ids=["scan", "portrait", "outfit"]
+)
 def test_blender_scan(tmp_path, source):
     if not os.getenv("HSR_READER") or not os.getenv("F_PHONE"):
         pytest.skip(
             "Set HSR_READER to the 052 scan directory and F_PHONE to F-phone.blend"
         )
+    if source == OUTFIT and not os.getenv("F_WARDROBE"):
+        pytest.skip("Set F_WARDROBE to Passenger A.blend")
     script = tmp_path / "check.py"
     script.write_text(source)
     result = subprocess.run(
