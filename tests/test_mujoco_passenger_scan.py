@@ -132,6 +132,20 @@ from passenger_portrait import key_checks
 top, pants, rig = fit_outfit(
     Path(os.environ["HSR_READER"]), Path(os.environ["F_WARDROBE"])
 )
+from passenger_groom import groom_reader,reader_strands
+guides = groom_reader(top,rig)
+assert guides.find_armature()==rig
+assert any(o.type=="CURVES" and not o.hide_render for o in guides.children)
+expected=reader_strands()
+assert len(guides.data.edges)==expected.shape[0]*(expected.shape[1]-1)
+r=guides.data.attributes["Fibre radius"]
+assert all(x.value>0 for x in r.data)
+try:
+    groom_reader(top,rig)
+except ValueError as error:
+    assert "already groomed" in str(error)
+else:
+    raise AssertionError("Duplicate groom accepted")
 scene = bpy.context.scene
 key_checks(scene, rig)
 
@@ -156,6 +170,15 @@ assert not scene.objects["Hand_r"].hide_render
 def pose(frame):
     scene.frame_set(frame)
     return coords(top),coords(pants),coords(shell)
+
+def strands(frame):
+    scene.frame_set(frame)
+    return coords(guides).reshape(expected.shape)
+np.testing.assert_allclose(strands(1),expected,atol=1e-5)
+for f in (10,28):
+    roots=strands(f)[:,0]-expected[:,0]
+    assert np.median(np.linalg.norm(roots,axis=1))>.005
+np.testing.assert_allclose(strands(109),expected,atol=1e-5)
 
 t,p,h = pose(1)
 head = t[:,2]>1.48
