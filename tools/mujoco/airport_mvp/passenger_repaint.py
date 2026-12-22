@@ -20,19 +20,25 @@ from pathlib import Path
 import numpy as np
 
 WIDTH, HEIGHT = 480, 832
-PERSON, CASE = 1, 2
+PERSON = 1
+# Crop pixels generated beyond the old silhouette. With 10 the sweater grew a
+# halo of wool. The seam must fade out inside this band, or the old passenger
+# shows through.
+SPREAD, FEATHER = 6, 5
 PROMPT = (
     "Documentary video from a low camera in a bright modern airport departure "
-    "hall. A young Chinese woman with long straight black hair, wearing a loose "
-    "cream knitted sweater, blue straight-leg jeans and white sneakers, walks "
-    "towards the camera at an easy pace, pulling a light blue suitcase beside "
-    "her with her right hand. Natural skin, soft daylight from the glass roof, "
-    "real fabric folds that shift with every step, sharp photographic detail."
+    "hall. A young Chinese woman with long straight black hair, wearing a plain "
+    "off-white fine-knit sweater, faded light-wash blue straight-leg jeans and "
+    "white sneakers, walks towards the camera at an easy pace, pulling a light "
+    "blue suitcase beside her with her right hand. Natural skin, soft daylight "
+    "from the glass roof, real fabric folds that shift with every step, sharp "
+    "photographic detail."
 )
 NEGATIVE = (
     "3D render, CGI, video game character, plastic skin, mannequin, doll, "
     "cartoon, painting, overexposed, blurry, deformed hands, extra fingers, "
-    "extra limbs, fused legs, floating feet, sliding feet, text, watermark"
+    "extra limbs, fused legs, floating feet, sliding feet, fuzzy halo, "
+    "oversaturated colours, text, watermark"
 )
 
 
@@ -184,6 +190,9 @@ def prepare(frames, work, spread):
 
 
 def describe(model, work):
+    import os
+
+    os.environ.setdefault("USE_HUB_KERNELS", "0")
     import ftfy
     import torch
     from safetensors.torch import save_file
@@ -220,8 +229,13 @@ def describe(model, work):
 
 
 def paint(model, work, out, control, steps, count, seed, strength, guidance):
+    import os
     import time
 
+    # 65 frames fit in 8 GB only without fragmentation, and torch reads this once.
+    os.environ.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")
+    # Transformers 5 otherwise downloads unpinned kernel code from the Hub.
+    os.environ.setdefault("USE_HUB_KERNELS", "0")
     import torch
     from diffusers import AutoencoderKLWan, WanVACEPipeline
     from diffusers.schedulers.scheduling_unipc_multistep import UniPCMultistepScheduler
@@ -249,8 +263,8 @@ def paint(model, work, out, control, steps, count, seed, strength, guidance):
     frames = pipe(
         video=[Image.fromarray(f) for f in video],
         mask=[Image.fromarray((m * 255).astype("u1")) for m in mask],
-        prompt_embeds=words["prompt"].to(torch.bfloat16),
-        negative_prompt_embeds=words["negative"].to(torch.bfloat16),
+        prompt_embeds=words["prompt"].to(device, torch.bfloat16),
+        negative_prompt_embeds=words["negative"].to(device, torch.bfloat16),
         conditioning_scale=strength,
         height=HEIGHT,
         width=WIDTH,
@@ -273,7 +287,7 @@ def paint(model, work, out, control, steps, count, seed, strength, guidance):
     print("PAINTED", note)
 
 
-def restore(frames, work, out, feather=8):
+def restore(frames, work, out, feather=FEATHER):
     """Put the generated passenger back into the full rendered frame."""
     data = np.load(work / "control.npz")
     painted = np.load(out / "painted.npz")["frames"]
@@ -308,7 +322,7 @@ def main():
         for place in places:
             command.add_argument(place, type=Path)
         if name == "prepare":
-            command.add_argument("--spread", type=int, default=10)
+            command.add_argument("--spread", type=int, default=SPREAD)
         if name == "paint":
             command.add_argument(
                 "--control", choices=("mask", "depth"), default="depth"

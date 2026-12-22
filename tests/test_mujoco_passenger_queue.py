@@ -133,6 +133,13 @@ def test_seam_lies_inside_the_generated_area():
     assert weight[30, 30] == 1
     assert weight[~mask].max() == 0
     assert 0 < weight[30, 21] < weight[30, 24]
+    # The old silhouette is covered completely, one spread inside the mask.
+    spread, feather = repaint["SPREAD"], repaint["FEATHER"]
+    body = np.zeros((60, 60), bool)
+    body[20:40, 20:40] = True
+    assert np.all(
+        repaint["soft_edge"](repaint["grow"](body, spread), feather)[body] == 1
+    )
 
 
 def test_swinging_foot_does_not_dim_the_body():
