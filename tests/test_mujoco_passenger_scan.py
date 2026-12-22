@@ -119,7 +119,7 @@ print("scan poses OK")
 """
 
 
-OUTFIT = r"""
+CLOTHES = r"""
 import os
 import sys
 from pathlib import Path
@@ -129,10 +129,10 @@ sys.path.insert(0, sys.argv[-1])
 from passenger_outfit import fit_outfit
 from passenger_portrait import key_checks
 
-top, pants, rig = fit_outfit(
-    Path(os.environ["HSR_READER"]), Path(os.environ["F_WARDROBE"])
-)
-from passenger_groom import groom_reader,reader_strands
+from passenger_groom import groom_reader, reader_strands
+
+wardrobe = None if casual else Path(os.environ["F_WARDROBE"])
+top, pants, rig = fit_outfit(Path(os.environ["HSR_READER"]), wardrobe)
 guides = groom_reader(top,rig)
 assert guides.find_armature()==rig
 assert any(o.type=="CURVES" and not o.hide_render for o in guides.children)
@@ -153,17 +153,29 @@ def coords(obj):
     ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
     co = np.empty(len(ev.data.vertices) * 3, np.float32)
     ev.data.vertices.foreach_get("co", co)
-    return co.reshape(-1, 3).astype(float)
+    v=co.reshape(-1, 3).astype(float)
+    if obj==pants:
+        trans=np.array(rig.matrix_world.inverted()@ev.matrix_world)
+        v=v@trans[:3,:3].T+trans[:3,3]
+    return v
 
 
 shell = scene.objects["Traveller.handset"]
-for obj in (top, pants, shell):
+guarded = scene.objects["Traveller.inset"] if casual else pants
+for obj in (top, shell, guides, guarded):
     assert obj.find_armature() == rig and not obj.hide_render
     assert all(abs(sum(g.weight for g in v.groups)-1)<1e-5
                for v in obj.data.vertices)
 for obj in (top, pants):
+    assert obj.find_armature()==rig and not obj.hide_render
     assert len(obj.data.polygons)>1000 and obj.data.uv_layers.active
-for name in ("Traveller.surface", "Hand_l", "Phone", "Traveller.fibres"):
+assert casual == (pants==scene.objects["Traveller.surface"])
+if casual:
+    assert scene.objects["Traveller.inset"].find_armature()==rig
+    assert pants.data.shape_keys
+else:
+    assert scene.objects["Traveller.surface"].hide_render
+for name in ("Hand_l", "Phone", "Traveller.fibres"):
     assert scene.objects[name].hide_render, name
 assert not scene.objects["Hand_r"].hide_render
 
@@ -203,8 +215,14 @@ print("scan poses OK")
 """
 
 
+OUTFIT = "casual = False\n" + CLOTHES
+CASUAL = "casual = True\n" + CLOTHES
+
+
 @pytest.mark.parametrize(
-    "source", [CHECK, PORTRAIT, OUTFIT], ids=["scan", "portrait", "outfit"]
+    "source",
+    [CHECK, PORTRAIT, OUTFIT, CASUAL],
+    ids=["scan", "portrait", "outfit", "casual"],
 )
 def test_blender_scan(tmp_path, source):
     if not os.getenv("HSR_READER") or not os.getenv("F_PHONE"):

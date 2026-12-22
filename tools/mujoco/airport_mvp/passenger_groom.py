@@ -179,8 +179,7 @@ def groom_reader(top, rig):
         top.get("source_pose") != "HSR0028-Body-052"
         or top.find_armature() != rig
         or rig.name != "Traveller"
-        or (rig.animation_data
-        and rig.animation_data.action)
+        or (rig.animation_data and rig.animation_data.action)
     ):
         raise ValueError("Groom the posed F reader before adding animation")
     if top.get("groomed"):

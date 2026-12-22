@@ -1,5 +1,5 @@
 """Standing reader in F-phone. The fit is specific to HSR0028-Body-052
-and the Mindfront trousers in the local Passenger A wardrobe. The captured
+and the original F-phone rig. Optional trousers come from Passenger A. The captured
 phone hand does not support regrasping or arbitrary arm gestures.
 """
 
@@ -205,17 +205,182 @@ def _handset(rig):
     return shell
 
 
-def fit_outfit(folder: Path, wardrobe: Path):
+def _tint(body, gain):
+    mat = body.data.materials[0]
+    tree = mat.node_tree
+    bs = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+    sock = bs.inputs["Base Color"]
+    mix = tree.nodes.new("ShaderNodeMixRGB")
+    mix.blend_type = "MULTIPLY"
+    mix.inputs[0].default_value = 1
+    tree.links.new(sock.links[0].from_socket, mix.inputs[1])
+    mix.inputs[2].default_value = (*gain, 1.0)
+    tree.links.new(mix.outputs[0], sock)
+
+
+def _jeans(body):
+    # Cut in rest space to preserve the original denim and corrective keys.
+    # Disconnected fingertips may also lie below the cut.
+    mesh = body.data
+    bm = bmesh.new()
+    try:
+        bm.from_mesh(mesh)
+        if mesh.shape_keys and len(bm.verts.layers.shape) != len(
+            mesh.shape_keys.key_blocks
+        ):
+            raise ValueError("Incomplete shape keys")
+        cut = bmesh.ops.bisect_plane(
+            bm,
+            geom=[*bm.verts, *bm.edges, *bm.faces],
+            dist=1e-6,
+            plane_co=(0, 0, 0.785),
+            plane_no=(0, 0, 1),
+            clear_outer=True,
+        )["geom_cut"]
+        stack = [min(bm.verts, key=lambda v: v.co.z)]
+        keep = set(stack)
+        while stack:
+            vert = stack.pop()
+            for edge in vert.link_edges:
+                other = edge.other_vert(vert)
+                if other not in keep:
+                    keep.add(other)
+                    stack.append(other)
+        bmesh.ops.delete(bm, geom=list(set(bm.verts) - keep), context="VERTS")
+        boundary = [
+            e
+            for e in cut
+            if isinstance(e, bmesh.types.BMEdge) and e.is_valid and e.is_boundary
+        ]
+        faces = bmesh.ops.holes_fill(bm, edges=boundary)["faces"]
+        if len(faces) != 1:
+            raise ValueError("Expected a single continuous waist")
+        bmesh.ops.triangulate(bm, faces=faces)
+        bm.to_mesh(mesh)
+    finally:
+        bm.free()
+    mesh.update()
+    _tint(body, (0.41, 0.46, 0.54))
+    mesh = body.data
+    pts = np.array([v.co[:] for v in mesh.vertices])
+    h = pts[:, 2]
+    t = np.clip((h - 0.647) / (0.785 - 0.647), 0, 1) ** 1.75
+    delta = np.column_stack((-0.128 * pts[:, 0] * t, -0.131 * pts[:, 1] * t, 0.135 * t))
+    for arr in [mesh.vertices] + (
+        [k.data for k in mesh.shape_keys.key_blocks] if mesh.shape_keys else []
+    ):
+        a = np.empty(len(pts) * 3, "f")
+        arr.foreach_get("co", a)
+        arr.foreach_set("co", (a.reshape(-1, 3) + delta).astype("f").ravel())
+    mesh.update()
+    return body
+
+
+def _lining(rig):
+    # Inner side at the original scan's fused elbow.
+    vertices = []
+    faces = []
+    rows = 9
+    span = 52
+    for j in range(rows):
+        u = j / (rows - 1)
+        for i in range(span):
+            theta = -1.34 + 2.68 * i / (span - 1)
+            wave = 0.004 * np.sin(15 * theta + u * 1.2) + 0.002 * np.cos(theta * 32)
+            vertices.append(
+                (
+                    -0.052 + (0.174 - 0.038 * u + wave) * np.cos(theta),
+                    0.014 + (0.135 - 0.022 * u + wave) * np.sin(theta),
+                    0.873 + u * 0.191 - 0.006 * theta**2,
+                )
+            )
+            k = len(vertices) - 1
+            if i and j:
+                faces.append((k - span - 1, k - span, k, k - 1))
+    mesh = bpy.data.meshes.new("Shirt inset")
+    mesh.from_pydata(vertices, [], faces)
+    ob = bpy.data.objects.new("Traveller.inset", mesh)
+    bpy.context.scene.collection.objects.link(ob)
+    for color in [
+        (0.69, 0.658, 0.634, 1),
+        (0.031, 0.044, 0.079, 1),
+        (0.50, 0.38, 0.35, 1),
+    ]:
+        m = bpy.data.materials.new("Shirting")
+        if not m.node_tree:
+            m.use_nodes = True
+        bs = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        bs.inputs["Base Color"].default_value = color
+        bs.inputs["Roughness"].default_value = 0.76
+        mesh.materials.append(m)
+    for f in mesh.polygons:
+        col = (f.index % (span - 1)) % 9
+        f.material_index = 1 if col < 2 else 2 if col == 4 else 0
+        f.use_smooth = True
+    hip = smooth(np.array(vertices)[:, 2], 1.06, 0.92)
+    attach_posed(ob, rig, {"pelvis": hip, "spine_03": 1 - hip})
+
+
+def _cut_shirt(bm):
+    # Preserve the low cuff over the case hand. Bisect along a continuous
+    # boundary so extending the hem does not reveal individual triangles.
+    def gap(x):
+        u = max(0, min(1, (x - 0.144) / 0.030))
+        return 0.185 * u * u * (3 - 2 * u)
+
+    for vert in bm.verts:
+        vert.co.z += gap(vert.co.x)
+    bmesh.ops.bisect_plane(
+        bm,
+        geom=[*bm.verts, *bm.edges, *bm.faces],
+        plane_co=(0, 0, 1.013),
+        plane_no=(0, 0, 1),
+        clear_inner=True,
+        dist=1e-6,
+    )
+    for vert in bm.verts:
+        vert.co.z -= gap(vert.co.x)
+
+
+def _untucked(x, y, z):
+    arm = smooth(x, 0.144, 0.174) * smooth(z, 1.22, 0.88)
+    sleeve = smooth(-x, 0.101, 0.152) * smooth(y, -0.150, -0.085)
+    t = smooth(z, 1.151, 1.013) * (1 - arm) * (1 - sleeve)
+    drop = (
+        np.clip((1.117 - z) / 0.104, 0, 1)
+        * (1 - arm)
+        * (1 - smooth(-y, 0.094, 0.119))
+        * (1 - sleeve)
+    )
+    radius = np.maximum(0.6, np.hypot(x / 0.190, (y - 0.017) / 0.159))
+    spread = 1 + t * (0.80 / radius - 0.765)
+    return np.column_stack(
+        (
+            -0.052 - x * spread - 0.019 * arm + 0.017 * sleeve * smooth(z, 1.23, 1.01),
+            (y - 0.017) * spread + 0.017 - 0.022 * arm,
+            z - (0.144 + 0.010 * np.cos(16 * x) + 0.044 * y) * drop,
+        )
+    )
+
+
+def fit_outfit(folder: Path, wardrobe: Path | None = None):
+    """Use F-phone jeans by default or an explicit Passenger A wardrobe."""
     if folder.name != "HSR0028-Body-052":
         raise ValueError("This fit requires HSR0028-Body-052")
-    if not wardrobe.is_file():
+    if wardrobe is not None and not wardrobe.is_file():
         raise FileNotFoundError(wardrobe)
     s = bpy.context.scene
     rig = s.objects["Traveller"]
     _handset(rig)
-    pants = _trousers(wardrobe, rig)
+    if wardrobe is None:
+        pants = _jeans(s.objects["Traveller.surface"])
+        _lining(rig)
+    else:
+        pants = _trousers(wardrobe, rig)
+        s.objects["Traveller.surface"].hide_render = True
+        s.objects["Traveller.surface"].hide_set(True)
     for n in (
-        "Traveller.surface",
+        *(ob.name for ob in s.objects["Traveller.surface"].children),
         *HEAD_PIECES,
         "Traveller.lashes",
         "chinese-woman-in-casual-clothes strands",
@@ -229,30 +394,34 @@ def fit_outfit(folder: Path, wardrobe: Path):
             ob.hide_set(True)
     a = import_scan(folder, rig.matrix_world.translation)
     a["credit"] += " Mirrored, trimmed at waist and cuff, fitted to Traveller."
-    # The sleeve on the case side extends below the waist. Keep its
-    # cuff over the existing hand and taper the shirt inside the new belt.
     bm = bmesh.new()
     bm.from_mesh(a.data)
-    bmesh.ops.delete(
-        bm,
-        geom=[v for v in bm.verts if v.co.z < (0.828 if v.co.x > 0.17 else 0.981)],
-        context="VERTS",
-    )
+    if wardrobe is None:
+        _cut_shirt(bm)
+    else:
+        bmesh.ops.delete(
+            bm,
+            geom=[v for v in bm.verts if v.co.z < (0.828 if v.co.x > 0.17 else 0.981)],
+            context="VERTS",
+        )
     bmesh.ops.reverse_faces(bm, faces=list(bm.faces))
     bm.to_mesh(a.data)
     bm.free()
     v = np.array([p.co[:] for p in a.data.vertices])
     x, y, z = v.T
     w = reading_weights(v)
-    t = smooth(z, 1.017, 0.980)
-    arm = smooth(x, 0.133, 0.17) * smooth(z, 1.22, 0.86)
-    target = np.column_stack(
-        (
-            -0.052 - x * (1 - 0.26 * t * (1 - arm)) - 0.010 * arm,
-            y * (1 - 0.22 * t * (1 - arm)) - 0.019 * arm,
-            z,
+    if wardrobe is None:
+        target = _untucked(x, y, z)
+    else:
+        t = smooth(z, 1.017, 0.980)
+        arm = smooth(x, 0.133, 0.17) * smooth(z, 1.22, 0.86)
+        target = np.column_stack(
+            (
+                -0.052 - x * (1 - 0.26 * t * (1 - arm)) - 0.010 * arm,
+                y * (1 - 0.22 * t * (1 - arm)) - 0.019 * arm,
+                z,
+            )
         )
-    )
     a.data.vertices.foreach_set("co", target.astype("f").ravel())
     a.data.update()
     head = w["head"]
