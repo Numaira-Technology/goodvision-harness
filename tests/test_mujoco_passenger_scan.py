@@ -132,7 +132,9 @@ from passenger_portrait import key_checks
 from passenger_groom import groom_reader, reader_strands
 
 wardrobe = None if casual else Path(os.environ["F_WARDROBE"])
-top, pants, rig = fit_outfit(Path(os.environ["HSR_READER"]), wardrobe)
+top, pants, rig = fit_outfit(
+    Path(os.environ["HSR_READER"]), wardrobe, separate_phone=grip
+)
 guides = groom_reader(top,rig)
 assert guides.find_armature()==rig
 assert any(o.type=="CURVES" and not o.hide_render for o in guides.children)
@@ -160,7 +162,7 @@ def coords(obj):
     return v
 
 
-shell = scene.objects["Traveller.handset"]
+shell = scene.objects["Traveller.sleeve" if grip else "Traveller.handset"]
 guarded = scene.objects["Traveller.inset"] if casual else pants
 for obj in (top, shell, guides, guarded):
     assert obj.find_armature() == rig and not obj.hide_render
@@ -175,8 +177,9 @@ if casual:
     assert pants.data.shape_keys
 else:
     assert scene.objects["Traveller.surface"].hide_render
-for name in ("Hand_l", "Phone", "Traveller.fibres"):
-    assert scene.objects[name].hide_render, name
+assert scene.objects["Traveller.fibres"].hide_render
+for name in ("Hand_l", "Phone"):
+    assert scene.objects[name].hide_render != grip, name
 assert not scene.objects["Hand_r"].hide_render
 
 def pose(frame):
@@ -197,13 +200,39 @@ head = t[:,2]>1.48
 phone = (t[:,1]<-.23)&(t[:,2]>1.05)&(t[:,0]>-.05)
 left = (p[:,2]<.145)&(p[:,0]>0)
 right = (p[:,2]<.145)&(p[:,0]<-.052)
-for mask in (head, phone, left, right):
+for mask in (head, left, right):
     assert mask.sum()>10
 for f in (10,28):
     assert np.median(np.linalg.norm((pose(f)[0]-t)[head],axis=1))>.005
 a,_,b=pose(49)
 assert (b-h)[:,2].mean()>.005
-assert (a-t)[phone,2].mean()>.005
+if grip:
+    assert not phone.any() and "Traveller.handset" not in scene.objects
+    hand = scene.objects["Hand_l"]
+    prop = scene.objects["Phone"]
+    for obj in (hand, prop):
+        assert obj.parent == rig and obj.parent_bone == "hand_l"
+    def transform(obj, frame):
+        scene.frame_set(frame)
+        # Measure in rig-local metres. Inverting a scaled hand matrix far
+        # from the world origin in float32 amplifies translation errors.
+        return np.linalg.solve(np.array(rig.matrix_world,float),
+                               np.array(obj.matrix_world,float))
+    palm = transform(hand, 1)
+    start = transform(prop, 1)
+    cuff = h[:,1] < -.22
+    elbow = h[:,1] > .01
+    assert cuff.sum()>100 and elbow.sum()>100
+    assert transform(prop,49)[2,3] - start[2,3] > .04
+    for f in (10,28,39,49,55,73,97,109):
+        _,_,vertices = pose(f)
+        delta = transform(hand, f) @ np.linalg.inv(palm)
+        np.testing.assert_allclose(transform(prop, f),delta @ start,atol=1e-5)
+        np.testing.assert_allclose(vertices[cuff],h[cuff]@delta[:3,:3].T+delta[:3,3],atol=1e-5)
+        np.testing.assert_allclose(vertices[elbow],h[elbow],atol=1e-5)
+else:
+    assert phone.sum() > 10
+    assert (a-t)[phone,2].mean()>.005
 for f,lift,planted in ((73,left,right),(97,right,left)):
     delta=pose(f)[1]-p
     assert delta[lift,2].mean()>.005
@@ -215,14 +244,15 @@ print("scan poses OK")
 """
 
 
-OUTFIT = "casual = False\n" + CLOTHES
-CASUAL = "casual = True\n" + CLOTHES
+OUTFIT = "grip = False\ncasual = False\n" + CLOTHES
+GRIP = "grip = True\ncasual = True\n" + CLOTHES
+CASUAL = "grip = False\ncasual = True\n" + CLOTHES
 
 
 @pytest.mark.parametrize(
     "source",
-    [CHECK, PORTRAIT, OUTFIT, CASUAL],
-    ids=["scan", "portrait", "outfit", "casual"],
+    [CHECK, PORTRAIT, OUTFIT, CASUAL, GRIP],
+    ids=["scan", "portrait", "outfit", "casual", "grip"],
 )
 def test_blender_scan(tmp_path, source):
     if not os.getenv("HSR_READER") or not os.getenv("F_PHONE"):

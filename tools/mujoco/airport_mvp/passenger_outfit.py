@@ -11,6 +11,7 @@ import numpy as np
 from mathutils import Matrix
 from passenger_portrait import HEAD_PIECES
 from passenger_scan import import_scan, reading_weights, smooth
+from passenger_sleeve import add_sleeve, pose_reader, trim_grip
 
 
 def attach_posed(obj, rig, weights):
@@ -276,7 +277,7 @@ def _jeans(body):
     return body
 
 
-def _lining(rig):
+def _lining(rig, extended=False):
     # Inner side at the original scan's fused elbow.
     vertices = []
     faces = []
@@ -287,11 +288,14 @@ def _lining(rig):
         for i in range(span):
             theta = -1.34 + 2.68 * i / (span - 1)
             wave = 0.004 * np.sin(15 * theta + u * 1.2) + 0.002 * np.cos(theta * 32)
+            if extended:
+                wave -= 0.037 * max(0.0, (u - 0.78) / 0.22) ** 2
             vertices.append(
                 (
                     -0.052 + (0.174 - 0.038 * u + wave) * np.cos(theta),
                     0.014 + (0.135 - 0.022 * u + wave) * np.sin(theta),
-                    0.873 + u * 0.191 - 0.006 * theta**2,
+                    (0.864 + u * 0.288 if extended else 0.873 + u * 0.191)
+                    - 0.006 * theta**2,
                 )
             )
             k = len(vertices) - 1
@@ -319,6 +323,7 @@ def _lining(rig):
         f.use_smooth = True
     hip = smooth(np.array(vertices)[:, 2], 1.06, 0.92)
     attach_posed(ob, rig, {"pelvis": hip, "spine_03": 1 - hip})
+    return mesh.materials
 
 
 def _cut_shirt(bm):
@@ -363,7 +368,9 @@ def _untucked(x, y, z):
     )
 
 
-def fit_outfit(folder: Path, wardrobe: Path | None = None):
+def fit_outfit(
+    folder: Path, wardrobe: Path | None = None, *, separate_phone: bool = False
+):
     """Use F-phone jeans by default or an explicit Passenger A wardrobe."""
     if folder.name != "HSR0028-Body-052":
         raise ValueError("This fit requires HSR0028-Body-052")
@@ -371,10 +378,16 @@ def fit_outfit(folder: Path, wardrobe: Path | None = None):
         raise FileNotFoundError(wardrobe)
     s = bpy.context.scene
     rig = s.objects["Traveller"]
-    _handset(rig)
+    if separate_phone and wardrobe is not None:
+        raise ValueError("Separate grip requires the untucked shirt")
+    if not separate_phone:
+        _handset(rig)
     if wardrobe is None:
         pants = _jeans(s.objects["Traveller.surface"])
-        _lining(rig)
+        materials = _lining(rig, separate_phone)
+        if separate_phone:
+            pose_reader(rig)
+            add_sleeve(rig, materials, attach_posed)
     else:
         pants = _trousers(wardrobe, rig)
         s.objects["Traveller.surface"].hide_render = True
@@ -386,8 +399,7 @@ def fit_outfit(folder: Path, wardrobe: Path | None = None):
         "chinese-woman-in-casual-clothes strands",
         "Traveller.hem",
         "Traveller.collar",
-        "Hand_l",
-        "Phone",
+        *(() if separate_phone else ("Hand_l", "Phone")),
     ):
         for ob in (s.objects[n], *s.objects[n].children_recursive):
             ob.hide_render = True
@@ -409,7 +421,6 @@ def fit_outfit(folder: Path, wardrobe: Path | None = None):
     bm.free()
     v = np.array([p.co[:] for p in a.data.vertices])
     x, y, z = v.T
-    w = reading_weights(v)
     if wardrobe is None:
         target = _untucked(x, y, z)
     else:
@@ -424,8 +435,13 @@ def fit_outfit(folder: Path, wardrobe: Path | None = None):
         )
     a.data.vertices.foreach_set("co", target.astype("f").ravel())
     a.data.update()
+    if separate_phone:
+        trim_grip(a.data, target)
+        v = np.array([p.co[:] for p in a.data.vertices])
+        z = v[:, 2]
+    w = reading_weights(v)
     head = w["head"]
-    phone = w["forearm"]
+    phone = np.zeros_like(head) if separate_phone else w["forearm"]
     hip = smooth(z, 1.06, 0.92) * (1 - phone)
     attach_posed(
         a,
