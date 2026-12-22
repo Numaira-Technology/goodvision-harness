@@ -211,3 +211,44 @@ def key_reading_checks(scene, rig):
     scene.frame_start = 1
     scene.frame_end = 125
     scene.frame_set(1)
+
+
+def place_carry_on(parts, grip, floor_z, *, yaw, tilt):
+    """Match a captured grip in world space and ground the original F case.
+
+    Angles in radians. Tilt around the travel axis perpendicular to the
+    handle before yaw. Scale all components together to preserve proportions.
+    """
+    from mathutils import Matrix, Vector
+
+    grip = Vector(grip)
+    if (
+        not all(math.isfinite(x) for x in (*grip, floor_z, yaw, tilt))
+        or grip.z <= floor_z
+    ):
+        raise ValueError(
+            "Provide a finite grip above the terminal floor and finite rotations"
+        )
+    parts = list(parts)
+    handles = [o for o in parts if o.name.split(".")[0] == "Handle"]
+    wheels = [o for o in parts if o.name.split(".")[0] == "Tyre"]
+    if len(handles) != 1 or not wheels:
+        raise ValueError("Use one F carry-on with its handle and wheels")
+    anchor = handles[0].matrix_world.translation
+    orient = (
+        Matrix.Rotation(yaw, 4, "Z")
+        @ Matrix.Rotation(tilt, 4, "X")
+        @ Matrix.Translation(-anchor)
+    )
+    depth = -min(
+        ((orient @ wheel.matrix_world) @ v.co).z
+        for wheel in wheels
+        for v in wheel.data.vertices
+    )
+    if depth <= 0:
+        raise ValueError("Orient the wheels below the grip")
+    scale = (grip.z - floor_z) / depth
+    transform = Matrix.Translation(grip) @ Matrix.Scale(scale, 4) @ orient
+    for part in parts:
+        part.matrix_world = transform @ part.matrix_world
+    return scale

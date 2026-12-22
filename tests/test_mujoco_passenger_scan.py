@@ -71,6 +71,17 @@ for f in (22,39,62,80,105,125):
     elif f==62: assert delta[screen,2].mean()>.04
     elif f==105: assert delta[v[:,2]>.95,2].mean()<-.01
     else: assert np.abs(delta).max()<1e-5
+from passenger_scan import place_carry_on,hide_reader
+from mathutils import Vector
+case=hide_reader(scene.objects["Traveller"])
+grip=Vector((.3,.4,1.1))
+scale=place_carry_on(case,grip,.3,yaw=-.21,tilt=.28)
+bpy.context.view_layer.update()
+assert .85<scale<1.3
+assert (handles[0].matrix_world.translation-grip).length<1e-5
+wheels=[o for o in case if o.name.startswith("Tyre")]
+bottom=min((o.matrix_world@v.co).z for o in wheels for v in o.data.vertices)
+assert abs(bottom-.3)<1e-5
 print("scan poses OK")
 """
 
