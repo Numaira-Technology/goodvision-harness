@@ -14,6 +14,7 @@ from pxr import Gf, Sdf, Usd, UsdGeom, UsdSkel, Vt
 
 from . import assets, avatar
 from .daypack import FABRIC, daypack
+from .keyframes import REACH_S, TRIP_S
 
 
 def assign(actors: list[dict], file: Path, seed: int = 0):
@@ -278,13 +279,9 @@ class TravelerBody(people.CapsuleBody):
         ):
             prim.GetAttribute("goodvision:" + attr).Set(value)
         prim.SetCustomDataByKey("goodvision:sha256", assets.MODELS[model][2])
-        activity = actor.get("activity") or {}
-        kneeling = activity.get("type") == "kneeling_laces" and "keyframes" in activity
-        if "skin" not in spec:
-            if kneeling:
-                spec = dict(spec, blend_bends=True, kneeling=True)
-            elif "fall_seed" in (actor.get("event") or {}):
-                spec = dict(spec, blend_bends=True)
+        action = actor.get("event") or actor.get("activity") or {}
+        if "skin" not in spec and "keyframes" in action:
+            spec = dict(spec, blend_bends=True)
         recipe = json.dumps(spec, sort_keys=True)
         prim.SetCustomDataByKey("goodvision:appearance", recipe)
         scope = UsdGeom.Scope.Define(
@@ -310,7 +307,7 @@ class TravelerBody(people.CapsuleBody):
         avatar.fit(parts, source, names, bind, spec.get("build", 1.0))
         if spec.get("blend_bends"):
             for part in parts:
-                avatar.blend_bends(part, bind, kneeling=kneeling)
+                avatar.blend_bends(part, bind)
         if "pack" in spec:
             shirt = next(p for p in parts if p.name == "body")
             parts.append(daypack(shirt, bind, spec["pack"]))
@@ -371,8 +368,7 @@ def fit_contacts(prim, event):
         or event.get("fall_style") == "side"
         or event["type"] == "kneeling_laces"
     ):
-        # The scripted poses keep a point of support. Only the captured
-        # slip has airborne frames, so preserve its height above the floor.
+        keyed_fall = keyed and event["type"] == "fall"
         if captured:
             prim.SetCustomDataByKey("goodvision:motionSource", "CMU 90_18")
         resting = False
@@ -390,9 +386,11 @@ def fit_contacts(prim, event):
                 floor = -scale * min(float(a[:, 2].min()) for a in points(transforms))
                 resting = elapsed >= event["duration_s"]
             x, y, z = move.Get(t)
-            move.Set(
-                Gf.Vec3d(x, y, max(z, floor) if captured and not resting else floor), t
-            )
+            # A trip can leave the ground briefly. Fit the outfit to the floor
+            # again on landing, even if its hands are thinner than the source's.
+            in_reach = keyed_fall and TRIP_S < elapsed < TRIP_S + REACH_S
+            lift = (captured or in_reach) and not resting
+            move.Set(Gf.Vec3d(x, y, max(z, floor) if lift else floor), t)
         return
     if event["type"] == "kneel":
         # Match the trailing shoe, knee and fingertips to this outfit.

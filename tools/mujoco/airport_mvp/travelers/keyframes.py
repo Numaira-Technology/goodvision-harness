@@ -10,10 +10,15 @@ from pathlib import Path
 from random import Random
 
 import numpy as np
+import people
 
-from .motion import NAMES, _mirror
+from .motion import NAMES, _mirror, _q
 
 FILES = {"fall": "stumble.csv", "kneeling_laces": "shoelaces.csv"}
+
+# All four tracks share the same toe catch and reach interval, in seconds.
+TRIP_S = 0.16
+REACH_S = 0.40
 
 
 @cache
@@ -32,28 +37,40 @@ def load(action, fall_seed=None):
         raise ValueError("fall_seed must be an integer on a keyed fall")
     rng = Random(fall_seed)
     # Keep the feet, trunk and hands together through each contact.
-    times, poses, _ = _read(rng.choice(("brace.csv", "trip.csv", "tumble.csv")))
+    clip = rng.choice(("brace.csv", "trip.csv", "tumble.csv"))
+    mirror = rng.random() < 0.5
+    if clip == "trip.csv" and rng.random() > 0.5:
+        clip = "stumble.csv"
+    times, poses, _ = _read(clip)
     poses = poses.copy()
-    if rng.random() < 0.5:
+    if mirror:
         poses[:, 1] *= -1
         for row in poses:
             q = dict(zip(NAMES[1:], row[3:].reshape(-1, 4), strict=True))
             reflected = _mirror({"root": (1, 0, 0, 0), **q})
             row[3:] = np.ravel([reflected[j] for j in NAMES[1:]])
-    # Keep the approach and trip at their recorded times. Vary how fast
-    # the hands catch the weight and how long it takes to look up.
+    # Leave the approach alone. Vary arm timing and spread before either palm lands.
     catch = rng.uniform(0.96, 1.06)
     recover = rng.uniform(0.83, 1.21)
-    # Offset each reaching arm by up to 40 ms. Fade to zero before the
-    # palms land so the change cannot slide a planted hand along the floor.
-    offset = rng.uniform(-0.04, 0.04) * np.sin(np.pi * (times / 0.48).clip(0, 1)) ** 2
+    reach = np.sin(np.pi * ((times - TRIP_S) / REACH_S).clip(0, 1)) ** 2
+    offset = rng.uniform(-0.035, 0.035) * reach
     joints = poses[:, 3:].reshape(len(times), -1, 4)
     for j, name in enumerate(NAMES[1:]):
-        if name.startswith(("upperarm_", "forearm_", "wrist_")):
-            phase = times + (offset if name.endswith("_l") else -offset)
-            for component in joints[:, j].T:
-                component[:] = np.interp(phase, times, component)
-    times = times + (catch - 1) * times.clip(0, 1) + (recover - 1) * (times - 1).clip(0)
+        if not name.startswith(("upperarm_", "forearm_", "wrist_")):
+            continue
+        side = 1 if name.endswith("_l") else -1
+        for component in joints[:, j].T:
+            component[:] = np.interp(times + side * offset, times, component)
+        if name.startswith("upperarm_"):
+            roll = side * np.deg2rad(rng.uniform(2, 6))
+            for i in np.flatnonzero(reach > 1e-8):
+                joints[i, j] = people._mul(_q(roll=roll * reach[i]), joints[i, j])
+    joints /= np.linalg.norm(joints, axis=2, keepdims=True)
+    times = (
+        times
+        + (catch - 1) * (times - TRIP_S).clip(0, 1 - TRIP_S)
+        + (recover - 1) * (times - 1).clip(0)
+    )
     return times, poses, np.gradient(poses, times, axis=0)
 
 
