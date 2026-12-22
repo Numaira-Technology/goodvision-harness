@@ -86,13 +86,47 @@ print("scan poses OK")
 """
 
 
-def test_blender_scan(tmp_path):
+PORTRAIT = """
+import bpy,os,sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[-1])
+from passenger_portrait import fit_portrait,key_checks,HEAD_PIECES
+s=bpy.context.scene
+head,rig=fit_portrait(Path(os.environ["HSR_READER"]))
+assert head.find_armature()==rig and not head.hide_render
+assert all(s.objects[n].hide_render for n in HEAD_PIECES)
+assert s.objects["Traveller.fibres"].hide_render
+assert s.objects["Traveller.lashes"].hide_render
+assert len(head.data.vertices)>1000 and head.data.uv_layers.active
+assert all(abs(sum(g.weight for g in v.groups)-1)<1e-5 for v in head.data.vertices)
+key_checks(s,rig)
+def pose(frame):
+    s.frame_set(frame)
+    obj=head.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    peak=max(obj.data.vertices,key=lambda v:v.co.z)
+    return [s.objects[n].matrix_world.translation.copy()
+            for n in ("Phone","Traveller.shoe_l","Traveller.shoe_r")]+[peak.co.copy()]
+rest=pose(1)
+for frame in (10,28):
+    assert (pose(frame)[3]-rest[3]).length>.001
+assert pose(49)[0].z-rest[0].z>.04
+for frame,side in ((73,1),(97,2)):
+    points=pose(frame)
+    assert points[side].z-rest[side].z>.008
+    assert (points[3-side]-rest[3-side]).length<1e-4
+assert all((a-b).length<1e-4 for a,b in zip(rest,pose(109)))
+print("scan poses OK")
+"""
+
+
+@pytest.mark.parametrize("source", [CHECK, PORTRAIT], ids=["scan", "portrait"])
+def test_blender_scan(tmp_path, source):
     if not os.getenv("HSR_READER") or not os.getenv("F_PHONE"):
         pytest.skip(
             "Set HSR_READER to the 052 scan directory and F_PHONE to F-phone.blend"
         )
     script = tmp_path / "check.py"
-    script.write_text(CHECK)
+    script.write_text(source)
     result = subprocess.run(
         [
             os.getenv("BLENDER", "blender"),
