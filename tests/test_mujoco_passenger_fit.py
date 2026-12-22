@@ -496,10 +496,14 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
         # the roots of the actual lowered shape against the moving lid.
         edge_points=[v.co for v in lids.data.vertices[:][18::19]]
         root=0
+        drops=[]
         for spline in lashes.data.splines:
             point=downward.data[root].co
             assert min((p-point).length for p in edge_points)<.0005
-            root+=len(spline.points)
+            end=root+len(spline.points)
+            z=[(lashes.matrix_world @ v.co).z for v in downward.data[root:end]]
+            drops.append((point.x,z[0]-min(z)))
+            root=end
         assert np.median(np.linalg.norm(normals-rest_normals,axis=1))>.02
         # At the centre of each eye the lid previously covered most of
         # the iris. Check the aperture relative to the fitted eye height.
@@ -508,6 +512,13 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
             top=eye.data.vertices[column*17].co
             bottom=eye.data.vertices[column*17+16].co
             edge=lids.data.vertices[column*19+18].co
+            # At eye level, the old lashes reached halfway across the
+            # opening even when the pupil cleared both eyelids.
+            gap=(lids.matrix_world @ edge).z-(eye.matrix_world @ bottom).z
+            central=[d for x,d in drops if abs(x-edge.x)<.003]
+            assert central and gap>0
+            cover=np.median(central)/gap
+            assert .08<cover<.32, (side,cover,"Check the curl of the reading lashes")
             assert .18 < (top.z-edge.z)/(top.z-bottom.z) < .30, (
                 "Lower the reading lid without hiding the pupil at eye height"
             )

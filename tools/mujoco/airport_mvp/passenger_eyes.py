@@ -205,7 +205,7 @@ def shade_iris(o):
         x = abs((i - 20) / 20)
         a = j / 16
         weight.append(min(1, max(0, (0.92 - x) * 3.25), a * 6, (1 - a) * 8))
-        shadow.append((0.32 + 0.43 * min(1, a * 1.7)) * (1 - 0.37 * x * x))
+        shadow.append((0.39 + 0.53 * min(1, a * 1.7)) * (1 - 0.37 * x * x))
     iris = mix(tone.outputs[0], attr("Lid occlusion", shadow), mode="MULTIPLY")
     iris = mix(iris, (1, 0.815, 0.8, 1), mode="MULTIPLY")
     iris = mix(iris, (0.004, 0.002, 0.0014, 1), mode="ADD")
@@ -219,7 +219,7 @@ def shade_iris(o):
     t.links.new(n.outputs["Vector"], trans.inputs[0])
     t.links.new(trans.outputs[0], bs.inputs["Normal"])
     t.links.new(mix(orig, iris, attr("Aperture", weight)), bs.inputs[0])
-    bs.inputs["Specular IOR Level"].default_value = 0.45
+    bs.inputs["Specular IOR Level"].default_value = 0.55
     bs.inputs["Roughness"].default_value = 0.09
     aim_eyes(o)
 
@@ -334,7 +334,13 @@ def make_lids(o, lashes, bvh):
         for n in src.nodes
         if n.type == "TEX_IMAGE" and n.image.name.startswith("portrait")
     )
-    tree.links.new(pic.outputs[0], bs.inputs[0])
+    tint = tree.nodes.new("ShaderNodeMixRGB")
+    margin = tree.nodes.new("ShaderNodeAttribute")
+    margin.attribute_name = "Lash margin"
+    tree.links.new(margin.outputs["Fac"], tint.inputs[0])
+    tree.links.new(pic.outputs[0], tint.inputs[1])
+    tint.inputs[2].default_value = (0.02, 0.008, 0.006, 1)
+    tree.links.new(tint.outputs[0], bs.inputs[0])
     points = []
     faces = []
     coords = []
@@ -351,11 +357,15 @@ def make_lids(o, lashes, bvh):
     mesh = bpy.data.meshes.new("Upper lids")
     mesh.from_pydata(points, [], faces)
     mesh.materials.append(mat)
+    mesh.attributes.new(name=margin.attribute_name, type="FLOAT", domain="POINT")
     mask = mesh.attributes.new(name="Lid blend", type="FLOAT", domain="POINT")
+    rim = mesh.attributes[margin.attribute_name].data
     for vertex in mesh.vertices:
         column, row = divmod(vertex.index, 19)
         u = abs(column % 41 - 20) / 20
         mask.data[vertex.index].value = smooth(row, 0, 5) * smooth(u, 1, 0.65)
+        # The projected portrait ends above the original lash shadow.
+        rim[vertex.index].value = 0.82 * smooth(row, 12, 17) * smooth(u, 1, 0.68)
     attr = tree.nodes.new("ShaderNodeAttribute")
     attr.attribute_name = mask.name
     tree.links.new(attr.outputs["Fac"], bs.inputs["Alpha"])
@@ -380,9 +390,12 @@ def make_lids(o, lashes, bvh):
         # small random offset from the source portrait through the eyeball.
         d = points[i * 19 + 18] - p.xyz
         d.x = 0
+        # The pitched head already rotates the lashes down. Applying
+        # another full lid rotation obscures the pupil at eye level.
         for j in range(len(sp.points)):
+            a = j / (len(sp.points) - 1)
             droop.data[idx].co += d + Vector(
-                (0, 0.0014 * (j / 6) ** 2 - 0.00003, -0.00232 * j / 6)
+                (0, 0.00007 * a * a - 0.00003, -0.00012 * a)
             )
             idx += 1
     obj.hide_render = obj.hide_viewport = True
