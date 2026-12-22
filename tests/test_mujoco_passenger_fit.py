@@ -441,13 +441,16 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
     scalp=BVHTree.FromObject(o,graph)
     # A side view hid a small patch of the wrist above the cuff. Verify
     # the entire open rim on the deformed hand in every pose.
-    wrist=right_hand.evaluated_get(graph)
-    local=o.matrix_world.inverted() @ wrist.matrix_world
-    rim=bmesh.new()
-    rim.from_mesh(wrist.data)
-    distances=[clearance(scalp,local @ v.co) for v in rim.verts if v.is_boundary]
-    rim.free()
-    assert distances and max(distances)<-.001, (name,"Tuck the wrist into the sleeve")
+    for palm_mesh in (right_hand,hand):
+        wrist=palm_mesh.evaluated_get(graph)
+        local=o.matrix_world.inverted() @ wrist.matrix_world
+        rim=bmesh.new()
+        rim.from_mesh(wrist.data)
+        distances=[clearance(scalp,local @ v.co) for v in rim.verts if v.is_boundary]
+        rim.free()
+        assert distances and max(distances)<-.001, (
+            name,palm_mesh.name,"Tuck the wrist into the sleeve"
+        )
     check_collar(band,graph,scalp)
     check_ear(scene.objects["Traveller.ear"], graph, scalp)
     transform=o.matrix_world.inverted() @ fibres.matrix_world
@@ -573,6 +576,13 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
             screen_normal=np.array(phone.matrix_world.to_3x3())[:,2]
             direction=mesh(eye).mean(axis=0)-np.array(phone.matrix_world.translation)
             assert direction @ screen_normal > .9*np.linalg.norm(direction)
+            # Lifting the phone alone looked fine in front but increased the
+            # bend to 69 degrees in profile. Keep the elbow in the IK solve.
+            forearm=r.pose.bones["lowerarm_l"]
+            bend=np.degrees(forearm.vector.angle(r.pose.bones["hand_l"].vector))
+            assert bend<46, (bend,"Move the elbow out to relax the reading wrist")
+            distance=np.linalg.norm(direction)
+            assert .27<distance<.42, (distance,"Move the screen along the gaze line")
     elif name=="sign":
         check_waiting_pose(points,soles)
         bones=r.pose.bones
