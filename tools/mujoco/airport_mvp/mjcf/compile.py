@@ -25,6 +25,7 @@ from .bodies import person_body
 from .geometry import batches, fmt, geom, layout_bounds
 from .lights import HEADLIGHT, lights
 from .looks import ambient_lux, layout_looks, looks
+from .skins import skins
 
 CAMERA_BODY = "robot_camera"
 CAMERA_NAME = "front"
@@ -48,7 +49,9 @@ def _camera(stage: Usd.Stage) -> tuple[str, float, float]:
     return xml, near, far
 
 
-def compile_mjcf(stage: Usd.Stage, batch: bool = False) -> str:
+def compile_mjcf(
+    stage: Usd.Stage, batch: bool = False, *, relative_to: Path | None = None
+) -> str:
     """MJCF text of the world, for MuJoCo's classic renderer and Filament.
 
     batch merges the static layout into a mesh per look (_batches): the
@@ -78,13 +81,14 @@ def compile_mjcf(stage: Usd.Stage, batch: bool = False) -> str:
         )
     textures, materials_xml = [], []
     for look in used.values():
-        t, m = look.xml()
+        t, m = look.xml(relative_to)
         textures += t
         materials_xml.append(m)
     ambient = ambient_lux(stage)
-    bodies = [
-        person_body(p) for p in stage.GetPrimAtPath("/World/People").GetChildren()
-    ]
+    people = stage.GetPrimAtPath("/World/People").GetChildren()
+    bodies = [person_body(p) for p in people]
+    skin_xml = "".join(xml for p in people for xml in skins(p))
+    deformable = f"<deformable>{skin_xml}</deformable>" if skin_xml else ""
     camera, near, far = _camera(stage)
     lower, upper = layout_bounds(stage)
     # MuJoCo's clip planes are fractions of the model extent; fix the extent
@@ -130,6 +134,7 @@ def compile_mjcf(stage: Usd.Stage, batch: bool = False) -> str:
     {nl.join(bodies)}
     {camera}
   </worldbody>
+  {deformable}
 </mujoco>
 """
 
@@ -139,8 +144,9 @@ def load(world_path: Path, mjcf_out: Path | None = None, batch: bool = False):
     import mujoco
 
     stage = world.open_world(world_path)
-    xml = compile_mjcf(stage, batch)
     if mjcf_out is not None:
+        xml = compile_mjcf(stage, batch, relative_to=mjcf_out.resolve().parent)
         mjcf_out.parent.mkdir(parents=True, exist_ok=True)
         mjcf_out.write_text(xml, encoding="utf-8")
-    return stage, mujoco.MjModel.from_xml_string(xml)
+        return stage, mujoco.MjModel.from_xml_path(str(mjcf_out))
+    return stage, mujoco.MjModel.from_xml_string(compile_mjcf(stage, batch))

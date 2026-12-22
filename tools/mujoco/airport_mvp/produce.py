@@ -38,6 +38,8 @@ SOURCE_GLOBS = (
     "assets/*.py",
     "layouts/*.py",
     "mjcf/*.py",
+    "travelers/*.py",
+    "travelers/roster.json",
     "usd_schema/plugInfo.json",
     "usd_schema/generatedSchema.usda",
     "xiangan_web/*.js",
@@ -113,17 +115,30 @@ def _unrequested_outputs(folder: Path, request: dict) -> list[str]:
     return names
 
 
+def _assets(folder: Path) -> list[str]:
+    return sorted(p.name for p in (folder / "avatars").glob("*") if p.is_file())
+
+
 def _cache_matches(folder: Path, request: dict) -> bool:
     try:
         saved = json.loads((folder / MARKER).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
+    if "cast" in request:
+        if not isinstance(saved, dict):
+            return False
+        files = saved.pop("avatar_files", None)
+        available = set(_assets(folder))
+        if not isinstance(files, list) or not all(
+            isinstance(name, str) and name in available for name in files
+        ):
+            return False
     return saved == request and all(
         (folder / name).is_file() for name in _required_outputs(request)
     )
 
 
-def _rebuild(out: Path, folder: Path, request: dict) -> None:
+def _rebuild(out: Path, folder: Path, request: dict, cast: Path | None = None) -> None:
     """Build from scratch, then publish only this pipeline's named outputs."""
     out.mkdir(parents=True, exist_ok=True)
     # A sibling preserves the recorded paths to shared assets outside the clip.
@@ -133,7 +148,8 @@ def _rebuild(out: Path, folder: Path, request: dict) -> None:
         vary = ["--vary"] if request["mode"] == "train" else []
         _run("scenario.py", "--layout", request["layout"], "--seed", request["seed"],
              "--out", build, *vary)  # fmt: skip
-        _run("record_world.py", build, "--go1")
+        dress = ["--cast", cast] if cast else []
+        _run("record_world.py", build, "--go1", *dress)
 
         def viewer(*extra):
             _run("preview_fall.py", build / "world.usdc", "--ground-arms",
@@ -151,19 +167,27 @@ def _rebuild(out: Path, folder: Path, request: dict) -> None:
         missing = [name for name in required if not (build / name).is_file()]
         if missing:
             raise RuntimeError(f"pipeline finished without: {', '.join(missing)}")
+        # Exported skins reference adjacent textures, not the offline FBX cache.
+        marker = request.copy()
+        if cast:
+            marker["avatar_files"] = _assets(build)
         if _source_digest() != request["source_digest"]:
             raise RuntimeError(
                 "Scene sources changed during production. Rebuild before reuse."
             )
         (build / MARKER).write_text(
-            json.dumps(request, sort_keys=True) + "\n", encoding="utf-8"
+            json.dumps(marker, sort_keys=True) + "\n", encoding="utf-8"
         )
-        for parent in (folder, *(folder / n for n in ("run", "go1", "web", "stills"))):
+        for parent in (
+            folder,
+            *(folder / n for n in ("run", "go1", "web", "stills", "avatars")),
+        ):
             if parent.is_symlink():
                 raise ValueError(f"refusing to publish through a symlink: {parent}")
         # Invalidate just before publication, not during an unsuccessful build.
         (folder / MARKER).unlink(missing_ok=True)
-        for name in (*required, *OTHER_OUTPUTS, MARKER):
+        images = [f"avatars/{f}" for f in marker.get("avatar_files", [])]
+        for name in (*required, *OTHER_OUTPUTS, *images, MARKER):
             source, target = build / name, folder / name
             if source.is_file():
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -181,6 +205,8 @@ def clip(
     labels_only: bool,
     web: bool = False,
     stills: bool = False,
+    *,
+    cast: Path | None = None,
 ) -> dict:
     """Run one clip's pipeline; return its manifest entry."""
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", layout):
@@ -197,8 +223,13 @@ def clip(
         "stills": stills,
         "source_digest": _source_digest(),
     }
+    if cast:
+        # Pinned models and the seeded roster are part of the source digest.
+        request["cast"] = (
+            "seeded" if cast.is_dir() else hashlib.sha256(cast.read_bytes()).hexdigest()
+        )
     if not _cache_matches(folder, request):
-        _rebuild(out, folder, request)
+        _rebuild(out, folder, request, cast)
     key = hashlib.sha256(json.dumps(request, sort_keys=True).encode("utf-8"))
     scene = json.loads((folder / "scene.json").read_text(encoding="utf-8"))
     result = json.loads((run / "result.json").read_text(encoding="utf-8"))
@@ -207,6 +238,7 @@ def clip(
         "viewer": f"{folder.name}/web/replay.html" if web else None,
         "build_sha256": key.hexdigest(),
         "labels": f"{folder.name}/run/labels.json",
+        **({"cast": request["cast"]} if cast else {}),
         "layout": layout,
         "seed": seed,
         "mode": mode,
@@ -224,6 +256,9 @@ def main() -> None:
     parser.add_argument("--seeds", default="0", help="e.g. 0-19 or 0,3,7")
     parser.add_argument("--mode", choices=("train", "demo"), default="train")
     parser.add_argument("--jobs", type=int, default=1, help="clips in parallel")
+    parser.add_argument(
+        "--cast", type=Path, help="assignments JSON or a prepared avatars directory"
+    )
     parser.add_argument(
         "--labels-only", action="store_true", help="labels without video (fast)"
     )
@@ -246,6 +281,7 @@ def main() -> None:
     work = dict.fromkeys(
         (lay, s) for lay in args.layouts.split(",") for s in seeds(args.seeds)
     )
+    options = {"cast": args.cast} if args.cast else {}
     with ThreadPoolExecutor(args.jobs) as pool:
         entries = list(
             pool.map(
@@ -257,6 +293,7 @@ def main() -> None:
                     args.labels_only,
                     args.web,
                     args.stills,
+                    **options,
                 ),
                 work,
             )
