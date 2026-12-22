@@ -243,8 +243,10 @@ def shade_iris(o):
     t.links.new(n.outputs["Vector"], trans.inputs[0])
     t.links.new(trans.outputs[0], bs.inputs["Coat Normal"])
     bs.inputs["Coat Weight"].default_value = 1
-    bs.inputs["Coat IOR"].default_value = 1.376
-    bs.inputs["Coat Roughness"].default_value = 0.042
+    # Art-directed for the shallow eye shell. At preview sample counts
+    # the anatomical IOR lost the terminal reflections against the iris.
+    bs.inputs["Coat IOR"].default_value = 1.56
+    bs.inputs["Coat Roughness"].default_value = 0.033
     t.links.new(mix(orig, iris, attr("Aperture", weight)), bs.inputs[0])
     bs.inputs["Specular IOR Level"].default_value = 0.0
     bs.inputs["Roughness"].default_value = 0.5

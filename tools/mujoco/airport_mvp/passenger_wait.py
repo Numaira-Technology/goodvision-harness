@@ -79,7 +79,7 @@ def switch_phone(rig, enabled):
     keys = surface.data.shape_keys.key_blocks
     keys["Sleeve ease"].value = float(enabled)
     if "Lip corner depressor" in keys:
-        keys["Lip corner depressor"].value = 0.74 if enabled else 0
+        keys["Lip corner depressor"].value = 0.96 if enabled else 0
     phone.hide_render = not enabled
     phone.hide_viewport = not enabled
     children["Hand_l"].data.shape_keys.key_blocks["Phone grip"].value = float(enabled)

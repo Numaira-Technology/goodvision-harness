@@ -303,6 +303,24 @@ triangles=np.array([t.vertices[:] for t in o.data.loop_triangles])
 def check_skin():
     x,y,z=rest.T
     i,j=edges.T
+    face=o.data.attributes["Facial skin"]
+    assert face.domain=="POINT" and face.data_type=="FLOAT"
+    mask=np.array([v.value for v in face.data])
+    assert np.all((mask>=0)&(mask<=1))
+    outside=(x<-.052)|(x>.065)|(y>-.04)|(z<1.433)|(z>1.565)
+    assert not mask[outside].any(), "Exclude hair, jaw and clothing from facial SSS"
+    for centre in (-.029,0,.029):
+        patch=(abs(x-centre)<.008)&(y<-.079)&(z>1.47)&(z<1.49)
+        assert patch.any() and np.min(mask[patch])>.9, centre
+    bs=o.data.materials[0].node_tree.nodes["Principled BSDF"]
+    assert bs.subsurface_method=="RANDOM_WALK"
+    assert 0<bs.inputs["Subsurface Scale"].default_value<.003
+    for key,baseline,sign in (("Subsurface Weight",0,1),("Roughness",.64,-1),
+                              ("Specular IOR Level",.24,1)):
+        mapping=bs.inputs[key].links[0].from_node
+        assert mapping.inputs["Value"].links[0].from_node.attribute_name==face.name
+        assert np.isclose(mapping.inputs["To Min"].default_value,baseline)
+        assert (mapping.inputs["To Max"].default_value-baseline)*sign>0
     orbital=o.data.attributes["Orbital blend"]
     weights=np.array([v.value for v in orbital.data])
     assert np.all((weights>=0)&(weights<=1))
@@ -573,6 +591,15 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
                and n.image.packed_file for n in eye.active_material.node_tree.nodes)
     uv=np.array([v.uv[:] for v in gaze.data])
     assert np.isfinite(uv).all()
+    cornea=eye.active_material.node_tree.nodes["Principled BSDF"].inputs
+    assert cornea["Emission Strength"].default_value==0
+    transform=cornea["Coat Normal"].links[0].from_node
+    assert transform.vector_type=="NORMAL" and transform.convert_from=="OBJECT"
+    assert transform.convert_to=="WORLD"
+    assert transform.inputs[0].links[0].from_node.attribute_name=="Cornea normal"
+    assert cornea["Coat Weight"].default_value>0
+    assert cornea["Coat IOR"].default_value>1.5
+    assert 0<cornea["Coat Roughness"].default_value<.05
     normals=np.array([v.vector[:] for v in eye.data.attributes["Cornea normal"].data])
     assert np.allclose(np.linalg.norm(normals,axis=1),1,atol=1e-5)
     if name=="stand":

@@ -47,6 +47,31 @@ def cheek(x, y, z):
     return u, v, weight
 
 
+def facial_scattering(tree, field):
+    # The sweater and hair share the face material. Keep their existing
+    # response outside the mask, including the underside of the chin where
+    # a large scattering radius produced a pale rim in the F island light.
+    shader = tree.nodes["Principled BSDF"]
+    shader.subsurface_method = "RANDOM_WALK"
+    shader.inputs["Subsurface Scale"].default_value = 0.0017
+    shader.inputs["Subsurface Radius"].default_value = (1, 0.46, 0.28)
+    mask = tree.nodes.new("ShaderNodeAttribute")
+    mask.attribute_name = field.name
+    for name, target in (
+        ("Subsurface Weight", 0.31),
+        ("Roughness", 0.49),
+        ("Specular IOR Level", 0.35),
+    ):
+        socket = shader.inputs[name]
+        if socket.is_linked:
+            raise ValueError(f"Preserve the upstream {name} texture outside the face")
+        mix = tree.nodes.new("ShaderNodeMapRange")
+        mix.inputs["To Min"].default_value = socket.default_value
+        mix.inputs["To Max"].default_value = target
+        tree.links.new(mask.outputs["Fac"], mix.inputs["Value"])
+        tree.links.new(mix.outputs["Result"], socket)
+
+
 def fit_skin(mesh):
     tree = mesh.materials[0].node_tree
     base = tree.nodes["Principled BSDF"].inputs["Base Color"]
@@ -60,9 +85,18 @@ def fit_skin(mesh):
     node, link = tree.nodes.new, tree.links.new
     # The registered portrait already has light falloff under the eyes.
     # Reduce that baked shadow before the overhead lights add a second one.
+    face = mesh.attributes.new(name="Facial skin", type="FLOAT", domain="POINT")
     shadow = mesh.attributes.new(name="Orbital blend", type="FLOAT", domain="POINT")
     for v in mesh.vertices:
         x, y, z = v.co
+        if y < -0.04 and 1.433 < z < 1.565:
+            face.data[v.index].value = (
+                smooth(y, -0.04, -0.079)
+                * smooth(x, -0.052, -0.033)
+                * smooth(x, 0.065, 0.046)
+                * smooth(z, 1.433, 1.467)
+                * smooth(z, 1.565, 1.541)
+            )
         if y < -0.055 and 1.485 < z < 1.52:
             u = orbital_offset(x)
             shadow.data[v.index].value = (
@@ -71,11 +105,12 @@ def fit_skin(mesh):
                 * smooth(z, 1.485, 1.504)
                 * smooth(z, 1.52, 1.509)
             )
+    facial_scattering(tree, face)
     mask = node("ShaderNodeAttribute")
     mask.attribute_name = shadow.name
     light = node("ShaderNodeMixRGB")
     light.blend_type = "MULTIPLY"
-    light.inputs[2].default_value = (1.18, 1.22, 1.22, 1)
+    light.inputs[2].default_value = (1.33, 1.42, 1.40, 1)
     link(mask.outputs["Fac"], light.inputs[0])
     link(base.links[0].from_socket, light.inputs[1])
     link(light.outputs[0], base)
