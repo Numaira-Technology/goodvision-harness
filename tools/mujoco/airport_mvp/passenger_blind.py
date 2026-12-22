@@ -30,12 +30,14 @@ h2 { font-size: 20px; margin: 56px 0 4px; }
 p { max-width: 68ch; margin: 4px 0 16px; color: var(--soft); }
 .row { display: grid; gap: 14px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
-.row.wide { grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); }
+.row.wide { align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); }
 .option { margin: 0; padding: 0; border: 2px solid var(--line); border-radius: 6px;
   background: var(--card); color: inherit; font: inherit; text-align: left;
   overflow: hidden; }
 .option.picked { border-color: var(--pick); }
 .option img, .option video { display: block; width: 100%; height: auto; }
+.option video { max-height: 82vh; }
 .option button { width: 100%; min-height: 48px; border: 0; background: none;
   color: inherit; font: inherit; cursor: pointer; }
 .option.picked button { background: var(--pick); color: var(--card); }
