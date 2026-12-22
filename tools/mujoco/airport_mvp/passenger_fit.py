@@ -236,7 +236,10 @@ def bind(obj, rig):
                 )
         elif z < 0.895:
             if z < 0.20:
-                blend("foot" + k, "calf" + k, smooth(z, 0.073, 0.147))
+                # The front of the hem rides on the tongue at ankle flexion.
+                # Keep the heel drape on the original calf weights.
+                instep = 0.020 * smooth(v.co.y, 0.012, -0.032)
+                blend("foot" + k, "calf" + k, smooth(z - instep, 0.073, 0.147))
             elif z < 0.63:
                 blend("calf" + k, "thigh" + k, smooth(z, 0.396, 0.555))
             else:
@@ -363,7 +366,7 @@ def hands(rig, obj, col, donor):
             for part in list(old.objects):
                 if not part.parent or part.parent.name != "A.accessories":
                     continue
-                if part.name.split(".")[0] in ("Tote", "Strap", "Hem", "Tag"):
+                if part.name.split(".")[0] in ("Tote", "Strap", "Hem", "Tag", "Flute"):
                     continue
                 prop = part.copy()
                 prop.parent = None

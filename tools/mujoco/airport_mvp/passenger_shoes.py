@@ -65,24 +65,49 @@ def upper(y, u, offset=0):
     )
 
 
-def material(name, rgb, scale):
+def material(name, rgb, scale, roughness):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
-    n = m.node_tree.nodes
+    m.diffuse_color = (*rgb, 1)
+    node = m.node_tree.nodes.new
     link = m.node_tree.links.new
-    bs = n.get("Principled BSDF")
-    bs.inputs["Base Color"].default_value = (*rgb, 1)
-    bs.inputs["Roughness"].default_value = 0.63
-    tex = n.new("ShaderNodeTexCoord")
-    noise = n.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = scale
-    noise.inputs["Detail"].default_value = 2
-    link(tex.outputs["Object"], noise.inputs[0])
-    bump = n.new("ShaderNodeBump")
-    bump.inputs["Strength"].default_value = 0.32
-    bump.inputs["Distance"].default_value = 0.00031
-    link(noise.outputs["Fac"], bump.inputs["Height"])
+    bs = m.node_tree.nodes["Principled BSDF"]
+    bs.inputs["Roughness"].default_value = roughness
+    tex = node("ShaderNodeTexCoord").outputs["Object"]
+    grain = node("ShaderNodeTexNoise")
+    grain.inputs["Scale"].default_value = scale
+    grain.inputs["Detail"].default_value = 3
+    link(tex, grain.inputs["Vector"])
+    bump = node("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.3
+    bump.inputs["Distance"].default_value = 0.00029
+    link(grain.outputs["Fac"], bump.inputs["Height"])
     link(bump.outputs["Normal"], bs.inputs["Normal"])
+    if name in {"Canvas", "Suede", "Cord"}:
+        bs.inputs["Sheen Weight"].default_value = 0.15
+    elif name == "Leather":
+        bs.inputs["Coat Weight"].default_value = 0.06
+    elif name == "Eyelet":
+        bs.inputs["Metallic"].default_value = 0.65
+    bs.inputs["Base Color"].default_value = (*rgb, 1)
+    if name in {"Tread", "Midsole", "Suede", "Canvas"}:
+        # Keep the marks fixed to the foot when the heel lifts. Stretch
+        # the rubber scuffs along the sole, not up onto the uppers.
+        rubber = name in {"Tread", "Midsole"}
+        stretch = node("ShaderNodeVectorMath")
+        stretch.operation = "MULTIPLY"
+        link(tex, stretch.inputs[0])
+        stretch.inputs[1].default_value = (50, 50, 490) if rubber else (92, 92, 92)
+        wear = node("ShaderNodeTexNoise")
+        wear.inputs["Scale"].default_value = 1
+        link(stretch.outputs[0], wear.inputs["Vector"])
+        ramp = node("ShaderNodeValToRGB")
+        lo, hi = ramp.color_ramp.elements
+        lo.position, hi.position = (0.53, 0.74) if rubber else (0.26, 0.72)
+        lo.color = (*(v * (1 if rubber else 1.07) for v in rgb), 1)
+        hi.color = (*(v * (0.74 if rubber else 0.91) for v in rgb), 1)
+        link(wear.outputs["Fac"], ramp.inputs[0])
+        link(ramp.outputs["Color"], bs.inputs["Base Color"])
     return m
 
 
@@ -93,14 +118,15 @@ def build_mesh():
     mats = [
         material(*p)
         for p in [
-            ("Tread", (0.24, 0.207, 0.172), 800),
-            ("Midsole", (0.69, 0.64, 0.55), 980),
-            ("Piping", (0.44, 0.405, 0.35), 1400),
-            ("Canvas", (0.585, 0.56, 0.515), 1750),
-            ("Leather", (0.77, 0.74, 0.68), 1050),
-            ("Cord", (0.82, 0.786, 0.732), 2100),
-            ("Eyelet", (0.135, 0.111, 0.093), 1300),
-            ("Suede", (0.46, 0.418, 0.364), 1400),
+            ("Tread", (0.074, 0.061, 0.055), 800, 0.79),
+            ("Midsole", (0.60, 0.557, 0.485), 980, 0.57),
+            ("Piping", (0.269, 0.25, 0.224), 1400, 0.68),
+            ("Canvas", (0.405, 0.39, 0.358), 1750, 0.84),
+            ("Leather", (0.662, 0.634, 0.578), 720, 0.44),
+            ("Cord", (0.81, 0.78, 0.705), 2100, 0.79),
+            ("Eyelet", (0.12, 0.10, 0.08), 1300, 0.36),
+            ("Suede", (0.365, 0.337, 0.304), 1400, 0.9),
+            ("Topstitch", (0.70, 0.664, 0.59), 2100, 0.8),
         ]
     ]
 
@@ -174,19 +200,19 @@ def build_mesh():
         pts = [upper(y, sin(i * pi / 48)) for i in range(-24, 25)]
         rows.append(pts)
     grid(rows, 3)
-    for y, mat in [(-160, 4), (111, 7)]:
+    for y in (-160, 111):
         rim = [upper(y, sin(i * pi / 48), 1.25) for i in range(-24, 25)]
         base = [Vector((p.x, y, 23 + lift(y))) for p in rim]
-        grid([base, rim] if y < 0 else [rim, base], mat)
+        grid([base, rim] if y < 0 else [rim, base], 7)
     grid(
         [
             [upper(y, sin(i * pi / 48), 1.25) for i in range(-24, 25)]
             for y in [y for y in ys if y < -143] + [-143]
         ],
-        4,
+        7,
     )
     for side in (-1, 1):
-        for lo, hi, mat in [(-143, -103, 4), (-103, 67, 4), (67, 111, 7)]:
+        for lo, hi, mat in [(-143, -103, 7), (-103, 67, 4), (67, 111, 7)]:
             rows = []
             for i in range(39):
                 t = i / 38
@@ -204,7 +230,7 @@ def build_mesh():
                 )
             grid(rows if side > 0 else rows[::-1], mat)
             tube([row[0] for row in rows], 0.53, 2)
-            tube([row[1] for row in rows], 0.36, 5)
+            tube([row[1] for row in rows], 0.36, 8)
         tube(
             [
                 Vector((x + side * (w + 0.1), y, 16 + lift(y)))
@@ -222,7 +248,7 @@ def build_mesh():
                     for x, w, _ in (section(t),)
                 ],
                 0.32,
-                5,
+                8,
             )
     for y in (-160, 111):
         x, w, _ = section(y)
@@ -239,9 +265,9 @@ def build_mesh():
                         * radius
                         for a in (j * pi / 5 for j in range(10))
                     ]
-                    for radius in (1, 0.16)
+                    for radius in (1.16, 0.16)
                 ],
-                7,
+                6,
                 True,
             )
     # Lace stays and the recessed tongue.
@@ -255,7 +281,7 @@ def build_mesh():
         ]
         grid(stays if side > 0 else stays[::-1], 4, True, True)
         tube([upper(y, side * 0.376, 2.3) for y in range(-105, 6, 2)], 0.63, 2)
-        tube([upper(y, side * 0.426, 2.55) for y in range(-104, 6, 2)], 0.34, 5)
+        tube([upper(y, side * 0.426, 2.55) for y in range(-104, 6, 2)], 0.34, 8)
 
     def hole(side, i):
         return upper(-96 + 11 * i, side * 0.51, 2.48)
@@ -292,6 +318,69 @@ def build_mesh():
                 q.z -= 1.35 * (1 - smooth(min(t, 1 - t), 0, 0.08))
                 pts.append(q)
             tube(pts, 1.1, 5, 2.53)
+
+    # Let the quarter run into the heel counter under the trouser cuff.
+    def quarter(side, t, u):
+        y = -103 + t * 176 + 14 * sin(pi * t) * (u - 0.5)
+        inner = 0.966 - 0.143 * sin(pi * t) ** 1.3 - 0.048 * t
+        return upper(y, side * (inner + (0.999 - inner) * u), 2.06)
+
+    for side in (-1, 1):
+        panel = [[quarter(side, i / 72, j / 12) for j in range(13)] for i in range(73)]
+        grid(panel if side > 0 else panel[::-1], 7)
+        tube([r[0] for r in panel], 0.46, 2)
+        for k in range(44):
+            tube([quarter(side, (k + a) / 44, 0.26) for a in (0.1, 0.45, 0.8)], 0.37, 8)
+
+    # Catmull-Rom control points are relative to the last in millimetres.
+    def lace(path, radius=1.05, wide=2.5):
+        pts = []
+        for x, y, h in path:
+            _, w, _ = section(y)
+            u = x / (w - 3)
+            q = upper(y, u)
+            q.z += h
+            pts.append(q)
+        curve = []
+        for i, (a, b) in enumerate(pairwise(pts)):
+            p = pts[max(0, i - 1)]
+            q = pts[min(len(pts) - 1, i + 2)]
+            for j in range(6):
+                t = j / 6
+                curve.append(
+                    a
+                    + (b - a) * (3 - 2 * t) * t * t
+                    + (b - p) * (0.5 * t * (1 - t) ** 2)
+                    - (q - a) * (0.5 * t * t * (1 - t))
+                )
+        tube([*curve, pts[-1]], radius, 5, wide)
+
+    for sign in (-1, 1):
+        lace([(21 * sign, -41, 2), (17 * sign, -41, 5), (2 * sign, -46, 8)])
+        lace(
+            [
+                (sign, -46, 8),
+                (11 * sign, -45, 10),
+                (28 * sign, -43 + 3 * sign, 10),
+                (34 * sign, -47, 9),
+                (29 * sign, -53, 9),
+                (16 * sign, -53, 10),
+                (0, -47, 8),
+            ]
+        )
+        lace(
+            [
+                (0, -47, 7),
+                (7 * sign, -54, 9),
+                (14 * sign, -63, 8),
+                (28 * sign, -68 + 6 * sign, 5),
+                (36 * sign, -66 + 6 * sign, 4),
+            ]
+        )
+    lace(
+        [(-4, -48, 6), (-4, -47, 10), (0, -47, 12), (4, -47, 10), (4, -47, 6)], 1.9, 1.9
+    )
+
     mesh = bpy.data.meshes.new("Low top")
     mesh.from_pydata([Vector(p) * 0.001 for p in vs], [], faces)
     for m in mats:

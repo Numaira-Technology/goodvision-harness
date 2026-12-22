@@ -37,6 +37,22 @@ def _mat(name, rgb, rough, metal=0.0, bump=0.0):
     return m
 
 
+def mould_shell():
+    from passenger_shell import panels
+
+    mesh = bpy.data.meshes.new("Carry-on shell")
+    vertices, faces = panels()
+    mesh.from_pydata(vertices, [], faces)
+    mesh.shade_smooth()
+    material = _mat("Case.Enamel", (0.157, 0.316, 0.37), 0.21, 0.29)
+    shader = material.node_tree.nodes["Principled BSDF"]
+    shader.inputs["Coat Weight"].default_value = 0.65
+    shader.inputs["Coat Roughness"].default_value = 0.115
+    mesh.materials.append(material)
+    mesh.update()
+    return mesh
+
+
 def refine_case(col):
     def find(prefix):
         return [
@@ -122,8 +138,15 @@ def refine_case(col):
     dark = _mat("Case.Keyway", (0.005, 0.005, 0.005), 0.5)
 
     body, zip_, handle = find("Carry-on")[0], find("Zip")[0], find("Handle")[0]
+    # Older donor files still supply a bevelled cube and separate strips.
+    if len(body.data.vertices) == 8:
+        body.modifiers.clear()
+        body.data = mould_shell()
+        bpy.context.view_layer.update()
     c, d = body.matrix_world.translation.copy(), body.dimensions.copy()
-    hx, hz, rr = d.x / 2, d.z / 2, 0.043
+    from passenger_shell import RADIUS
+
+    hx, hz, rr = d.x / 2, d.z / 2, RADIUS
     top = c.z + hz
 
     hp = [

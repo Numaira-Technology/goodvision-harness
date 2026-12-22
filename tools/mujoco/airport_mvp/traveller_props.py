@@ -54,23 +54,18 @@ def add_props(role, rig, top):
     black = paint("Trim", (0.013, 0.016, 0.022), 0.42)
     nickel = paint("Nickel", (0.5, 0.49, 0.44), 0.28, 0.85)
     if role == "A":
-        ice = paint("Shell", (0.23, 0.41, 0.49), 0.32, 0.18)
+        from passenger_case import mould_shell
+
         fabric = paint("Unbleached cotton", (0.49, 0.39, 0.27))
         x, y, z = joint("hand_r")
         z -= 0.093
         y -= 0.004
         mid = x - 0.13
-        box("Carry-on", (mid, y, 0.319), (0.33, 0.222, 0.49), ice, 0.043)
+        case = bpy.data.objects.new("Carry-on", mould_shell())
+        case.location = (mid, y, 0.319)
+        case.parent = parent
+        bpy.context.collection.objects.link(case)
         box("Zip", (mid, y, 0.319), (0.335, 0.017, 0.493), black, 0.008)
-        for i in range(-4, 5):
-            for sign in (-1, 1):
-                box(
-                    "Flute",
-                    (mid + i * 0.031, y + 0.111 * sign, 0.32),
-                    (0.015, 0.01, 0.403),
-                    ice,
-                    0.0049,
-                )
         for sign in (-1, 1):
             box(
                 "Rail",

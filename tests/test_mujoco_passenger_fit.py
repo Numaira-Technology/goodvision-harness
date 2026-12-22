@@ -14,6 +14,36 @@ SOURCE = Path(__file__).parents[1] / "tools/mujoco/airport_mvp"
 diffuse = runpy.run_path(str(SOURCE / "passenger_weights.py"))["diffuse"]
 
 
+def test_carry_on_is_closed_and_fluted_on_both_faces():
+    shell = runpy.run_path(str(SOURCE / "passenger_shell.py"))
+    vertices, faces = shell["panels"]()
+    points = np.asarray(vertices)
+    quads = np.asarray(faces)
+    # A single outward skin has two opposite incidences per edge.
+    edges = np.c_[quads.ravel(), np.roll(quads, -1, axis=1).ravel()]
+    code = edges @ [len(points), 1]
+    assert np.unique(code).size == len(code)
+    assert np.array_equal(np.sort(code), np.sort(edges @ [1, len(points)]))
+    assert len(points) - len(edges) // 2 + len(faces) == 2
+    # The channels are concave. Check against the nearest point on the
+    # inner box, since a groove wall can face away from the box centre.
+    core = np.asarray(shell["SIZE"]) / 2 - shell["RADIUS"]
+    a, b, c, d = points[quads.T]
+    for u, v, w in ((a, b, c), (c, d, a)):
+        normal = np.cross(v - u, w - u)
+        assert np.all((normal * (u - np.clip(u, -core, core))).sum(axis=1) > 0)
+    x, y, z = points.T
+    for side in [-1, 1]:
+        mid = (z == 0) & (abs(x) < 0.12) & (y * side > 0)
+        profile = side * y[mid][x[mid].argsort()]
+        troughs = (
+            np.flatnonzero((np.diff(profile)[:-1] < 0) & (np.diff(profile)[1:] > 0)) + 1
+        )
+        assert len(troughs) == 11
+        assert np.all(profile[troughs + 5] - profile[troughs] > 0.003)
+    np.testing.assert_allclose(np.ptp(points[:, [0, 2]], axis=0), [0.33, 0.49])
+
+
 def test_mirrored_coincident_legs_do_not_mix():
     leg = np.array([[0, 0, 0], [0.1, 0, -1], [0.3, 0, -3]], dtype=float)
     left = np.array([[1, 0, 0], [0, 0, 1], [1, 0, 0]], dtype=float)
@@ -415,6 +445,20 @@ for shoe,side in zip(shoes,("l","r")):
     assert shoe.parent==r and shoe.parent_type=="BONE"
     assert shoe.parent_bone=="foot_"+side
     assert {"Tread","Cord"}.issubset({m.name for m in shoe.data.materials})
+trainer=shoes[0].data
+def roughness(name):
+    material=trainer.materials[name]
+    return material.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value
+assert roughness("Eyelet")<roughness("Leather")<roughness("Canvas")
+assert roughness("Midsole")<roughness("Suede")
+cord=trainer.materials.find("Cord")
+laces=[p.vertices[:] for p in trainer.polygons if p.material_index==cord]
+bow=np.array([trainer.vertices[i].co[:] for i in {i for f in laces for i in f}])
+# The original cross-lacing stopped at the eyelets. A tied loop must
+# extend past the stays on both sides of the tongue.
+loops=bow[(bow[:,1]>-.055)&(bow[:,1]<-.038)&(bow[:,2]>.07)]
+assert np.ptp(loops[:,0])>.06, "Tie both loops over the tongue"
+cuffs=triangles[(rest[triangles,2]<.24).all(axis=1)]
 assert rest[:,2].min()>.02, "Remove the original baked shoes below the cuffs"
 x,y,z=rest.T
 for patch in [(y<-.10)&(x<-.05)&(z>1.14)&(z<1.18),
@@ -438,6 +482,12 @@ while pending:
         pending.extend(l.from_node for s in node.inputs for l in s.links)
 assert any(n.type=="ATTRIBUTE" and n.attribute_name=="Rolled denim" for n in seen)
 assert np.count_nonzero((hem[:,2]>.01)&(hem[:,2]<.99))>30
+case,=[obj for obj in scene.objects if obj.name.split(".")[0]=="Carry-on"]
+assert not any(obj.name.split(".")[0]=="Flute" for obj in scene.objects)
+from passenger_shell import panels
+expected,quads=panels()
+np.testing.assert_allclose([v.co[:] for v in case.data.vertices],expected,atol=1e-6)
+assert len(case.data.polygons)==len(quads) and not case.modifiers
 wheels=[o for o in scene.objects if o.name.split(".")[0]=="Tyre"]
 assert len(wheels)==8
 for w in wheels:
@@ -675,6 +725,10 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
     seam=(abs(abs(x)-.143)<.05)&(abs(z-1.16)<.08)
     assert stretch[seam[edges].all(axis=1)].max()<.020, name
     soles=[mesh(shoe) for shoe in shoes]
+    cloth=BVHTree.FromPolygons(points,cuffs,all_triangles=True)
+    for pts in soles:
+        assert not cloth.overlap(BVHTree.FromPolygons(pts,laces)), (
+            name,"Weight the front of the hem to follow the laces when bending")
     floors=[pts[:,2].min() for pts in soles]
     if name in ("stand","sign","glance","phone"):
         assert max(map(abs,floors))<.0005,(name,floors)
