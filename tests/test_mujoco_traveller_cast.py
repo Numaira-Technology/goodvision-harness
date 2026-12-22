@@ -50,6 +50,40 @@ def gaps(source,target,predicate):
             result.append(math.copysign(distance,(v-p).dot(n)))
     return sorted(result)
 
+def check_straps(col,body,top):
+    # Limit the bend in this fitted pose. The first grip seated all fingertips
+    # but made a 69 degree angle in the arm silhouette.
+    bones=body.find_armature().pose.bones
+    wrist=bones["hand_l"].head
+    bend=(wrist-bones["lowerarm_l"].head).angle(bones["middle_01_l"].head-wrist)
+    assert math.degrees(bend)<55, "Bring the wrist back toward the chest"
+
+    skin,shirt=surface(body),surface(top)
+    for side in ("R","L"):
+        strap=col.objects["Webbing "+side]
+        pad=surface(strap)
+        assert not skin.overlap(pad), (side,"Move the strap clear of the skin")
+        assert not shirt.overlap(pad), (side,"Fit the pad over the polo")
+        shoulder=[shirt.find_nearest(p)[3] for p in points(strap) if p.z>1.45]
+        assert min(shoulder)<.003, (side,"Rest the pad on the shoulder")
+    # An aggregate distance allowed one finger to touch while the other
+    # three hovered up to 55 mm away when viewed from the side.
+    left=surface(col.objects["Webbing L"])
+    posed=body.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    tips={body.vertex_groups[d+"_03_l"].index: d
+          for d in ("thumb","index","middle","ring","pinky")}
+    nearest={name:math.inf for name in tips.values()}
+    for vert in posed.data.vertices:
+        for g in vert.groups:
+            if g.group in tips and g.weight>.5:
+                name=tips[g.group]
+                p=posed.matrix_world@vert.co
+                nearest[name]=min(nearest[name],left.find_nearest(p)[3])
+    assert max(nearest.values())<.001, ("Seat all five fingertips on the strap",nearest)
+    contact=gaps(body,col.objects["Webbing L"],
+                 lambda x,y,z: .083<x<.23 and y<-.08 and 1.30<z<1.46)
+    assert -.004<contact[0]<.003 and contact[50]<.004
+
 def check_groom(col,k,rig):
     from mathutils import Matrix
     scalp=col.objects[k+".hair"]
@@ -181,14 +215,25 @@ for k,look in CAST.items():
         pants=by_name[look.costume[0]]
         assert max(v.z for v in points(shoes)) > min(v.z for v in points(pants))+.01
         assert not surface(shoes).overlap(surface(pants)), "Fit socks inside cuffs"
-    if hybrid and k=="B":
-        strap=next(o for o in col.objects if o.name.startswith("Webbing")
-                   and o.data.splines[0].bezier_points[0].co.x>0)
-        contact=gaps(body,strap,lambda x,y,z: .083<x<.23 and y<-.08 and 1.30<z<1.46)
-        back=gaps(top,col.objects["Backpack"],lambda x,y,z: abs(x)<.12
-                  and y>.055 and 1<z<1.38)
-        assert -.004<contact[0]<.003 and contact[50]<.004
-        assert -.004<back[0]<.003 and back[10]<.005
+        check_straps(col,body,top)
+        if hybrid:
+            back=gaps(top,col.objects["Backpack"],lambda x,y,z: abs(x)<.12
+                      and y>.055 and 1<z<1.38)
+            assert -.004<back[0]<.003 and back[10]<.005
+    if k=="D":
+        knot=surface(col.objects["Scarf knot"])
+        shirt=surface(top)
+        assert knot.overlap(surface(col.objects["Scarf band"]))
+        tails=[]
+        for side in ("over","under"):
+            tail=col.objects["Scarf "+side+" tail"]
+            assert any(m.type=="SOLIDIFY" and 0<m.thickness<.002
+                       for m in tail.modifiers), "Use thin cloth for the scarf tails"
+            cloth=surface(tail)
+            assert knot.overlap(cloth), "Tuck the loose end into the knot"
+            assert not shirt.overlap(cloth), "Keep the scarf tails above the blouse"
+            tails.append(cloth)
+        assert not tails[0].overlap(tails[1]), "Separate the tails below the knot"
     if k!="A":
         check_groom(col,k,rig)
     before=points(top)

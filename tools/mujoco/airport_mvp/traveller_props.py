@@ -4,7 +4,7 @@ import bpy
 from mathutils import Vector
 
 
-def add_props(role, rig):
+def add_props(role, rig, top):
     def joint(bone):
         return rig.matrix_world @ rig.pose.bones[bone].head
 
@@ -115,6 +115,10 @@ def add_props(role, rig):
     elif role == "B":
         slate = paint("Cordura", (0.026, 0.031, 0.044), 0.76)
         piping = paint("Binding", (0.046, 0.053, 0.062), 0.65)
+        from traveller_backpack import webbing, woven
+
+        woven(slate)
+        woven(piping)
         back = 0.215
         main = box("Backpack", (0, back, 1.154), (0.356, 0.215, 0.476), slate, 0.094)
         main.modifiers["Edge"].segments = 12
@@ -131,23 +135,7 @@ def add_props(role, rig):
             "Slider", (0.077, back + 0.163, 1.122), (0.008, 0.004, 0.031), nickel, 0.002
         ).rotation_euler.y = 0.26
         for s in (-1, 1):
-            cord(
-                "Webbing",
-                [
-                    (s * x, y, z)
-                    for x, y, z in [
-                        (0.095, back - 0.053, 1.36),
-                        (0.117, 0.01, 1.466),
-                        (0.133, -0.112, 1.365),
-                        (0.146, -0.135, 1.253),
-                        (0.178, -0.02, 1.113),
-                        (0.145, back - 0.034, 1.02),
-                    ]
-                ],
-                slate,
-                0.014,
-                2.05,
-            )
+            webbing(parent, slate, piping, s, top)
             box(
                 "Buckle", (s * 0.159, -0.121, 1.216), (0.055, 0.017, 0.032), black
             ).rotation_euler.x = -0.64
@@ -254,32 +242,12 @@ def add_props(role, rig):
             )
         box("Lock", (x + 0.092, y, z - 0.195), (0.007, 0.048, 0.024), nickel)
     else:
-        red = paint("Silk", (0.44, 0.012, 0.029), 0.35)
+        red = paint("Silk", (0.34, 0.007, 0.021), 0.46)
         ivory = paint("Badge", (0.69, 0.72, 0.76))
         blue = paint("Stripe", (0.015, 0.077, 0.23))
-        cord(
-            "Scarf",
-            [
-                (-0.047, 0.01, 1.436),
-                (-0.045, -0.072, 1.4),
-                (0.028, -0.115, 1.37),
-                (0.058, -0.07, 1.4),
-                (0.05, 0.013, 1.438),
-            ],
-            red,
-            0.024,
-        )
-        box(
-            "Knot", (0.03, -0.13, 1.367), (0.049, 0.038, 0.049), red, 0.017
-        ).rotation_euler.y = 0.5
-        for tilt in (-0.27, 0.55):
-            box(
-                "Fold",
-                (0.03 - tilt * 0.065, -0.155, 1.313),
-                (0.043, 0.014, 0.126),
-                red,
-                0.006,
-            ).rotation_euler = (-0.34, tilt, 0)
+        from traveller_scarf import add_scarf
+
+        add_scarf(parent, red)
         box("ID", (0.102, -0.177, 1.233), (0.076, 0.005, 0.036), ivory)
         box("Band", (0.102, -0.18, 1.245), (0.076, 0.002, 0.009), blue)
         box("Mark", (0.079, -0.18, 1.227), (0.013, 0.002, 0.017), blue)

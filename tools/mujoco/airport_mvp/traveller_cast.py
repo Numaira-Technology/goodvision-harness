@@ -307,20 +307,9 @@ def build(base, destination, role):
             point_bone(rig, "thumb_02_" + side, (-sign * 0.58, 0.48, -0.84))
             point_bone(rig, "thumb_03_" + side, (sign * 0.34, 0.55, -0.82))
     if role == "B":
-        # Grip the webbing at the chest. Higher than this, the fingertips
-        # hover in front of the collar in profile.
-        point_bone(rig, "upperarm_l", (0.41, -0.066, -1))
-        point_bone(rig, "lowerarm_l", (-0.40, -0.68, 0.61))
-        point_bone(rig, "hand_l", (-0.4, 0.30, 0.92))
-        for digit in ("index", "middle", "ring", "pinky"):
-            for j, direction in enumerate(
-                [(-0.81, 0.46, 0.52), (-0.59, 0.78, -0.1), (-0.04, 0.35, -0.89)], 1
-            ):
-                point_bone(rig, f"{digit}_0{j}_l", direction)
-        for j, direction in enumerate(
-            [(0.47, 0.83, 0.12), (-0.22, 0.78, 0.34), (-0.15, 0.09, 0.79)], 1
-        ):
-            point_bone(rig, f"thumb_0{j}_l", direction)
+        from traveller_backpack import grip_strap
+
+        grip_strap(rig, point_bone)
     if role == "C":
         # Leave room for the flared hem when the right hand hangs loose.
         point_bone(rig, "lowerarm_r", (-0.14, -0.36, -1))
@@ -355,7 +344,7 @@ def build(base, destination, role):
     bpy.context.view_layer.update()
     from traveller_props import add_props
 
-    add_props(role, rig)
+    add_props(role, rig, garments[-2])
     collection = bpy.data.collections.new("Passenger " + role)
     bpy.context.scene.collection.children.link(collection)
     for obj in list(bpy.context.scene.objects):
