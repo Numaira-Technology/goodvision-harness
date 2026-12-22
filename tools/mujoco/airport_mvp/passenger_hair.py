@@ -59,6 +59,73 @@ def drape_ends(bvh, strand):
                     strand(pts, rng.uniform(0.000060, 0.000115))
 
 
+def temple_locks(bvh, strand):
+    # Guide positions in the fitted portrait frame, in millimetres.
+    # A ray from the side hits the shoulder before reaching the hanging tips.
+    rng = random.Random(822)
+    routes = [
+        (
+            98,
+            ((79, -47, 1555), (91, -43, 1522), (80, -47, 1485), (71, -42, 1463)),
+            5.0,
+            11,
+        ),
+        (
+            21,
+            ((75, -49, 1555), (92, -64, 1528), (68, -64, 1494), (62, -50, 1458)),
+            6,
+            10,
+        ),
+        (
+            100,
+            ((86, -21, 1551), (114, -14, 1526), (105, -3, 1503), (95, 11, 1455)),
+            5,
+            18,
+        ),
+        (
+            181,
+            ((82, -24, 1548), (117, -9, 1525), (107, 15, 1473), (97, -5, 1407)),
+            7,
+            14,
+        ),
+        (296, ((83, 5, 1533), (110, 17, 1496), (108, 16, 1458), (77, 7, 1385)), 9, 11),
+        (470, ((85, 16, 1530), (125, 26, 1486), (96, 76, 1412), (124, 83, 1364)), 9, 8),
+    ]
+    for count, controls, width, fray in routes:
+        root, c1, c2, tip = map(Vector, controls)
+        for i in range(count):
+            if i % 9 == 0:
+                arc = Vector(
+                    (rng.uniform(-2, 3), rng.gauss(0, width), rng.gauss(0, fray))
+                )
+                wave = rng.uniform(1, 5)
+                phi = rng.uniform(0, math.tau)
+            offset = arc + Vector(
+                (rng.gauss(0, 1.5), rng.gauss(0, 1.4), rng.gauss(0, fray * 0.6))
+            )
+            start = root + Vector(
+                (rng.gauss(-1, 1.3), rng.gauss(0, 5.0), rng.gauss(0, 3))
+            )
+            pts = []
+            for j in range(24):
+                t = j / 23
+                u = 1 - t
+                p = start * u**3 + 3 * c1 * t * u**2 + 3 * c2 * u * t**2 + tip * t**3
+                p += (
+                    offset * t**0.7
+                    + Vector((0, 1, 0)) * wave * math.sin(phi + t * 8) * t
+                )
+                p *= 0.001
+                # Below the lobe the head and sweater turn in different
+                # directions. Keep the loose ends near the neck silhouette.
+                if p.z < 1.462:
+                    near, _, _, gap = bvh.find_nearest(p)
+                    if gap > 0.011:
+                        p = near.lerp(p, 0.011 / gap)
+                pts.append((p, Vector((1, 0, 0))))
+            strand(pts, rng.uniform(0.000034, 0.000070))
+
+
 def add_locks(col, rig, body):
     rng = random.Random(105)
     mesh = body.data
@@ -323,6 +390,9 @@ def add_locks(col, rig, body):
             if len(pts) > 14:
                 strand(pts, rng.uniform(0.000034, 0.000067))
     drape_ends(bvh, strand)
+    start_temple = len(vertices)
+    temple_locks(bvh, strand)
+    temple_ids = range(start_temple, len(vertices))
     data = bpy.data.meshes.new("Hair guides")
     data.from_pydata(vertices, edges, [])
     data.update()
@@ -338,6 +408,7 @@ def add_locks(col, rig, body):
             head.add(ids, blend / 100, "REPLACE")
         if blend < 100:
             spine.add(ids, 1 - blend / 100, "REPLACE")
+    hair.vertex_groups.new(name="Temple locks").add(list(temple_ids), 1, "REPLACE")
     mod = hair.modifiers.new("Traveller", "ARMATURE")
     mod.object = rig
     mod.use_deform_preserve_volume = True

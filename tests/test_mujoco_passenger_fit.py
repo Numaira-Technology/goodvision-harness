@@ -130,6 +130,32 @@ def clearance(surface,p):
     point,normal,_,_=surface.find_nearest(p)
     return (p-point).dot(normal)
 
+def check_temple(strands,locks,graph,scalp,roots,tips):
+    group=locks.vertex_groups.get("Temple locks")
+    assert group, "Rebuild the rig with the editable temple guides"
+    ear=scene.objects["Traveller.ear"]
+    pinna=BVHTree.FromObject(ear,graph)
+    to_ear=ear.matrix_world.inverted() @ locks.matrix_world
+    to_body=o.matrix_world.inverted() @ locks.matrix_world
+    points=strands.points
+    front=back=0
+    for start,end in zip(roots,tips):
+        if not any(g.group==group.index for g in locks.data.vertices[start].groups):
+            continue
+        root=points[start].position
+        assert clearance(scalp,to_body @ root)<0, (start,"Sink roots into the scalp")
+        a=to_ear @ root
+        for k in range(start+1,end+1):
+            b=to_ear @ points[k].position
+            delta=b-a
+            assert not pinna.ray_cast(a,delta,delta.length)[0], (
+                start,"Route temple hair around the exposed ear"
+            )
+            a=b
+        front+=int(a.y<-.03 and a.z<1.48)
+        back+=int(a.y>0 and a.z<1.43)
+    assert front>50 and back>200, (front,back,"Keep strands on both sides of the ear")
+
 def check_ear(ear, graph, scalp):
     assert ear.parent==r and ear.parent_type=="BONE" and ear.parent_bone=="head"
     assert not ear.hide_render and ear.data.uv_layers.active
@@ -439,6 +465,7 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
         assert radii.min()>0 and radii.max()<.00018
         assert np.all(radii[offsets[1:]-1]<.05*radii[offsets[:-1]])
     scalp=BVHTree.FromObject(o,graph)
+    check_temple(strands,locks,graph,scalp,roots,tips)
     # A side view hid a small patch of the wrist above the cuff. Verify
     # the entire open rim on the deformed hand in every pose.
     for palm_mesh in (right_hand,hand):
