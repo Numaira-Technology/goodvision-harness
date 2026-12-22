@@ -326,6 +326,10 @@ for shoe,side in zip(shoes,("l","r")):
     assert shoe.parent_bone=="foot_"+side
     assert {"Tread","Cord"}.issubset({m.name for m in shoe.data.materials})
 assert rest[:,2].min()>.02, "Remove the original baked shoes below the cuffs"
+x,y,z=rest.T
+for patch in [(y<-.10)&(x<-.05)&(z>1.14)&(z<1.18),
+             (y>.11)&(abs(x)<.08)&(z>1.19)&(z<1.23)]:
+    assert patch.any() and coverage[patch].min()>.95, "Cover painted hair with knit"
 # Keep an independent swatch and fade its colour into the inseam.
 # Interpolating atlas coordinates leaves a jagged stripe around each calf.
 hem=np.array([v.vector[:] for v in o.data.attributes["Rolled denim"].data])
@@ -417,6 +421,15 @@ for name in ('stand','sign','glance','phone','gesture','flex','stand'):
         strands.attributes["radius"].data.foreach_get("value",radii)
         offsets=np.array([a.value for a in strands.curve_offset_data])
         assert np.all(np.diff(offsets)>=12)
+        # The atlas can show long dark ends even when no fibres reach
+        # the knit. Check continuous curves, not isolated points at each end.
+        roots,tips=offsets[:-1],offsets[1:]-1
+        for side,height,span in [(-1,1.145,.04),(1,1.19,.115)]:
+            falls=(z[roots]>1.35)&(side*y[tips]>.09)&(z[tips]<height)
+            ends=x[tips[falls]]
+            assert len(ends)>150 and np.ptp(np.percentile(ends,[10,90]))>span, (
+                side,"Spread the long ends across the sweater"
+            )
         assert radii.min()>0 and radii.max()<.00018
         assert np.all(radii[offsets[1:]-1]<.05*radii[offsets[:-1]])
     scalp=BVHTree.FromObject(o,graph)

@@ -130,6 +130,22 @@ def fit_sweater(o):
                 * smooth(z, 0.898, 0.87)
             )
             blend = max(blend, hem)
+        # Both projections have dark hair painted on the sweater. Expose
+        # the cloth between the free tips without erasing the roots.
+        if y > 0:
+            ends = (
+                smooth(y, 0.071, 0.101)
+                * smooth(z, 1.286, 1.237)
+                * smooth(z, 1.124, 1.17)
+            )
+        else:
+            ends = (
+                smooth(-y, 0.065, 0.095)
+                * smooth(z, 1.246, 1.183)
+                * smooth(z, 1.09, 1.125)
+                * smooth(-x, 0.005, 0.038)
+            )
+        blend = max(blend, ends)
         cover.append(1.0 if v.index in panels else blend)
     shape.value = 1
     active = m.uv_layers.active_index

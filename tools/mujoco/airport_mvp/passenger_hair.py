@@ -6,6 +6,57 @@ import random
 import bpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+from passenger_knit import smooth
+
+
+def drape_ends(bvh, strand):
+    # Adjacent strands share a bend, but split unevenly at the sweater.
+    from math import sin, tau
+
+    rng = random.Random(225)
+    for side, count in [(1, 39), (-1, 17)]:
+        n = Vector((0, side, 0))
+        for group in range(count):
+            u = (group + rng.uniform(0.12, 0.88)) / count
+            angle = rng.uniform(0, tau)
+            if side > 0:
+                x0 = (u - 0.5) * 0.186
+                x1 = (u - 0.5) * 0.217
+                end = 1.177 + 0.155 * (u - 0.5) ** 2 + 0.005 * sin(25 * u)
+            else:
+                x0 = -0.083 + (u - 0.5) * 0.051
+                x1 = -0.08 + (u - 0.5) * 0.081
+                end = 1.133 + 0.154 * (u - 0.5) ** 2 + 0.006 * sin(21 * u)
+            end += rng.uniform(-0.010, 0.016)
+            amp = rng.uniform(0.003, 0.009)
+            depth = rng.uniform(0.003, 0.009)
+            swing = rng.uniform(-0.009, 0.009)
+            for _ in range(rng.randrange(26, 70)):
+                spread = rng.gauss(0, 0.004)
+                curl = rng.gauss(0, 0.0019)
+                start = rng.uniform(1.375, 1.482)
+                finish = end + rng.gauss(0, 0.012)
+                rise = depth + rng.uniform(-0.002, 0.002)
+                pts = []
+                for i in range(35):
+                    t = i / 34
+                    z = start + t * (finish - start)
+                    a = smooth(z, 1.39, 1.23)
+                    x = x0 + (x1 - x0) * a + spread * (1 - 0.35 * t) + curl * t * t
+                    x += (
+                        amp * sin(angle + 22 * z) * t
+                        + swing * t**3
+                        + 0.007 * sin(31 * z + 4 * u) * t**2
+                    )
+                    p = bvh.ray_cast((x, side * 0.32, z), -n, 0.31)[0]
+                    if p is None or (pts and abs(p.y - pts[-1][0].y) > 0.024):
+                        break
+                    lift = (
+                        rise * (1 + 0.22 * sin(5 * t + angle)) * min(t * 5, 1) - 0.00065
+                    )
+                    pts.append((p + n * lift, n))
+                if len(pts) == 35:
+                    strand(pts, rng.uniform(0.000060, 0.000115))
 
 
 def add_locks(col, rig, body):
@@ -23,13 +74,18 @@ def add_locks(col, rig, body):
         # bundle layout so tuning them cannot shift the part or the sideburns.
         loose = len(points) > 24 and flyaways.random() < 0.075
         phase = flyaways.uniform(0, math.tau)
+        arc = 0
+        if loose and points[0][0].z > 1.5:
+            arc = 0.0045 + 0.003 * math.cos(phase)
+            width = max(width, 0.000105)
         for i, (point, normal) in enumerate(points):
             t = i / (len(points) - 1)
             if loose:
                 lift = math.sin(math.pi * t) ** 0.8
                 drift = Vector((normal.y, -normal.x, 0))
                 point = point + lift * (
-                    normal * 0.0045 + drift * 0.0035 * math.sin(phase + 8 * t)
+                    normal * (0.0045 + arc * (0.60 + 0.4 * math.sin(phase + 9 * t)))
+                    + drift * (0.0035 + arc * 0.6) * math.sin(phase + 9 * t)
                 )
             # A few thicker guide strands support coverage at patrol distance.
             radii.append(width * max(0.02, 1 - t**3.15))
@@ -175,9 +231,9 @@ def add_locks(col, rig, body):
     pivot = Vector((0, -0.004, 1.526))
     for sign in (-1, 1):
         for g in range(100):
-            phi0 = -1.032 + 1.51 * (g + rng.random()) / 100
+            phi0 = -1.06 + 1.51 * (g + rng.random()) / 100
             phase = rng.uniform(0, math.tau)
-            lift = rng.uniform(0.001, 0.0037)
+            lift = rng.uniform(0.001, 0.0058)
             sweep = rng.uniform(1.34, 1.74)
             for strand_id in range(7):
                 phi = phi0 + rng.gauss(0, 0.018)
@@ -266,6 +322,7 @@ def add_locks(col, rig, body):
                 )
             if len(pts) > 14:
                 strand(pts, rng.uniform(0.000034, 0.000067))
+    drape_ends(bvh, strand)
     data = bpy.data.meshes.new("Hair guides")
     data.from_pydata(vertices, edges, [])
     data.update()
@@ -299,10 +356,10 @@ def render_fibres(guides):
     for name, value in [
         ("Melanin", 0.962),
         ("Melanin Redness", 0.04),
-        ("Roughness", 0.327),
+        ("Roughness", 0.285),
         ("Radial Roughness", 0.414),
         ("Random Color", 0.046),
-        ("Random Roughness", 0.19),
+        ("Random Roughness", 0.31),
     ]:
         bs.inputs[name].default_value = value
     out = tree.nodes.new("ShaderNodeOutputMaterial")
