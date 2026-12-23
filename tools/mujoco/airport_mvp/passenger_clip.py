@@ -78,9 +78,8 @@ def faults(index, depth, joints, size):
         return wrong
     if not set(np.unique(index)) <= {0, PERSON, CASE}:
         wrong.append(f"object index holds {np.unique(index)[:6].tolist()}")
-    for name, key in (("person", PERSON), ("case", CASE)):
-        if (index == key).sum() < 200:
-            wrong.append(f"{name} covers {(index == key).sum()} pixels")
+    if (index == PERSON).sum() < 200:
+        wrong.append(f"person covers {(index == PERSON).sum()} pixels")
     seen = np.isin(index, (PERSON, CASE))
     if seen.any() and not (0.3 < depth[seen].min() and depth[seen].max() < 40):
         wrong.append("depth on the passenger is out of range")
@@ -89,6 +88,17 @@ def faults(index, depth, joints, size):
     if share < 0.9:
         wrong.append(f"{share:.0%} of the joints lie on the passenger")
     return wrong
+
+
+def lost_case(indices):
+    """A case may pass behind something, but not be gone for half of the clip.
+
+    From the robot, ten metres away, it is 100 pixels or a tenth of the body.
+    """
+    seen = [(i == CASE).sum() > 0.01 * (i == PERSON).sum() for i in indices]
+    if np.mean(seen) < 0.5:
+        return [f"the case shows in {np.mean(seen):.0%} of the frames"]
+    return []
 
 
 def check(folder, frames, step=1):
@@ -104,7 +114,7 @@ def check(folder, frames, step=1):
         wrong.append(f"joints for {len(record['frames'])} frames, expected {frames}")
     if wrong:
         return wrong
-    cameras = {}
+    cameras, indices = {}, []
     if (folder / clip_camera.NAME).is_file():
         cameras = clip_camera.load(folder)
         if sorted(cameras) != keys:
@@ -115,13 +125,14 @@ def check(folder, frames, step=1):
         if missing:
             return [f"{key}: no {sorted(missing)} among {sorted(got)}"]
         joints = record["frames"][key]
+        indices.append(got["Object Index.X"])
         bad = faults(got["Object Index.X"], got["Depth.Z"], joints, record["size"])
         wrong += [f"{key}: {b}" for b in bad]
         if key in cameras:
             gap = floor_gap(got["Object Index.X"], got["Depth.Z"], cameras[key])
             if gap is not None and gap > 0.002:
                 wrong.append(f"{key}: the camera puts the floor {gap:.3f} m off")
-    return wrong
+    return wrong + lost_case(indices)
 
 
 def main():

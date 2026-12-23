@@ -339,16 +339,23 @@ def test_joints_behind_a_post_are_no_fault_but_beside_the_body_are():
     ("spoil", "message"),
     [
         (lambda i, d, j, s: (i, d, [[119 - x, y, z] for x, y, z in j], s), "joints"),
-        (lambda i, d, j, s: (np.where(i == 2, 0, i), d, j, s), "case covers 0"),
+        (lambda i, d, j, s: (np.where(i == 1, 0, i), d, j, s), "person covers 0"),
         (lambda i, d, j, s: (np.where(i == 2, 7, i), d, j, s), "index holds"),
         (lambda i, d, j, s: (i, d * 100, j, s), "depth"),
         (lambda i, d, j, s: (i, d, j, (60, 100)), "EXR is"),
     ],
-    ids=["mirrored joints", "no case", "wrong index", "wrong depth", "wrong size"],
+    ids=["mirrored joints", "no person", "wrong index", "wrong depth", "wrong size"],
 )
 def test_a_spoiled_frame_is_rejected(spoil, message):
     wrong = passenger_clip.faults(*spoil(*rendered_frame()))
     assert any(message in w for w in wrong), wrong
+
+
+def test_a_case_may_hide_for_a_moment_but_not_be_missing():
+    index, *_ = rendered_frame()
+    without = np.where(index == passenger_clip.CASE, 0, index)
+    assert passenger_clip.lost_case([index, index, without]) == []
+    assert passenger_clip.lost_case([index, without, without])
 
 
 def test_an_unfinished_clip_is_rejected(tmp_path):
