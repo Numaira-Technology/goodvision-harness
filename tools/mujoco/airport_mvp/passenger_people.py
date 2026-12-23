@@ -14,29 +14,38 @@ from pathlib import Path
 
 # The clothes follow the silhouettes of the rendered passengers: lin suits F, qiu
 # Rocketbox's f01 and zhou its m01. Depth shows every hem, so a short sleeve on a
-# rendered long one splits open.
+# rendered long one splits open. The words ask for wear because the video copies
+# the photo's cloth: from tidy clothes it painted them fresh from the shop, and
+# neither 20 undistilled steps nor a 720p crop changed that.
 TRAVELLERS = {
     "lin": (
         "a Chinese woman in her late twenties with long straight black hair, "
-        "wearing a loose sage-green short-sleeved cotton T-shirt, light-wash blue "
-        "straight-leg jeans and plain white sneakers"
+        "wearing a washed-out sage-green cotton T-shirt with short sleeves, a limp "
+        "collar and creases across the belly and under the arms, old light-wash "
+        "blue straight-leg jeans with worn whiskers at the hips and creased knees, "
+        "and scuffed plain white sneakers"
     ),
     "qiu": (
-        "a Chinese woman in her early fifties with short wavy black hair, wearing a "
-        "navy-blue cotton blouse with elbow-length sleeves, slim dark-blue jeans "
-        "and dark brown leather loafers"
+        "a Chinese woman in her early fifties with short wavy black hair tied back, "
+        "wearing a slightly faded navy linen-cotton blouse with elbow-length "
+        "sleeves, rumpled after a long flight with deep creases at the waist, elbows "
+        "and armpits and a visible weave, old dark-blue jeans with worn whiskers at "
+        "the hips, creased knees and stacked hems, and scuffed dark brown leather "
+        "loafers"
     ),
     "zhou": (
-        "a Chinese man in his mid thirties with short black hair, wearing a "
-        "light-grey short-sleeved polo shirt, knee-length khaki cotton shorts and "
-        "black-and-white canvas sneakers"
+        "a Chinese man in his mid thirties with short black hair, wearing a washed "
+        "light-grey pique polo shirt, rumpled after a long flight with a curling "
+        "collar and creases across the belly and under the arms, knee-length khaki "
+        "cotton twill shorts with sitting creases at the hips and bulging pockets, "
+        "and worn black-and-white canvas sneakers"
     ),
 }
 PHOTO = (
     "Full-length documentary photograph of {look}. The person is an ordinary "
     "traveller, {view}, walking in mid-step with relaxed arms and empty hands, "
     "head to shoes fully inside the frame. Plain light-grey background, soft "
-    "overcast daylight from above, camera at hip height, 50 mm lens. Natural skin "
+    "overcast daylight from the side, camera at hip height, 50 mm lens. Natural skin "
     "with visible pores, real fabric with creases and seams, unretouched."
 )
 VIEWS = {
