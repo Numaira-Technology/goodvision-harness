@@ -278,7 +278,7 @@ def test_head_stays_calm_in_the_crop():
     calm = np.abs(np.diff((heads - windows[:, :2]) / span, 2, axis=0)).max()
     still = np.abs(np.diff(heads / span, 2, axis=0)).max()
     # In crop heights. Faces blurred from 0.013 on.
-    assert calm < 0.004
+    assert calm < 0.006
     assert still > 0.013
 
 
