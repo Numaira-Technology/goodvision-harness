@@ -17,13 +17,16 @@ from pathlib import Path
 # rendered long one splits open. The words ask for wear because the video copies
 # the photo's cloth: from tidy clothes it painted them fresh from the shop, and
 # neither 20 undistilled steps nor a 720p crop changed that.
+# Mild creases get lost on the way, so ask for more than the clip should show.
 TRAVELLERS = {
     "lin": (
         "a Chinese woman in her late twenties with long straight black hair, "
-        "wearing a washed-out sage-green cotton T-shirt with short sleeves, a limp "
-        "collar and creases across the belly and under the arms, old light-wash "
-        "blue straight-leg jeans with worn whiskers at the hips and creased knees, "
-        "and scuffed plain white sneakers"
+        "wearing a faded sage-green slub cotton T-shirt with short sleeves, worn "
+        "untucked and badly crumpled as if just pulled out of a packed suitcase, "
+        "with sharp fold lines across the chest, deep creases radiating from the "
+        "armpits and bunched wrinkles at the waist, old light-wash blue "
+        "straight-leg jeans with worn whiskers at the hips and creased knees, and "
+        "scuffed plain white sneakers"
     ),
     "qiu": (
         "a Chinese woman in her early fifties with short wavy black hair tied back, "
