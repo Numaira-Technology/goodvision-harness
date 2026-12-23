@@ -311,6 +311,27 @@ def control_image(data, control, count):
     return np.where(mask[..., None], fill[control], video).astype(np.uint8), mask
 
 
+def mapped_gguf(path):
+    """GGUF tensors that stay in the file until a block needs them.
+
+    Diffusers copies every tensor into RAM first. The 14B model then takes 12 GB
+    before anything runs, and a 16 GB machine kills the process.
+    """
+    import gguf
+    import torch
+    from diffusers.quantizers.gguf.utils import GGUFParameter
+
+    plain = (gguf.GGMLQuantizationType.F32, gguf.GGMLQuantizationType.F16)
+    out = {}
+    for tensor in gguf.GGUFReader(path, mode="c").tensors:
+        data = torch.from_numpy(tensor.data)
+        kind = tensor.tensor_type
+        if kind not in plain:
+            data = GGUFParameter(data, quant_type=kind)
+        out[tensor.name] = data
+    return out
+
+
 def load_painter(model, weights, config, lora, shift, device):
     import torch
     from diffusers import (
@@ -327,7 +348,7 @@ def load_painter(model, weights, config, lora, shift, device):
     parts = {"vae": vae, "text_encoder": None, "tokenizer": None}
     if weights:
         parts["transformer"] = WanVACETransformer3DModel.from_single_file(
-            str(weights),
+            mapped_gguf(weights),
             config=str(config),
             quantization_config=GGUFQuantizationConfig(compute_dtype=torch.bfloat16),
             torch_dtype=torch.bfloat16,
@@ -341,13 +362,16 @@ def load_painter(model, weights, config, lora, shift, device):
     if device == "mps":
         pipe.to(device)
     elif weights:
-        # The 14B weights stay in RAM and visit the GPU one block at a time.
+        # The weights visit the GPU one block at a time. Only with a stream does
+        # diffusers drop them afterwards; without it, it copies them back to RAM.
         pipe.vae.to(device)
         pipe.transformer.enable_group_offload(
             onload_device=torch.device(device),
             offload_device=torch.device("cpu"),
             offload_type="block_level",
             num_blocks_per_group=1,
+            use_stream=True,
+            low_cpu_mem_usage=True,
         )
     else:
         pipe.enable_model_cpu_offload(device=device)
