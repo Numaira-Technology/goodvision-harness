@@ -66,35 +66,33 @@ def glide(values, reach=32):
     return out
 
 
-def follow_windows(boxes, size, *, margin=1.18):
+def follow_windows(boxes, heads, *, margin=1.18):
     """Crop windows that hold the passenger at one steady size and centre.
 
     She covers a third of the first frame and nearly all of the last. A small
     face gets too few latent cells to come out as a face. The windows follow
-    smooth curves, because a window that jumps with each step shakes the hall.
+    smooth curves plus the bob of the head. Wan's VAE packs four frames into one,
+    and a head that turned from sinking to rising between two packs lost its eyes
+    even with no diffusion in between. So a window may also leave the frame:
+    held at the edge, it stops and the head runs on.
     """
-    boxes = np.asarray(boxes, float)
-    width, height = size
-    x, y = (glide((boxes[:, i] + boxes[:, i + 2]) / 2) for i in (0, 1))
+    boxes, heads = np.asarray(boxes, float), np.asarray(heads, float)
+    x, y = (
+        glide((boxes[:, i] + boxes[:, i + 2]) / 2)
+        + heads[:, i]
+        - glide(heads[:, i], reach=12)
+        for i in (0, 1)
+    )
     wide = 2 * np.maximum(boxes[:, 2] - x, x - boxes[:, 0]) / ASPECT
     tall = 2 * np.maximum(boxes[:, 3] - y, y - boxes[:, 1])
     need = np.maximum(tall, wide)
     fit = glide(need * margin)
-    fit = np.minimum(fit * max(1, (need * 1.04 / fit).max()), height)
+    tight = need * 1.04 / fit
+    if tight.max() > 1.25:
+        raise ValueError(f"Frame {tight.argmax()} leaves the crop window")
+    fit *= max(1, tight.max())
     half_w, half_h = fit * ASPECT / 2, fit / 2
-    x = np.clip(x, half_w, width - half_w)
-    y = np.clip(y, half_h, height - half_h)
     windows = np.stack([x - half_w, y - half_h, x + half_w, y + half_h], axis=1)
-    # A window that reaches the edge of the frame stops dead. Averaging eases it
-    # in, and an average of windows inside the frame is itself inside.
-    kernel = np.hanning(17)[1:-1]
-    padded = np.pad(windows, [(7, 7), (0, 0)], mode="edge")
-    windows = np.stack(
-        [np.convolve(c, kernel / kernel.sum(), mode="valid") for c in padded.T], axis=1
-    )
-    out = np.maximum(windows[:, :2] - boxes[:, :2], boxes[:, 2:] - windows[:, 2:])
-    if out.max() > 1:
-        raise ValueError(f"Frame {out.max(axis=1).argmax()} leaves the crop window")
     return windows
 
 
@@ -239,18 +237,21 @@ def prepare(frames, work, spread, height):
     if count % 4 != 1:
         raise ValueError(f"Video diffusion needs 4n + 1 frames, not {count}")
     shots = [layers(frames, i) for i in range(count)]
+    joints = json.loads((frames / "joints.json").read_text(encoding="utf-8"))
+    h, w = shots[0][1].shape
+    if joints["size"] != [w, h]:
+        raise ValueError(f"Joints are for {joints['size']}, frames are {[w, h]}")
+    named = [
+        dict(zip(joints["names"], np.array(joints["frames"][f"{i:04d}"]), strict=True))
+        for i in range(count)
+    ]
     boxes = []
     for _, index, _ in shots:
         ys, xs = np.nonzero(index == PERSON)
         boxes.append((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
-    h, w = shots[0][1].shape
-    windows = follow_windows(boxes, (w, h))
+    heads = [(at["l_ear"][:2] + at["r_ear"][:2]) / 2 for at in named]
+    windows = follow_windows(boxes, heads)
     video, mask, depth, pose = [], [], [], []
-    joints = None
-    if (frames / "joints.json").exists():
-        joints = json.loads((frames / "joints.json").read_text(encoding="utf-8"))
-        if joints["size"] != [w, h]:
-            raise ValueError(f"Joints are for {joints['size']}, frames are {[w, h]}")
     for i, ((colour, index, z), window) in enumerate(zip(shots, windows, strict=True)):
         person = resample((index == PERSON).astype(np.float32), window, size)
         body = person > 0.5
@@ -260,21 +261,21 @@ def prepare(frames, work, spread, height):
         far = float(z[index == PERSON].max())
         z = resample(np.where(index == PERSON, z, far), window, size)
         depth.append((near_depth(z, body) * body * 255).round().astype("u1"))
-        if joints:
-            at = np.array(joints["frames"][f"{i:04d}"])
-            at[:, 0] = (at[:, 0] - window[0]) * size[0] / (window[2] - window[0])
-            at[:, 1] = (at[:, 1] - window[1]) * size[1] / (window[3] - window[1])
-            points = dict(zip(joints["names"], at, strict=True))
-            pose.append(stick_figure(points, size))
+        scale = np.array(
+            [size[0] / (window[2] - window[0]), size[1] / (window[3] - window[1])]
+        )
+        points = {
+            k: (*((v[:2] - window[:2]) * scale), v[2]) for k, v in named[i].items()
+        }
+        pose.append(stick_figure(points, size))
     work.mkdir(parents=True, exist_ok=True)
-    extra = {"pose": pose} if joints else {}
     np.savez_compressed(
         work / "control.npz",
         video=video,
         mask=mask,
         depth=depth,
         windows=windows,
-        **extra,
+        pose=pose,
     )
     print("PREPARED", count, "frames, mask", f"{np.mean(mask):.3f}")
 

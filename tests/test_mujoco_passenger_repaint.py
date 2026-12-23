@@ -248,13 +248,34 @@ def test_crop_follows_a_passenger_who_starts_turns_and_stops():
     y = 430 + 0.5 * np.clip(t - 10, 0, 80)
     tall = 250 + 3 * np.clip(t - 10, 0, 80)
     boxes = np.stack([x - tall / 5, y - tall / 2, x + tall / 5, y + tall / 2], axis=1)
-    windows = repaint["follow_windows"](boxes, (1440, 816))
+    heads = np.stack([x, boxes[:, 1] + tall / 16], axis=1)
+    windows = repaint["follow_windows"](boxes, heads)
     assert np.all(windows[:, :2] <= boxes[:, :2] + 1)
     assert np.all(windows[:, 2:] >= boxes[:, 2:] - 1)
     assert ((boxes - windows)[:, 3] > -0.25 * tall).all()
     boxes[70, 0] = 0
     with pytest.raises(ValueError, match="Frame 70"):
-        repaint["follow_windows"](boxes, (1440, 816))
+        repaint["follow_windows"](boxes, heads)
+
+
+def test_head_stays_calm_in_the_crop():
+    """The VAE lost the eyes where the bobbing head changed direction."""
+    t = np.arange(65)
+    bob = 20 * np.abs(np.sin(np.pi * t / 8))
+    tall = 500 + 14 * t
+    # The feet stay on the floor and the head rises out of the frame at the end.
+    boxes = np.stack(
+        [300 - tall / 5, 700 - tall / 2 - bob, 300 + tall / 5, 700 + tall / 2], 1
+    )
+    heads = np.stack([np.full(65, 300.0), boxes[:, 1] + tall / 16], axis=1)
+    windows = repaint["follow_windows"](boxes, heads)
+    assert windows[-1, 1] < 0
+    span = (windows[:, 3] - windows[:, 1])[:, None]
+    calm = np.abs(np.diff((heads - windows[:, :2]) / span, 2, axis=0)).max()
+    still = np.abs(np.diff(heads / span, 2, axis=0)).max()
+    # In crop heights. Faces blurred from 0.013 on.
+    assert calm < 0.004
+    assert still > 0.013
 
 
 def test_case_in_front_of_the_body_stays_rendered(tmp_path, monkeypatch):
