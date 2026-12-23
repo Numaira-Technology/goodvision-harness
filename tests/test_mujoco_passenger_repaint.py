@@ -1,3 +1,4 @@
+import json
 import runpy
 from pathlib import Path
 
@@ -9,6 +10,7 @@ repaint = runpy.run_path(str(SOURCE / "passenger_repaint.py"))
 checks = runpy.run_path(str(SOURCE / "passenger_repaint_check.py"))
 people = runpy.run_path(str(SOURCE / "passenger_people.py"))
 mirrors = runpy.run_path(str(SOURCE / "passenger_reflection.py"))
+tones = runpy.run_path(str(SOURCE / "passenger_tone.py"))
 HALPE = checks["HALPE"]
 
 
@@ -168,15 +170,75 @@ def test_floor_mask_excludes_the_body():
     assert floor[230, 80] and not floor[solid].any() and not floor[:120].any()
 
 
-def test_reflectance_is_measured_from_the_render():
+def test_old_clothes_leave_the_floor():
+    """A red shirt over blue jeans turns navy. The floor has to follow."""
     camera, depth, solid, height = standing_board()
-    stripes = np.where(np.sin(40 * height) > 0, 0.8, 0.1)[..., None] * np.ones(3)
-    image, hit = mirrors["mirror"](stripes, solid, depth, camera)
-    floor = mirrors["floor_mask"](solid.astype(int), depth, camera)
-    seen = 0.4 + 0.25 * mirrors["blur"](image, 1.2) * hit[..., None]
-    match, strength, sigma = mirrors["reflectance"]([(seen, image, hit, floor)])
-    assert match > 0.95 and sigma == 1.2
-    assert strength == pytest.approx(0.25, abs=0.02)
+    index = solid.astype(int)
+    where = mirrors["floor_mask"](index, depth, camera)
+    jeans = np.where((height > 0.8)[..., None], 0, (0.05, 0.1, 0.3))
+    old = jeans + (height > 0.8)[..., None] * (0.6, 0.1, 0.15)
+    new = jeans + (height > 0.8)[..., None] * (0.02, 0.03, 0.12)
+    stone = np.array((0.12, 0.1, 0.08))
+
+    def hall(clothes, share=1.0):
+        image, _ = mirrors["mirror"](clothes, solid, depth, camera)
+        was, _ = mirrors["mirror"](old, solid, depth, camera)
+        soft = mirrors["blur"](share * image + (1 - share) * was, 1.2)
+        return np.where(solid[..., None], clothes, stone + 0.3 * soft)
+
+    light, truth = hall(old), hall(new)
+    painted = np.where(solid[..., None], new, light)
+    floor = mirrors["Floor"](camera)
+    image, hit = mirrors["mirror"](light, solid, depth, camera)
+    floor.fit([(light, image, hit, where)])
+    assert floor.match > 0.95
+    done = mirrors["exchange"](floor, light, painted, index, depth, where)
+    inside = where & (mirrors["blur"](hit.astype(float), 6) > 0.98)
+    assert np.abs(done - truth)[inside].mean() < 0.01
+
+    def left(result):
+        shot = (light, painted, result, index, depth, where)
+        return mirrors["leftover"]([shot], camera)
+
+    assert left(done) < mirrors["LEFTOVER"] / 2
+    assert left(painted) == pytest.approx(1, abs=0.01)
+    assert left(hall(new, share=0.5)) > mirrors["LEFTOVER"]
+
+
+def test_drifting_shirt_follows_the_render_and_skin_stays(tmp_path):
+    """The shirt fades to half its light over the clip, and the arm does not."""
+    points = {
+        "nose": (60, 20),
+        "neck": (60, 40),
+        "l_shoulder": (80, 45),
+        "r_shoulder": (40, 45),
+        "l_hip": (72, 100),
+        "r_hip": (48, 100),
+        "l_knee": (72, 150),
+        "r_knee": (48, 150),
+        "r_heel": (48, 195),
+    }
+    count, body = 17, np.zeros((200, 120), bool)
+    body[45:100, 30:90] = True
+    fade = np.linspace(1, 0.5, count)[:, None, None, None]
+    grey = mirrors["display"](0.45 * fade * np.ones((200, 120, 3)))
+    grey[:, :, 80:] = (200, 140, 110)
+    video = np.full((count, 200, 120, 3), mirrors["display"](0.5), "f4")
+    frames = tmp_path / "frames"
+    frames.mkdir()
+    at = {f"{i:04d}": [(*p, 1) for p in points.values()] for i in range(count)}
+    text = json.dumps({"names": list(points), "frames": at})
+    (frames / "joints.json").write_text(text, encoding="utf-8")
+    windows = [[0, 0, 120, 200]] * count
+    depth = np.repeat(body[None], count, axis=0)
+    np.savez(tmp_path / "control.npz", video=video, depth=depth, windows=windows)
+    np.savez(tmp_path / "painted.npz", frames=grey.round().astype("u1"))
+    (tmp_path / "run.json").write_text("{}", encoding="utf-8")
+    tones["even"](frames, tmp_path, tmp_path, tmp_path / "even", 0.8)
+    fresh = np.load(tmp_path / "even" / "painted.npz")["frames"]
+    shirt = mirrors["linear"](fresh[:, 60:90, 50:70]).mean(axis=(1, 2, 3))
+    np.testing.assert_allclose(shirt, 0.4, atol=0.03)
+    np.testing.assert_array_equal(fresh[:, 60:90, 84:], grey[:, 60:90, 84:].round())
 
 
 def test_crop_follows_a_passenger_who_starts_turns_and_stops():
