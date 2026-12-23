@@ -357,6 +357,18 @@ def rig_marks(rig, face):
     return {k: world @ v for k, v in marks.items()}
 
 
+def stand_at(rig, start, gone):
+    """Put the walker where `gone` metres have brought her."""
+    import bpy
+    from mathutils import Matrix, Vector
+
+    yaw = math.radians(HEADING)
+    ahead = Vector((math.sin(yaw), -math.cos(yaw), 0))
+    place = Matrix.Translation(Vector((*start, 0)) + ahead * gone)
+    rig.matrix_world = place @ Matrix.Rotation(yaw, 4, "Z")
+    bpy.context.view_layer.update()
+
+
 def split(rig):
     """Everything the passenger wears, and the case standing beside her."""
     objects = rig.users_collection[0].objects
@@ -423,7 +435,6 @@ def perform(
     nobody else's parts are taken for hers.
     """
     import bpy
-    from mathutils import Matrix, Vector
     from passenger_fit import pose
     from passenger_queue import setup_gpu
 
@@ -451,15 +462,10 @@ def perform(
         company() if company else ([], [fixed_camera(view, scale)] * FRAMES)
     )
     joints = [{} for _ in range(len(others) + 1)]
-    yaw = math.radians(HEADING)
-    ahead = Vector((math.sin(yaw), -math.cos(yaw), 0))
     for i in frames:
         t = i / FPS
         walk.pose(t)
-        rig.matrix_world = Matrix.Translation(
-            Vector((*start, 0)) + ahead * walk.travelled(t)
-        ) @ Matrix.Rotation(yaw, 4, "Z")
-        bpy.context.view_layer.update()
+        stand_at(rig, start, walk.travelled(t))
         marks = walk.marks()
         everyone = [[marks[k] for k in OPENPOSE], *(o.marks(i) for o in others)]
         for found, points in zip(joints, everyone, strict=True):
