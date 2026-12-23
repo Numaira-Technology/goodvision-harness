@@ -14,6 +14,7 @@ SOURCE = Path(__file__).parents[1] / "tools/mujoco/airport_mvp"
 sys.path.insert(0, str(SOURCE))
 passenger_tow = importlib.import_module("passenger_tow")
 passenger_walk = importlib.import_module("passenger_walk")
+passenger_clip = importlib.import_module("passenger_clip")
 tow = importlib.import_module("tow_motion")
 
 CASE = tow.Case(ahead=0.03, along=0.97)
@@ -207,6 +208,44 @@ def test_projection_matches_a_level_camera():
     # At 90 degrees, one metre at five metres is a tenth of the image height.
     np.testing.assert_allclose(right, (240 + 83.2, 416, 5))
     np.testing.assert_allclose(up, (240, 416 - 83.2, 5))
+
+
+def rendered_frame():
+    """A person at x 40-60 with a case beside them, and joints down the body."""
+    index = np.zeros((200, 120))
+    index[20:180, 40:60] = passenger_clip.PERSON
+    index[120:180, 70:100] = passenger_clip.CASE
+    depth = np.where(index > 0, 5.0, 1e10)
+    joints = [[50, y, 5.0] for y in np.linspace(25, 175, passenger_clip.BODY)]
+    return index, depth, joints, (120, 200)
+
+
+def test_a_sound_frame_has_no_faults():
+    assert passenger_clip.faults(*rendered_frame()) == []
+
+
+@pytest.mark.parametrize(
+    ("spoil", "message"),
+    [
+        (lambda i, d, j, s: (i, d, [[119 - x, y, z] for x, y, z in j], s), "joints"),
+        (lambda i, d, j, s: (np.where(i == 2, 0, i), d, j, s), "case covers 0"),
+        (lambda i, d, j, s: (np.where(i == 2, 7, i), d, j, s), "index holds"),
+        (lambda i, d, j, s: (i, d * 100, j, s), "depth"),
+        (lambda i, d, j, s: (i, d, j, (60, 100)), "EXR is"),
+    ],
+    ids=["mirrored joints", "no case", "wrong index", "wrong depth", "wrong size"],
+)
+def test_a_spoiled_frame_is_rejected(spoil, message):
+    wrong = passenger_clip.faults(*spoil(*rendered_frame()))
+    assert any(message in w for w in wrong), wrong
+
+
+def test_an_unfinished_clip_is_rejected(tmp_path):
+    record = {"size": [120, 200], "frames": {"0000": []}}
+    (tmp_path / "joints.json").write_text(json.dumps(record), encoding="utf-8")
+    (tmp_path / "0000.png").touch()
+    wrong = passenger_clip.check(tmp_path, 2)
+    assert len(wrong) == 3
 
 
 BLENDER, KIT = os.environ.get("BLENDER"), os.environ.get("F_TOW")
