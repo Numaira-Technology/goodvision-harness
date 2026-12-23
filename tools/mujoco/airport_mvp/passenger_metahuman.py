@@ -528,7 +528,15 @@ def main():
     parser.add_argument(
         "--drape", type=Path, help="simulate the shirt, or reuse this .npz if it is"
     )
+    parser.add_argument("--start", type=float, nargs=2, default=passenger_walk.START)
+    parser.add_argument(
+        "--with", dest="company", nargs="*", metavar="ACTOR:TAKE", default=[]
+    )
+    parser.add_argument("--trace", type=Path, help="film from the Go1 as it meets them")
+    parser.add_argument("--since", type=float, default=35.0)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
+    if bool(args.trace) != bool(args.company):
+        parser.error("--trace needs a passenger to meet, from --with, and vice versa")
     clip = json.loads(args.clip.read_text(encoding="utf-8"))
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -592,6 +600,15 @@ def main():
                 self.shirt.data.vertices.foreach_set("co", at.ravel())
                 self.shirt.data.update()
 
+    def company():
+        from passenger_tow import Towed, meet
+
+        others = [
+            Towed(*who.split(":"), number)
+            for number, who in enumerate(args.company, start=2)
+        ]
+        return others, meet(args.trace, args.since, others[0])
+
     passenger_walk.perform(
         clip,
         out,
@@ -601,6 +618,8 @@ def main():
         args.view,
         args.joints_only,
         walker=functools.partial(Walk, body=body, lift=lift, skin=skin),
+        start=args.start,
+        company=company if args.company else None,
     )
     walk = made[0]
     print(f"JOINTS_MM {walk.miss() * 1000:.2f}")

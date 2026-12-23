@@ -20,6 +20,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 import clip_camera
+import passenger_index
 
 FPS = 16
 FRAMES = 65  # 4n + 1, as video diffusion models require.
@@ -404,7 +405,23 @@ def shoot(scene, out, i):
     bpy.data.images["Render Result"].save_render(str(out / f"{i:04d}.png"), scene=scene)
 
 
-def perform(clip, out, samples, scale, frames, view, joints_only, walker=Walk):
+def perform(
+    clip,
+    out,
+    samples,
+    scale,
+    frames,
+    view,
+    joints_only,
+    walker=Walk,
+    start=START,
+    company=None,
+):
+    """Render the walk. `company` builds more passengers and the cameras.
+
+    It runs once the scene is sorted into this passenger and her case, so that
+    nobody else's parts are taken for hers.
+    """
     import bpy
     from mathutils import Matrix, Vector
     from passenger_fit import pose
@@ -424,37 +441,48 @@ def perform(clip, out, samples, scale, frames, view, joints_only, walker=Walk):
             world = obj.matrix_world.copy()
             obj.parent = rig
             obj.matrix_world = world
-        obj.pass_index = 2 if obj in case else 1
+        person, luggage = passenger_index.numbers(1)
+        obj.pass_index = luggage if obj in case else person
     walk = walker(rig, clip)
     speed = walk.travel[-1] / walk.period
     worst, planted = slip(walk)
     print(f"SPEED {speed:.2f} m/s SLIP {worst:.3f} m/s over {planted} planted samples")
-    camera = fixed_camera(view, scale)
-    set_camera(scene, camera)
-    joints = {}
+    others, cameras = (
+        company() if company else ([], [fixed_camera(view, scale)] * FRAMES)
+    )
+    joints = [{} for _ in range(len(others) + 1)]
     yaw = math.radians(HEADING)
     ahead = Vector((math.sin(yaw), -math.cos(yaw), 0))
     for i in frames:
         t = i / FPS
         walk.pose(t)
         rig.matrix_world = Matrix.Translation(
-            Vector((*START, 0)) + ahead * walk.travelled(t)
+            Vector((*start, 0)) + ahead * walk.travelled(t)
         ) @ Matrix.Rotation(yaw, 4, "Z")
         bpy.context.view_layer.update()
         marks = walk.marks()
-        at = camera.project([marks[k] for k in OPENPOSE])
-        joints[f"{i:04d}"] = at.round(3).tolist()
+        everyone = [[marks[k] for k in OPENPOSE], *(o.marks(i) for o in others)]
+        for found, points in zip(joints, everyone, strict=True):
+            found[f"{i:04d}"] = cameras[i].project(points).round(3).tolist()
         if joints_only:
             continue
+        for other in others:
+            other.pose(i)
+        set_camera(scene, cameras[i])
         shoot(scene, out, i)
-    save_joints(out / "joints.json", camera.size, joints)
-    clip_camera.save(out, [camera] * FRAMES, FPS)
+    save_joints(out, cameras[0].size, joints)
+    clip_camera.save(out, cameras, FPS)
 
 
-def save_joints(path, size, frames):
-    """x and y in pixels from the top left, then depth in metres, per joint."""
-    data = {"size": size, "fps": FPS, "names": OPENPOSE, "frames": frames}
-    path.write_text(json.dumps(data), encoding="utf-8")
+def save_joints(folder, size, people):
+    """x and y in pixels from the top left, then depth in metres, per joint.
+
+    One file for each passenger, numbered as in the object index.
+    """
+    for number, frames in enumerate(people, start=1):
+        data = {"size": size, "fps": FPS, "names": OPENPOSE, "frames": frames}
+        path = folder / passenger_index.joints_name(number)
+        path.write_text(json.dumps(data), encoding="utf-8")
 
 
 def main():

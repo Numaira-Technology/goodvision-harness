@@ -22,6 +22,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 import clip_camera
+import passenger_index
 import tow_motion as tow
 from camera_track import trace_poses
 from passenger_queue import CARPET_Z
@@ -61,6 +62,9 @@ HOLD_S = 1.0  # How long the case must stand at the end.
 TAKES = {
     # People keep to the right, so the robot has this one on its left.
     "straight": dict(start=(-75.65, 48.0), heading=HEADING, turns=(), meet=(1.0, 1.0)),
+    # Last of three behind the one above, half a metre nearer to the robot's path.
+    # The slowest walker goes here, or the case of the one in front is in the way.
+    "behind": dict(start=(-75.43, 50.64), heading=HEADING, turns=()),
     # Down the F queue's outer lane. From the robot's side the belt crosses the
     # body until the post at its end does, after about three seconds. Behind the
     # kiosks the body was hidden while it was small, down to a sliver that no crop
@@ -560,14 +564,46 @@ def check(name, take):
     return actor, luggage, solved, bad
 
 
-def meet(trace, since, solved, count, place):
+class Towed:
+    """One passenger with a case, posed by film frame."""
+
+    def __init__(self, name, take, number):
+        self.actor = Actor(name)
+        self.solved = plan(self.actor, name, take, np.load(WORK / "clips.npz"))
+        self.take = TAKES[take]
+        for part in ("head", "axle"):
+            self.solved[part][..., 2] += self.take.get("floor", 0)
+        self.count = len(self.solved["turn"]) // (tow.RATE // FPS) + 1
+        self.person, self.case = passenger_index.numbers(number)
+        self.actor.mesh.pass_index = self.person
+        self.luggage = None
+
+    def at(self, i):
+        step = i * tow.RATE // FPS
+        return self.solved["turn"][step], self.solved["head"][step]
+
+    def marks(self, i):
+        return self.actor.keypoints(*self.at(i))
+
+    def pose(self, i):
+        if not self.luggage:
+            self.luggage = Tow(WORK / "tow-kit.blend")
+            for part in self.luggage.parts:
+                part.pass_index = self.case
+        self.actor.pose(*self.at(i))
+        self.luggage.pose(self.solved, i * tow.RATE // FPS)
+
+
+def meet(trace, since, passenger):
     """The robot walks towards the passenger and is about to pass at the end."""
-    path = solved["path"][: (count - 1) * tow.RATE // FPS + 1, :2]
+    last = (passenger.count - 1) * tow.RATE // FPS
+    path = passenger.solved["path"][: last + 1, :2]
     way = tow.unit(path[0] - path[-1])
-    ahead, left = place
+    ahead, left = passenger.take["meet"]
     end = path[-1] - ahead * way - left * np.array([-way[1], way[0]])
     course = math.degrees(math.atan2(way[1], way[0]))
-    poses = clip_camera.ride(trace_poses(trace), since, count, FPS, end, course)
+    poses = trace_poses(trace)
+    poses = clip_camera.ride(poses, since, passenger.count, FPS, end, course)
     lens = clip_camera.ROBOT_FOVY, clip_camera.ROBOT_SIZE
     return [clip_camera.mounted(*pose, *lens) for pose in zip(*poses, strict=True)]
 
@@ -576,22 +612,17 @@ def render(name, take, out, view, samples, scale, frames, joints_only, trace, si
     import bpy
     from passenger_queue import setup_gpu
 
-    actor = Actor(name)
-    solved = plan(actor, name, take, np.load(WORK / "clips.npz"))
-    for part in ("head", "axle"):
-        solved[part][..., 2] += TAKES[take].get("floor", 0)
-    count = len(solved["turn"]) // (tow.RATE // FPS) + 1
+    walker = Towed(name, take, 1)
     if trace:
-        cameras = meet(trace, since, solved, count, TAKES[take]["meet"])
+        cameras = meet(trace, since, walker)
     else:
-        cameras = [fixed_camera(view, scale)] * count
-    joints = {}
-    for i, camera in enumerate(cameras):
-        step = i * tow.RATE // FPS
-        marks = actor.keypoints(solved["turn"][step], solved["head"][step])
-        joints[f"{i:04d}"] = camera.project(marks).round(3).tolist()
+        cameras = [fixed_camera(view, scale)] * walker.count
+    joints = {
+        f"{i:04d}": camera.project(walker.marks(i)).round(3).tolist()
+        for i, camera in enumerate(cameras)
+    }
     out.mkdir(parents=True, exist_ok=True)
-    save_joints(out / "joints.json", cameras[0].size, joints)
+    save_joints(out, cameras[0].size, [joints])
     clip_camera.save(out, cameras, FPS)
     if joints_only:
         return
@@ -599,12 +630,9 @@ def render(name, take, out, view, samples, scale, frames, joints_only, trace, si
     worn, case = split(scene.objects["Traveller"])
     for obj in [*worn, *case]:
         bpy.data.objects.remove(obj)
-    luggage = Tow(WORK / "tow-kit.blend")
-    for i in frames or range(count):
-        step = i * tow.RATE // FPS
+    for i in frames or range(walker.count):
         set_camera(scene, cameras[i])
-        actor.pose(solved["turn"][step], solved["head"][step])
-        luggage.pose(solved, step)
+        walker.pose(i)
         shoot(scene, out, i)
 
 

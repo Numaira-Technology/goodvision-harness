@@ -17,9 +17,10 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 import clip_camera
+import passenger_index
 from passenger_queue import CARPET_Z
 
-PERSON, CASE = 1, 2
+PERSON, CASE = passenger_index.numbers(1)
 BODY = 14  # the first OpenPose joints: nose to ankles
 
 
@@ -74,13 +75,11 @@ def floor_gap(index, depth, camera, *, reach=6.0):
 
 
 def faults(index, depth, joints, size):
-    """What is wrong with one frame."""
+    """What is wrong with one passenger in one frame."""
     wrong = []
     if index.shape != (size[1], size[0]):
         wrong.append(f"EXR is {index.shape[::-1]}, joints are for {tuple(size)}")
         return wrong
-    if not set(np.unique(index)) <= {0, PERSON, CASE}:
-        wrong.append(f"object index holds {np.unique(index)[:6].tolist()}")
     if (index == PERSON).sum() < 200:
         wrong.append(f"person covers {(index == PERSON).sum()} pixels")
     seen = np.isin(index, (PERSON, CASE))
@@ -106,18 +105,26 @@ def lost_case(indices):
 
 def check(folder, frames, step=1):
     folder = Path(folder)
-    record = json.loads((folder / "joints.json").read_text(encoding="utf-8"))
+    records = [
+        json.loads(path.read_text(encoding="utf-8"))
+        for n in range(1, 1 + len(list(folder.glob("joints*.json"))))
+        if (path := folder / passenger_index.joints_name(n)).is_file()
+    ]
+    people = range(1, 1 + len(records))
     keys = [f"{i:04d}" for i in range(frames)]
     wrong = []
     for kind in ("png", "exr"):
         have = sorted(p.stem for p in folder.glob(f"*.{kind}"))
         if have != keys:
             wrong.append(f"{len(have)} {kind} files, expected {frames}")
-    if sorted(record["frames"]) != keys:
-        wrong.append(f"joints for {len(record['frames'])} frames, expected {frames}")
+    for record in records:
+        count = len(record["frames"])
+        if sorted(record["frames"]) != keys:
+            wrong.append(f"joints for {count} frames, expected {frames}")
     if wrong:
         return wrong
-    cameras, indices = {}, []
+    cameras, indices = {}, {n: [] for n in people}
+    known = {0}.union(*map(passenger_index.numbers, people))
     if (folder / clip_camera.NAME).is_file():
         cameras = clip_camera.load(folder)
         if sorted(cameras) != keys:
@@ -127,15 +134,21 @@ def check(folder, frames, step=1):
         missing = {"Depth.Z", "Object Index.X"} - set(got)
         if missing:
             return [f"{key}: no {sorted(missing)} among {sorted(got)}"]
-        joints = record["frames"][key]
-        indices.append(got["Object Index.X"])
-        bad = faults(got["Object Index.X"], got["Depth.Z"], joints, record["size"])
-        wrong += [f"{key}: {b}" for b in bad]
+        index = got["Object Index.X"]
+        if not set(np.unique(index)) <= known:
+            wrong.append(f"{key}: object index holds {np.unique(index)[:9].tolist()}")
+        for n, record in zip(people, records, strict=True):
+            own = passenger_index.alone(index, n)
+            indices[n].append(own)
+            bad = faults(own, got["Depth.Z"], record["frames"][key], record["size"])
+            wrong += [f"{key}: passenger {n}: {b}" for b in bad]
         if key in cameras:
-            gap = floor_gap(got["Object Index.X"], got["Depth.Z"], cameras[key])
+            gap = floor_gap(index, got["Depth.Z"], cameras[key])
             if gap is not None and gap > 0.002:
                 wrong.append(f"{key}: the camera puts the floor {gap:.3f} m off")
-    return wrong + lost_case(indices)
+    for n in people:
+        wrong += [f"passenger {n}: {b}" for b in lost_case(indices[n])]
+    return wrong
 
 
 def main():

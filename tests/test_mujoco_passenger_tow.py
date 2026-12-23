@@ -14,6 +14,8 @@ SOURCE = Path(__file__).parents[1] / "tools/mujoco/airport_mvp"
 sys.path.insert(0, str(SOURCE))
 passenger_tow = importlib.import_module("passenger_tow")
 passenger_clip = importlib.import_module("passenger_clip")
+passenger_index = importlib.import_module("passenger_index")
+passenger_walk = importlib.import_module("passenger_walk")
 tow = importlib.import_module("tow_motion")
 
 CASE = tow.Case(ahead=0.03, along=0.97)
@@ -340,11 +342,10 @@ def test_joints_behind_a_post_are_no_fault_but_beside_the_body_are():
     [
         (lambda i, d, j, s: (i, d, [[119 - x, y, z] for x, y, z in j], s), "joints"),
         (lambda i, d, j, s: (np.where(i == 1, 0, i), d, j, s), "person covers 0"),
-        (lambda i, d, j, s: (np.where(i == 2, 7, i), d, j, s), "index holds"),
         (lambda i, d, j, s: (i, d * 100, j, s), "depth"),
         (lambda i, d, j, s: (i, d, j, (60, 100)), "EXR is"),
     ],
-    ids=["mirrored joints", "no person", "wrong index", "wrong depth", "wrong size"],
+    ids=["mirrored joints", "no person", "wrong depth", "wrong size"],
 )
 def test_a_spoiled_frame_is_rejected(spoil, message):
     wrong = passenger_clip.faults(*spoil(*rendered_frame()))
@@ -356,6 +357,38 @@ def test_a_case_may_hide_for_a_moment_but_not_be_missing():
     without = np.where(index == passenger_clip.CASE, 0, index)
     assert passenger_clip.lost_case([index, index, without]) == []
     assert passenger_clip.lost_case([index, without, without])
+
+
+def group_of_two():
+    """The second passenger, 3 and 4, stands partly behind the first."""
+    index, depth, _, _ = rendered_frame()
+    other = np.zeros_like(index)
+    other[30:170, 52:75], other[110:170, 95:115] = 3, 4
+    return np.where(index > 0, index, other), np.where(index > 0, depth, 7.0)
+
+
+def test_each_passenger_of_a_group_can_be_taken_alone():
+    index, _ = group_of_two()
+    first, second = (passenger_index.alone(index, n) for n in (1, 2))
+    assert set(np.unique(first)) == set(np.unique(second)) == {0, 1, 2}
+    assert ((first == 1) == (index == 1)).all()
+    assert ((second == 1) == (index == 3)).all()
+    assert ((second == 2) == (index == 4)).all()
+
+
+def test_a_case_without_an_owner_is_rejected(tmp_path, monkeypatch):
+    index, depth = group_of_two()
+    layers = {"Object Index.X": index, "Depth.Z": depth}
+    monkeypatch.setattr(passenger_clip, "layers", lambda _: layers)
+    for kind in ("png", "exr"):
+        (tmp_path / f"0000.{kind}").touch()
+    joints = [[50, y, 5.0] for y in np.linspace(35, 165, passenger_clip.BODY)]
+    beside = [[65, y, 7.0] for _, y, _ in joints]
+    passenger_walk.save_joints(tmp_path, (120, 200), [{"0000": joints}])
+    assert "index holds" in passenger_clip.check(tmp_path, 1)[0]
+    both = [{"0000": joints}, {"0000": beside}]
+    passenger_walk.save_joints(tmp_path, (120, 200), both)
+    assert passenger_clip.check(tmp_path, 1) == []
 
 
 def test_an_unfinished_clip_is_rejected(tmp_path):
