@@ -183,6 +183,19 @@ def test_control_leaves_the_render_around_the_passenger(control):
     assert (seen[0, 8, 5].tolist() == [200] * 3) == (control == "depth")
 
 
+def test_band_around_the_body_shows_the_hall_without_her_old_edge():
+    hall, old = 90, 250
+    body = np.zeros((1, 48, 32), bool)
+    body[:, 14:34, 10:22] = True
+    video = np.full((1, 48, 32, 3), hall, "u1")
+    video[repaint["grow"](body[0], 1)[None]] = old  # Antialiased edge of the render.
+    mask = repaint["grow"](body[0], 8)[None]
+    data = {"video": video, "mask": mask, "depth": (body * 180).astype("u1")}
+    seen, _ = repaint["control_image"](data, "depth")
+    assert (seen[body] == 180).all()
+    assert (seen[~body] == hall).all()
+
+
 def test_photo_and_video_describe_the_same_clothes():
     for who, look in people["TRAVELLERS"].items():
         assert look in people["photo_prompt"](who)

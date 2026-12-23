@@ -418,17 +418,30 @@ def describe(model, work):
     save_file(out, work / "prompt.safetensors")
 
 
+def backdrop(image, body):
+    """The render in the band around the body, without the rim she shines through."""
+    rim = grow(body, 3) & ~body
+    behind, known = around(image.astype(np.float32), ~(rim | body), 6)
+    return np.where((rim & known)[..., None], behind.round(), image)
+
+
 def control_image(data, control, count=None):
     """What the model sees inside the mask; the render stays around it.
 
     The skeleton stands alone. Drawn over the depth, its lines came out as straps
     across the face and stripes down the jeans.
+
+    The band around the body shows the hall. Wan 2.1 fills a black band itself, but
+    Wan 2.2 paints it as a black outline, and the depth of the hall as one too. A
+    grey band works, but then her hand misses the handle.
     """
     video, mask = data["video"][:count], data["mask"][:count]
     if control == "mask":
         fill = np.full_like(video, 128)
     elif control == "depth":
-        fill = np.stack([data["depth"][:count]] * 3, -1)
+        depth = data["depth"][:count]
+        behind = [backdrop(*shot) for shot in zip(video, depth > 0, strict=True)]
+        fill = np.where(depth[..., None] > 0, depth[..., None], behind)
     else:
         fill = data[control][:count]
     return np.where(mask[..., None], fill, video).astype(np.uint8), mask
