@@ -1,0 +1,175 @@
+import ast
+import json
+import math
+import os
+import runpy
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+SOURCE = Path(__file__).parents[1] / "tools/mujoco/airport_mvp"
+person = runpy.run_path(str(SOURCE / "passenger_metahuman.py"))
+export = runpy.run_path(str(SOURCE / "metahuman_export.py"))
+
+
+def install(root, version, folder=""):
+    editor = root / folder / export["EDITOR"]
+    editor.parent.mkdir(parents=True)
+    editor.touch()
+    build = root / folder / "Engine/Build/Build.version"
+    build.parent.mkdir(parents=True)
+    major, minor, patch = version
+    data = {"MajorVersion": major, "MinorVersion": minor, "PatchVersion": patch}
+    build.write_text(json.dumps(data), encoding="utf-8")
+    return editor
+
+
+def test_newest_usable_engine_wins(tmp_path):
+    # The Launcher makes a UE_5.x folder, unless the user picked the exact one.
+    install(tmp_path / "shared", (5, 8, 1), "UE_5.8")
+    newest = install(tmp_path / "ours", (5, 8, 2))
+    roots = (tmp_path / "shared", tmp_path / "ours", tmp_path / "missing")
+    assert export["find_editor"](roots) == (newest, (5, 8, 2))
+
+
+def test_old_engine_is_named_in_the_error(tmp_path):
+    install(tmp_path, (5, 6, 1), "UE_5.6")
+    with pytest.raises(FileNotFoundError, match=r"5\.6\.1"):
+        export["find_editor"]((tmp_path,))
+
+
+def test_project_enables_metahuman(tmp_path):
+    path = export["write_project"](tmp_path / "new", (5, 8, 2))
+    project = json.loads(path.read_text(encoding="utf-8"))
+    assert project["EngineAssociation"] == "5.8"
+    enabled = {p["Name"] for p in project["Plugins"] if p["Enabled"]}
+    assert {"MetaHumanCharacter", "PythonScriptPlugin"} <= enabled
+
+
+def test_asset_names_must_be_unambiguous():
+    paths = ["/A/Hair_Bob", "/A/Hair_BobLong", "/A/Hair_Afro"]
+    assert export["pick"](paths, "hair_bob") == "/A/Hair_Bob"
+    assert export["pick"](paths, "afro") == "/A/Hair_Afro"
+    for wanted in ("bob", "braid"):
+        with pytest.raises(LookupError):
+            export["pick"](paths, wanted)
+
+
+def test_shortest_turn_and_its_parts():
+    a, b = np.array([0.2, -0.5, 1]), np.array([-1, 0.1, 0.4])
+    whole = person["turn"](a, b)
+    np.testing.assert_allclose(whole @ person["unit"](a), person["unit"](b), atol=1e-12)
+    third = person["part_turn"](whole, 1 / 3)
+    np.testing.assert_allclose(third @ third @ third, whole, atol=1e-12)
+    with pytest.raises(ValueError, match="Opposite"):
+        person["turn"](a, -a)
+
+
+def test_shared_joints_reveal_units_and_axes():
+    rng = np.random.default_rng(0)
+    metres = rng.normal(size=(20, 3))
+    turn = person["spin"](person["unit"]([1, 2, 3]), 100)
+    centimetres = metres @ turn.T * 100 + (5, 6, 7)
+    frame, miss = person["fit_frame"](centimetres, metres)
+    assert miss < 1e-9
+    back = centimetres @ frame[:3, :3].T + frame[:3, 3]
+    np.testing.assert_allclose(back, metres, atol=1e-9)
+    metres[0] += 0.05
+    assert person["fit_frame"](centimetres, metres)[1] > 0.02
+
+
+@pytest.mark.parametrize(("s", "side"), [("l", 1), ("r", -1)])
+def test_fingers_close_towards_the_palm(s, side):
+    # A hanging hand: index finger in front (-Y), palm towards the thigh.
+    joints = {f"hand_{s}": np.array([side * 0.3, 0, 0.8])}
+    for finger, y in (("index", -0.03), ("middle", -0.01), ("pinky", 0.03)):
+        joints[f"{finger}_01_{s}"] = np.array([side * 0.3, y, 0.7])
+    frame = person["hand_frame"](joints, s)
+    np.testing.assert_allclose(frame[:, 2], (-side, 0, 0), atol=0.02)
+    bent = person["curl"](frame, (90, 0, 0))[0] @ frame[:, 0]
+    np.testing.assert_allclose(bent, frame[:, 2], atol=1e-9)
+
+
+@pytest.mark.parametrize("scale", [0.85, 1, 1.2])
+@pytest.mark.parametrize("flexed", [0, 15])
+def test_fingers_of_any_size_close_on_the_bar(scale, flexed):
+    # Palm inwards (+X), knuckles just above the outer edge of a 36 x 22 mm bar.
+    frame = np.array([[0, 0, 1], [0, -1, 0], [-1, 0, 0]], float)
+    bar = np.array([[-0.018, -0.08, -0.011], [0.018, 0.08, 0.011]])
+    knuckle = np.array([-0.028, 0, 0.012])
+    bones = np.array([[0, 0, -z] for z in (0.042, 0.025, 0.02)]) * scale
+    straight = np.concatenate([[knuckle], knuckle + np.cumsum(bones, axis=0)])
+    # Resting fingers are slightly bent already.
+    finger = person["bend"](straight, person["curl"](frame, [flexed] * 3))
+    angles = person["wrap"](finger, frame, bar)
+    held = person["bend"](finger, person["curl"](frame, angles))
+    assert 0.009 <= person["clearance"](held, bar) < 0.011
+    assert held[-1][0] > bar[0][0]
+    # The same grip, whatever the finger looked like at rest.
+    total = np.cumsum(np.add(angles, flexed))
+    np.testing.assert_allclose(total[0], 0, atol=2)
+
+
+def test_bones_without_a_turn_follow_their_parent():
+    names = ["root", "calf", "foot"]
+    parents = {"root": None, "calf": "root", "foot": "calf"}
+    joints = {n: np.array([0, 0, 2.0 - i]) for i, n in enumerate(names)}
+    kick = person["spin"]((1, 0, 0), 90)
+    at, done = person["chain"](names, parents, joints, {"calf": kick}, np.zeros(3))
+    np.testing.assert_allclose(at["calf"], (0, 0, 1))
+    np.testing.assert_allclose(at["foot"], (0, 1, 1), atol=1e-12)
+    np.testing.assert_allclose(done["foot"], kick)
+    assert math.isclose(np.linalg.norm(at["foot"] - at["calf"]), 1)
+
+
+def test_handle_comes_out_only_as_far_as_the_arm_needs():
+    shoulder, wrist = np.array([-0.16, 0, 1.3]), np.array([-0.28, -0.1, 0.8])
+    rise = person["handle_rise"](shoulder, wrist, 0.5)
+    reached = np.linalg.norm(shoulder - wrist - (0, 0, rise))
+    assert reached == pytest.approx(person["STRETCH"] * 0.5)
+    assert person["handle_rise"](shoulder, wrist, 0.7) == 0
+    with pytest.raises(ValueError, match="too far to the side"):
+        person["handle_rise"](shoulder, wrist, 0.15)
+
+
+NEEDS = {"BLENDER", "F_PHONE", "F_WALK", "BLENDER_USER_RESOURCES"}
+
+
+@pytest.mark.skipif(
+    not os.environ.keys() >= NEEDS,
+    reason="Needs Blender with MetaHuman for Blender, the F scene and the clip",
+)
+def test_stand_in_walks_and_holds_the_handle(tmp_path):
+    """Checks the wiring on a made-up character. No real MetaHuman is involved."""
+
+    def blender(script, *args):
+        run = subprocess.run(
+            [
+                *(os.environ["BLENDER"], "-b", os.environ["F_PHONE"]),
+                *("--python-exit-code", "1", "--python", str(script), "--", *args),
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        assert run.returncode == 0, run.stdout[-3000:] + run.stderr[-3000:]
+        words = (line.split(maxsplit=1) for line in run.stdout.splitlines())
+        return {w[0]: w[1] for w in words if len(w) == 2}
+
+    stand_in = str(tmp_path / "stand-in")
+    blender(Path(__file__).with_name("mujoco_metahuman_stand_in.py"), stand_in)
+    out = tmp_path / "frames"
+    said = blender(
+        SOURCE / "passenger_metahuman.py",
+        *(os.environ["F_WALK"], stand_in, "--out", str(out)),
+        *("--samples", "4", "--scale", "0.5", "--frames", "20"),
+    )
+    assert said["METAHUMAN"].startswith("3 meshes, 2 worn, raised 0.020")
+    assert float(said["SPEED"].split()[3]) < 0.03
+    assert float(said["JOINTS_MM"]) < 0.5
+    grip = ast.literal_eval(said["GRIP_MM"].split(" ANGLES")[0])
+    # Half a finger's thickness: touching the bar, neither through it nor off it.
+    assert all(9 <= gap < 11 for gap in grip.values()), grip
+    assert (out / "0020.png").is_file()

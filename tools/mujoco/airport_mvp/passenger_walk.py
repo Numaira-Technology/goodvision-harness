@@ -274,19 +274,19 @@ def slip(walk, seconds=2.4, rate=60):
     return float(np.percentile(speeds, 95)), len(speeds)
 
 
-def raise_handle(case):
+def raise_handle(case, by=HANDLE_M):
     for obj in case:
         kind = obj.name.split(".")[0]
         if kind == "Rail":
-            obj.location.z += HANDLE_M / 2
-            obj.scale.z *= 1 + HANDLE_M / obj.dimensions.z
+            obj.location.z += by / 2
+            obj.scale.z *= 1 + by / obj.dimensions.z
         elif kind in ("Handle", "RailFerrule"):
-            obj.location.z += HANDLE_M
+            obj.location.z += by
         elif kind == "RailStage":
-            obj.location.z += HANDLE_M / 2
+            obj.location.z += by / 2
 
 
-def perform(clip, out, samples, scale, frames):
+def perform(clip, out, samples, scale, frames, walker=Walk):
     import bpy
     from mathutils import Matrix, Vector
     from passenger_fit import pose
@@ -311,7 +311,7 @@ def perform(clip, out, samples, scale, frames):
             obj.parent = rig
             obj.matrix_world = world
         obj.pass_index = 2 if obj in case else 1
-    walk = Walk(rig, clip)
+    walk = walker(rig, clip)
     speed = walk.travel[-1] / walk.period
     worst, planted = slip(walk)
     print(f"SPEED {speed:.2f} m/s SLIP {worst:.3f} m/s over {planted} planted samples")
