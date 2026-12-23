@@ -28,22 +28,44 @@ def install(root, version, folder=""):
 
 def test_newest_usable_engine_wins(tmp_path):
     # The Launcher makes a UE_5.x folder, unless the user picked the exact one.
-    install(tmp_path / "shared", (5, 8, 1), "UE_5.8")
-    newest = install(tmp_path / "ours", (5, 8, 2))
+    install(tmp_path / "shared", (5, 9, 0), "UE_5.9")
+    newest = install(tmp_path / "ours", (5, 9, 1))
     roots = (tmp_path / "shared", tmp_path / "ours", tmp_path / "missing")
-    assert export["find_editor"](roots) == (newest, (5, 8, 2))
+    assert export["find_editor"](roots) == (newest, (5, 9, 1))
 
 
 def test_old_engine_is_named_in_the_error(tmp_path):
-    install(tmp_path, (5, 6, 1), "UE_5.6")
-    with pytest.raises(FileNotFoundError, match=r"5\.6\.1"):
+    install(tmp_path, (5, 8, 2), "UE_5.8")
+    with pytest.raises(FileNotFoundError, match=r"5\.8\.2"):
         export["find_editor"]((tmp_path,))
 
 
+def test_only_the_build_opens_a_window(tmp_path):
+    job = {"mode": "check", "out": str(tmp_path)}
+    check = export["command"]("editor", "a.uproject", job)
+    assert {"-run=pythonscript", "-nullrhi", "-unattended"} <= set(check)
+    build = export["command"]("editor", "a.uproject", job | {"mode": "build"})
+    assert not {"-nullrhi", "-unattended", "-run=pythonscript"} & set(build)
+    assert any(a.startswith("-ExecutePythonScript=/") for a in build)
+
+
+def test_every_unreal_class_in_use_is_checked_first():
+    tree = ast.parse((SOURCE / "metahuman_export.py").read_text(encoding="utf-8"))
+    used = {
+        node.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "unreal"
+    }
+    functions = {"get_editor_subsystem", "load_asset", "log_error"}
+    assert used - functions <= export["NEEDS"].keys()
+
+
 def test_project_enables_metahuman(tmp_path):
-    path = export["write_project"](tmp_path / "new", (5, 8, 2))
+    path = export["write_project"](tmp_path / "new", (5, 9, 0))
     project = json.loads(path.read_text(encoding="utf-8"))
-    assert project["EngineAssociation"] == "5.8"
+    assert project["EngineAssociation"] == "5.9"
     enabled = {p["Name"] for p in project["Plugins"] if p["Enabled"]}
     assert {"MetaHumanCharacter", "PythonScriptPlugin"} <= enabled
 
@@ -55,6 +77,13 @@ def test_asset_names_must_be_unambiguous():
     for wanted in ("bob", "braid"):
         with pytest.raises(LookupError):
             export["pick"](paths, wanted)
+
+
+def test_traveller_options_belong_to_worn_items():
+    text = (SOURCE / "metahuman_traveller.json").read_text(encoding="utf-8")
+    spec = json.loads(text)
+    assert {"name", "preset", "wardrobe"} <= spec.keys()
+    assert spec["options"].keys() <= spec["wardrobe"].keys()
 
 
 def test_shortest_turn_and_its_parts():

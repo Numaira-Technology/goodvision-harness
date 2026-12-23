@@ -1,21 +1,17 @@
 """Make one MetaHuman traveller in Unreal and export it for Blender.
 
-    python metahuman_export.py list OUT          # what this install offers
+    export METAHUMAN_HOME=.../outputs/mujoco/assets/unreal   # holds engine/
+    python metahuman_export.py check OUT         # no window, network or GPU
     python metahuman_export.py build SPEC.json OUT
 
 Outside Unreal this starts the editor on an empty project and runs itself
-inside it. The first build needs a person at the screen: auto-rigging runs in
-Epic's cloud and opens a browser sign-in. SPEC names a preset and what to wear:
+inside it. "check" proves that the install works and writes what it offers to
+OUT/result.json: names for SPEC, which looks like metahuman_traveller.json.
+"build" needs a person at the screen the first time: auto-rigging runs in
+Epic's cloud and may open a browser sign-in.
 
-    {"name": "Traveller", "preset": "...", "body": {"Height": 163},
-     "wardrobe": {"Hair": "...", "Outfits": "..."}}
-
-OUT gets dcc/ (head.dna, body.dna, Maps/), worn/ (garments and hair cards as
-FBX with baked textures, strands as Alembic) and result.json.
-
-Epic's terms for its own presets, hair and outfits outside Unreal are disputed
-(see the UE-Only Content clause in the Content License). Settle that before
-anything made from them ships.
+build fills OUT with dcc/ (head.dna, body.dna, Maps/) and worn/ (garments and
+hair cards as FBX with baked textures, strands as Alembic).
 """
 
 import json
@@ -24,10 +20,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-HOME = Path(__file__).resolve().parents[3] / "outputs/mujoco/assets/unreal"
+HOME = Path(
+    os.environ.get("METAHUMAN_HOME")
+    or Path(__file__).resolve().parents[3] / "outputs/mujoco/assets/unreal"
+)
 ENGINES = (HOME / "engine", Path("/Users/Shared/Epic Games"))
 EDITOR = "Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
-OLDEST = (5, 8)  # The first version whose Python API covers rigging and export.
+OLDEST = (5, 9)  # NEEDS was checked against this version's Python API.
 PLUGINS = (
     "PythonScriptPlugin",
     "EditorScriptingUtilities",
@@ -36,6 +35,43 @@ PLUGINS = (
 )
 ROOT = "/Game/Travellers"
 JOB = "METAHUMAN_JOB"
+# What this file uses of Unreal's Python API, which is still experimental.
+# "check" looks each one up, so a renamed call shows before any cloud work.
+NEEDS = {
+    "AssetExportTask": "automated errors filename object options prompt "
+    "replace_identical",
+    "AssetRegistryHelpers": "get_asset_registry",
+    "EditorAssetLibrary": "delete_asset does_asset_exist duplicate_asset "
+    "list_assets save_directory save_loaded_asset",
+    "Exporter": "run_asset_export_task",
+    "FbxExportOption": "bake_material_inputs collision level_of_detail",
+    "FbxMaterialBakeMode": "USE_MESH_DATA",
+    "LinearColor": "a b g r",
+    "MetaHumanCharacter": "has_high_resolution_textures internal_collection",
+    "MetaHumanCharacterAutoRiggingRequestParams": "blocking report_progress rig_type",
+    "MetaHumanCharacterBodyConstraint": "is_active max_measurement min_measurement "
+    "name target_measurement",
+    "MetaHumanCharacterEditorBuildParameters": "absolute_build_path name_override "
+    "pipeline_quality pipeline_type",
+    "MetaHumanCharacterEditorSubsystem": "assemble_for_preview build_meta_human "
+    "can_build_meta_human commit_body_state get_body_constraints "
+    "remove_object_to_edit request_auto_rigging request_texture_sources "
+    "set_body_constraints try_add_object_to_edit",
+    "MetaHumanCharacterExportBlueprintLibrary": "export_dcc",
+    "MetaHumanCharacterInstanceParameter": "name set_bool set_color set_float",
+    "MetaHumanCharacterTextureRequestParams": "blocking report_progress",
+    "MetaHumanCollection": "default_instance try_add_item_from_wardrobe_item",
+    "MetaHumanDCCExportParams": "external_path",
+    "MetaHumanDefaultPipelineType": "OPTIMIZED",
+    "MetaHumanInstance": "get_instance_parameters get_slot_selections "
+    "set_single_slot_selection",
+    "MetaHumanPaletteItemPath": "",
+    "MetaHumanPipelineSlotSelection": "selected_item slot_name",
+    "MetaHumanQualityLevel": "HIGH",
+    "MetaHumanRigType": "JOINTS_ONLY",
+    "PluginBlueprintLibrary": "get_enabled_plugin_names",
+    "SystemLibrary": "get_engine_version quit_editor",
+}
 
 
 def find_editor(roots=ENGINES):
@@ -53,7 +89,7 @@ def find_editor(roots=ENGINES):
     usable = {v: e for v, e in found.items() if v[:2] >= OLDEST}
     if not usable:
         seen = ", ".join(".".join(map(str, v)) for v in found) or "none"
-        raise FileNotFoundError(f"No Unreal 5.8 or later; found: {seen}")
+        raise FileNotFoundError(f"No Unreal 5.9 or later; found: {seen}")
     newest = max(usable)
     return usable[newest], newest
 
@@ -81,6 +117,19 @@ def pick(paths, wanted):
     return hits[0]
 
 
+def command(editor, project, job):
+    script, log = Path(__file__).resolve(), Path(job["out"]) / "unreal.log"
+    start = [str(editor), str(project), f"-AbsLog={log}", "-nosplash"]
+    if job["mode"] == "check":
+        # As a commandlet: no window, no GPU, and no dialog that waits for a click.
+        return [
+            *(*start, "-run=pythonscript", f"-script={script}"),
+            *("-unattended", "-nullrhi", "-stdout"),
+        ]
+    # With a window, because a commandlet cannot show the sign-in.
+    return [*start, f"-ExecutePythonScript={script}"]
+
+
 def launch(job):
     editor, version = find_editor()
     project = write_project(HOME / "project", version)
@@ -89,22 +138,17 @@ def launch(job):
     result = out / "result.json"
     result.unlink(missing_ok=True)
     print("EDITOR", ".".join(map(str, version)), flush=True)
-    # The editor keeps its window. A commandlet could not show the sign-in.
     subprocess.run(
-        [
-            editor,
-            project,
-            f"-ExecutePythonScript={Path(__file__).resolve()}",
-            f"-AbsLog={out / 'unreal.log'}",
-        ],
+        command(editor, project, job),
         env={**os.environ, JOB: json.dumps(job)},
+        stdout=subprocess.DEVNULL,
         check=False,
     )
     # The editor's exit code says nothing about the script.
     if not result.is_file():
         raise RuntimeError(f"Unreal wrote no result; read {out / 'unreal.log'}")
     done = json.loads(result.read_text(encoding="utf-8"))
-    print(json.dumps(done, indent=2, ensure_ascii=False)[:4000])
+    print(json.dumps(done, indent=2, ensure_ascii=False)[:6000])
     if "error" in done:
         raise SystemExit(1)
 
@@ -116,7 +160,8 @@ def assets(kind):
     import unreal
 
     registry = unreal.AssetRegistryHelpers.get_asset_registry()
-    registry.wait_for_completion()
+    # A commandlet does not scan the content folders by itself.
+    registry.search_all_assets(True)
     return sorted(
         str(a.package_name)
         for a in registry.get_all_assets()
@@ -131,6 +176,26 @@ def catalogue():
     return {"presets": presets, "wardrobe": assets("MetaHumanWardrobeItem")}
 
 
+def check():
+    import unreal
+
+    enabled = {str(p) for p in unreal.PluginBlueprintLibrary.get_enabled_plugin_names()}
+    if missing := set(PLUGINS) - enabled:
+        raise RuntimeError(f"Plugins not loaded: {sorted(missing)}")
+    gone = []
+    for kind, names in NEEDS.items():
+        found = getattr(unreal, kind, None)
+        if found is None:
+            gone.append(kind)
+        else:
+            gone += [f"{kind}.{n}" for n in names.split() if not hasattr(found, n)]
+    if gone:
+        raise RuntimeError(f"Not in this Unreal: {gone}")
+    version = str(unreal.SystemLibrary.get_engine_version())
+    strands = hasattr(unreal, "GroomExportBlueprintLibrary")
+    return {"engine": version, "strands": strands, **catalogue()}
+
+
 def subsystem():
     import unreal
 
@@ -142,6 +207,8 @@ def shape_body(character, wanted):
     limits = tools.get_body_constraints(character)
     names = [str(c.name) for c in limits]
     for name, value in wanted.items():
+        if name not in names:
+            raise ValueError(f"No measurement {name!r}, only {names}")
         i = names.index(name)
         # Reading an element gives a copy, so it has to be written back.
         limit = limits[i]
@@ -156,15 +223,47 @@ def shape_body(character, wanted):
 
 
 def dress(character, wanted, items):
+    """Put on one item per slot. Returns their keys."""
     import unreal
 
-    collection = character.internal_collection
+    collection, keys = character.internal_collection, {}
+    instance = collection.default_instance
     for slot, name in wanted.items():
         item = unreal.load_asset(pick(items, name))
         key = collection.try_add_item_from_wardrobe_item(slot, item)
         if key is None:
             raise ValueError(f"Slot {slot!r} refused {name!r}")
-        collection.default_instance.set_single_slot_selection(slot, key)
+        instance.set_single_slot_selection(slot, key)
+        # The call above returns nothing, also when Unreal ignores it.
+        if key not in [s.selected_item for s in instance.get_slot_selections()]:
+            raise ValueError(f"{name!r} was added to {slot!r} but is not worn")
+        keys[slot] = key
+    return keys
+
+
+def tint(character, wanted, keys):
+    """Set the colours and other options an item offers."""
+    import unreal
+
+    if not wanted:
+        return
+    # Items list their options only once the character has been assembled.
+    subsystem().assemble_for_preview(character)
+    instance = character.internal_collection.default_instance
+    for slot, values in wanted.items():
+        path = unreal.MetaHumanPaletteItemPath(keys[slot])
+        offered = {str(p.name): p for p in instance.get_instance_parameters(path)}
+        for name, value in values.items():
+            if name not in offered:
+                raise ValueError(f"{slot} has no {name!r}, only {sorted(offered)}")
+            if isinstance(value, list):
+                done = offered[name].set_color(unreal.LinearColor(*value))
+            elif isinstance(value, bool):
+                done = offered[name].set_bool(value)
+            else:
+                done = offered[name].set_float(value)
+            if not done:
+                raise ValueError(f"{slot} did not accept {name} = {value}")
 
 
 def rig_and_texture(character):
@@ -245,7 +344,8 @@ def build(spec, out):
         raise RuntimeError(f"Cannot edit {path}; is it open already?")
     try:
         shape_body(character, spec.get("body", {}))
-        dress(character, spec.get("wardrobe", {}), offered["wardrobe"])
+        keys = dress(character, spec.get("wardrobe", {}), offered["wardrobe"])
+        tint(character, spec.get("options", {}), keys)
         rig_and_texture(character)
         library.save_loaded_asset(character)
         dcc = unreal.MetaHumanDCCExportParams()
@@ -277,18 +377,19 @@ def inside(job):
 
     out = Path(job["out"])
     try:
-        done = catalogue() if job["mode"] == "list" else build(job["spec"], out)
+        done = check() if job["mode"] == "check" else build(job["spec"], out)
     except Exception as error:
         unreal.log_error(traceback.format_exc())
         done = {"error": f"{type(error).__name__}: {error}"}
     text = json.dumps(done, indent=2, ensure_ascii=False)
     (out / "result.json").write_text(text, encoding="utf-8")
-    unreal.SystemLibrary.quit_editor()
+    if job["mode"] == "build":
+        unreal.SystemLibrary.quit_editor()
 
 
 def main(argv):
-    if argv[:1] == ["list"] and len(argv) == 2:
-        launch({"mode": "list", "out": str(Path(argv[1]).resolve())})
+    if argv[:1] == ["check"] and len(argv) == 2:
+        launch({"mode": "check", "out": str(Path(argv[1]).resolve())})
     elif argv[:1] == ["build"] and len(argv) == 3:
         spec = json.loads(Path(argv[1]).read_text(encoding="utf-8"))
         launch({"mode": "build", "spec": spec, "out": str(Path(argv[2]).resolve())})
