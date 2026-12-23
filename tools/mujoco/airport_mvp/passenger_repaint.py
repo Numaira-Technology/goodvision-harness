@@ -155,9 +155,11 @@ def near_depth(depth, mask):
     own range makes the whole body flicker as a foot swings forward. Black
     stands for the far background, so the body stays well above it.
 
-    A nose is worth four grey levels here, so the prompt has to say where the
-    passenger looks. Raising the local relief instead turned the head further
-    and printed the rendered folds on the new clothes.
+    A nose is worth four grey levels here, so the seed decides where the
+    passenger looks: with hair over one shoulder, seed 7 painted a profile and
+    seed 11 a face like the render's. passenger_repaint_check.py tells them
+    apart; 17 frames do not predict 65. Raising the local relief printed the
+    rendered folds on the new clothes.
     """
     depth = np.asarray(depth)
     return np.clip(0.72 - 0.55 * (depth - np.median(depth[mask])), 0.4, 1)
