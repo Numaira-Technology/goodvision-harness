@@ -8,6 +8,7 @@ SOURCE = Path(__file__).parents[1] / "tools" / "mujoco" / "airport_mvp"
 repaint = runpy.run_path(str(SOURCE / "passenger_repaint.py"))
 checks = runpy.run_path(str(SOURCE / "passenger_repaint_check.py"))
 people = runpy.run_path(str(SOURCE / "passenger_people.py"))
+mirrors = runpy.run_path(str(SOURCE / "passenger_reflection.py"))
 HALPE = checks["HALPE"]
 
 
@@ -127,3 +128,43 @@ def test_photo_and_video_describe_the_same_clothes():
     for who, look in people["TRAVELLERS"].items():
         assert look in people["photo_prompt"](who)
         assert look[1:] in repaint["PROMPT"].format(look=look[0].upper() + look[1:])
+
+
+def standing_board():
+    """A striped board 4 m ahead of a low camera, on a floor at z = 0."""
+    camera = mirrors["Camera"]((0, 0, 0.66), (0, 4, 0.66), 60, (160, 240))
+    rays = camera.rays()
+    with np.errstate(divide="ignore", invalid="ignore"):
+        depth = np.where(rays[..., 2] < 0, -0.66 / rays[..., 2], 1e6)
+    board = camera.eye + 4 * rays
+    solid = (np.abs(board[..., 0]) < 0.4) & (board[..., 2] > 0) & (board[..., 2] < 1.5)
+    depth = np.where(solid, 4.0, depth)
+    height = np.where(solid, board[..., 2], 0)
+    return camera, depth, solid, height
+
+
+def test_reflection_lands_as_far_below_the_floor_as_the_body_is_above():
+    camera, depth, solid, height = standing_board()
+    image, hit = mirrors["mirror"](height[..., None], solid, depth, camera)
+    rows = np.nonzero(hit[:, 80])[0]
+    below = -(camera.eye + 4 * camera.rays())[rows, 80, 2]
+    inner = (below > 0.1) & (below < 1.2)
+    assert inner.sum() > 20
+    assert image[rows, 80, 0][inner] == pytest.approx(below[inner], abs=0.03)
+
+
+def test_floor_mask_excludes_the_body():
+    camera, depth, solid, _ = standing_board()
+    floor = mirrors["floor_mask"](solid.astype(int), depth, camera)
+    assert floor[230, 80] and not floor[solid].any() and not floor[:120].any()
+
+
+def test_reflectance_is_measured_from_the_render():
+    camera, depth, solid, height = standing_board()
+    stripes = np.where(np.sin(40 * height) > 0, 0.8, 0.1)[..., None] * np.ones(3)
+    image, hit = mirrors["mirror"](stripes, solid, depth, camera)
+    floor = mirrors["floor_mask"](solid.astype(int), depth, camera)
+    seen = 0.4 + 0.25 * mirrors["blur"](image, 1.2) * hit[..., None]
+    match, strength, sigma = mirrors["reflectance"]([(seen, image, hit, floor)])
+    assert match > 0.95 and sigma == 1.2
+    assert strength == pytest.approx(0.25, abs=0.02)
