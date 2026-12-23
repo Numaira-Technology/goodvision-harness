@@ -229,6 +229,9 @@ def main(out):
     top = bones["head"][1]
     up = np.array([0, 0, 0.2])
     skull = [("head", box(top, top + up, 0.08))]
+    # The pose marks look for a nose on the midline of the face.
+    tip = top + np.array([0, -0.10, 0.06])
+    skull.append(("head", box(top + np.array([0, -0.07, 0.06]), tip, 0.01)))
     write_dna(dcc / "body.dna", bones, {"body_lod0_mesh": limbs}, [], twist=True)
     neck = ("root", "neck_01", "neck_02", "head")
     face = {n: (neck[i - 1] if i else None, bones[n][1]) for i, n in enumerate(neck)}
