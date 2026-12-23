@@ -1022,6 +1022,20 @@ def bar_gap(points, frame, axle, case):
     return np.where(past > 0, np.hypot(np.maximum(oval, 0), past), oval)
 
 
+def bar_open(points, frame, axle, case, near=0.015):
+    """The widest angle around the bar, in degrees, with no hand close to it.
+
+    A finger tip can touch a bar it does not hold. Out of a grip that leaves more
+    than half of the bar open, the bar slips.
+    """
+    touching = np.asarray(points)[bar_gap(points, frame, axle, case) < near]
+    if not len(touching):
+        return 360.0
+    p = (touching - axle) @ frame - (case.ahead, 0, case.along)
+    around = np.sort(np.degrees(np.arctan2(p[:, 2], p[:, 0])))
+    return float(np.diff(around, append=around[0] + 360).max())
+
+
 def drift(track, down):
     """Largest distance a planted point strays within one plant, in metres."""
     worst = 0.0

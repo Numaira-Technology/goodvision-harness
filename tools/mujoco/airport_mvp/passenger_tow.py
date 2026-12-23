@@ -569,6 +569,7 @@ def measure(actor, luggage, take, *, every=1):
     steps, film = len(take["turn"]), tow.RATE // FPS
     soles = {s: [] for s in "LR"}
     lowest, reach, deepest, crossing, wheels, states, under = ([] for _ in range(7))
+    loose = []
     hand = np.flatnonzero([o.startswith(("R Hand", "R Finger")) for o in actor.owner])
     grip_side = np.array(
         [o.startswith(("R Hand", "R Finger", "R Forearm")) for o in actor.owner]
@@ -593,6 +594,7 @@ def measure(actor, luggage, take, *, every=1):
         frame = tow.case_turn(take["case_yaw"][i], take["tilt"][i])
         gap = tow.bar_gap(skin[hand], frame, take["axle"][i], case)
         reach.append(max(gap.min(), 0))
+        loose.append(tow.bar_open(skin[hand], frame, take["axle"][i], case))
         deepest.append(max(-gap.min(), 0))
         wheels.append(solid.lowest(luggage.tyres))
         states.append(wheel_state(luggage, solid))
@@ -607,6 +609,7 @@ def measure(actor, luggage, take, *, every=1):
         "sole_below": -1000 * min(lowest),
         "hand_to_bar": 1000 * max(reach),
         "hand_in_bar": 1000 * max(deepest),
+        "bar_open_deg": max(loose),
         "wheel_skid_mm_s": 1000 * wheel_skid(take, case),
         "wheel_gap": 1000 * np.abs(np.array(wheels)[:, down]).max(),
         "case_in_floor": max(0.0, -1000 * min(under)),
@@ -680,6 +683,7 @@ LIMITS = dict(
     sole_below=5,
     hand_to_bar=10,
     hand_in_bar=8,
+    bar_open_deg=180,
     wheel_skid_mm_s=5,
     wheel_gap=1,
     wheel_slip=1,
