@@ -32,6 +32,8 @@ PERSON = 1
 # halo of wool. The seam must fade out inside this band, or the old passenger
 # shows through.
 SPREAD, FEATHER = 6, 5
+# Extra brightness per metre above the mean of this many crop pixels around.
+RELIEF, RELIEF_PX = 4.0, 14
 PROMPT = (
     "Documentary video from a low camera in a bright modern airport departure "
     "hall. {look}, walks towards the camera at an easy pace, pulling a light "
@@ -131,15 +133,37 @@ def soft_edge(mask, radius):
     return weight / radius
 
 
+def local_mean(image, radius):
+    """Two box blurs in a row, which cost the same at any radius."""
+    out = np.asarray(image, np.float64)
+    for _ in range(2):
+        for axis in (0, 1):
+            n = out.shape[axis]
+            pad = [(0, 0), (0, 0)]
+            pad[axis] = (radius + 1, radius)
+            total = np.cumsum(np.pad(out, pad), axis=axis)
+            high = np.take(total, np.arange(n) + 2 * radius + 1, axis=axis)
+            out = (high - np.take(total, np.arange(n), axis=axis)) / (2 * radius + 1)
+    return out
+
+
 def near_depth(depth, mask):
     """Closer is brighter, as in the depth maps VACE was trained with.
 
     Brightness is metres from the body's middle. Stretching each frame to its
     own range makes the whole body flicker as a foot swings forward. Black
     stands for the far background, so the body stays well above it.
+
+    On that scale a nose is worth four grey levels, and the model turned the head
+    to look aside. Relief against the surroundings brings the face back.
     """
     depth = np.asarray(depth)
-    return np.clip(0.72 - 0.55 * (depth - np.median(depth[mask])), 0.4, 1)
+    weight = local_mean(mask, RELIEF_PX)
+    around = local_mean(np.where(mask, depth, 0), RELIEF_PX)
+    around = around / np.maximum(weight, 1e-6)
+    relief = np.clip(RELIEF * (around - depth), -0.18, 0.18) * mask
+    level = 0.55 * (depth - np.median(depth[mask]))
+    return np.clip(0.72 - level + relief, 0.4, 1)
 
 
 # OpenPose's limbs and colours, which the pose control was trained on.
@@ -332,6 +356,22 @@ def mapped_gguf(path):
     return out
 
 
+def in_pieces(forward, pieces=6):
+    """Run a layer that treats every token alone on a few tokens at a time.
+
+    The feed-forward layer widens all tokens at once. That is the memory peak,
+    and with a reference photo it no longer fits in 8 GB.
+    """
+
+    def run(tokens, *args, **kwargs):
+        import torch
+
+        parts = [forward(t, *args, **kwargs) for t in tokens.chunk(pieces, dim=1)]
+        return torch.cat(parts, dim=1)
+
+    return run
+
+
 def load_painter(model, weights, config, lora, shift, device):
     import torch
     from diffusers import (
@@ -365,6 +405,8 @@ def load_painter(model, weights, config, lora, shift, device):
         # The weights visit the GPU one block at a time. Only with a stream does
         # diffusers drop them afterwards; without it, it copies them back to RAM.
         pipe.vae.to(device)
+        for block in [*pipe.transformer.blocks, *pipe.transformer.vace_blocks]:
+            block.ffn.forward = in_pieces(block.ffn.forward)
         pipe.transformer.enable_group_offload(
             onload_device=torch.device(device),
             offload_device=torch.device("cpu"),

@@ -2,9 +2,9 @@
 
     python passenger_repaint_check.py FRAMES WORK OUT POSE.onnx
 
-Fails when the painted passenger turns round or swaps legs, when a pixel outside
-the generated area changed, or when the clothes flicker far more than rendered
-ones. FRAMES, WORK and OUT are those of passenger_repaint.py.
+Fails when the painted passenger turns round, looks aside or swaps legs, when a
+pixel outside the generated area changed, or when the clothes flicker far more
+than rendered ones. FRAMES, WORK and OUT belong to passenger_repaint.py.
 
 POSE is RTMPose-m trained on body7 with Halpe-26 points (Apache-2.0). It judges
 both videos, so its own bias cancels out.
@@ -31,11 +31,21 @@ GROUPS = {
 }
 SURE = 0.4  # Detector confidence below which a point says nothing.
 CLOSE = 0.05  # Of the body height: about 8 cm on a 1.65 m passenger.
+# Nose against the middle of the ears, per body height. The nose is about 0.06
+# from that axis, so this is a turn of the head by roughly 20 degrees.
+HEAD_TURN = 0.02
 FLICKER = 2.0  # Times the render's own frame-to-frame change.
 
 
 def height_of(points):
     return np.ptp(points[:, 1])
+
+
+def head_turn(points):
+    nose, left, right = (
+        points[:, HALPE.index(k), 0] for k in ("nose", "l_ear", "r_ear")
+    )
+    return (nose - (left + right) / 2) / np.ptp(points[:, :, 1], axis=1)
 
 
 def compare(rendered, painted):
@@ -67,6 +77,9 @@ def compare(rendered, painted):
         "median_offset": round(float(np.median(offsets)), 4),
         "p95_offset": round(float(np.percentile(offsets, 95)), 4),
         "swapped_frames": swaps,
+        "head_turn": round(
+            float(np.median(np.abs(head_turn(painted) - head_turn(rendered)))), 4
+        ),
     }
 
 
@@ -145,6 +158,7 @@ def check(frames, work, out, pose):
         for name, bad in {
             "a pixel outside the mask changed": strays > 0,
             "left and right swapped": any(report["swapped_frames"].values()),
+            "head turned": report["head_turn"] > HEAD_TURN,
             "joints moved": report["in_place"] < 0.95,
             "clothes flicker": steady[1] > FLICKER * steady[0] + 0.2,
         }.items()

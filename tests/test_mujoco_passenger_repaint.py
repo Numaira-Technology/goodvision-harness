@@ -69,6 +69,15 @@ def test_crossed_legs_alone_are_caught():
     assert report["swapped_frames"] == {"arms": [], "legs": [2], "feet": []}
 
 
+def test_head_that_looks_aside_is_caught():
+    seen, painted = walker(), walker()
+    assert checks["compare"](seen, painted)["head_turn"] == 0
+    painted[:, HALPE.index("nose"), 0] += 0.04 * 400
+    report = checks["compare"](seen, painted)
+    assert report["head_turn"] == pytest.approx(0.04, abs=0.001)
+    assert report["head_turn"] > checks["HEAD_TURN"]
+
+
 def test_unsure_joints_do_not_count():
     seen, painted = walker(), walker() + np.array([90, 0, 0])
     painted[..., 2] = 0.1
@@ -168,3 +177,13 @@ def test_reflectance_is_measured_from_the_render():
     match, strength, sigma = mirrors["reflectance"]([(seen, image, hit, floor)])
     assert match > 0.95 and sigma == 1.2
     assert strength == pytest.approx(0.25, abs=0.02)
+
+
+def test_depth_control_shows_which_way_the_face_points():
+    """A nose of 3 cm on a flat face has to stand out by more than noise."""
+    mask = np.zeros((120, 100), bool)
+    mask[10:110, 20:80] = True
+    depth = np.where(mask, 5.0, 0)
+    depth[50:58, 46:54] = 4.97
+    grey = 255 * repaint["near_depth"](depth, mask)
+    assert grey[54, 50] - grey[54, 40] > 20

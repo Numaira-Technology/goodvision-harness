@@ -143,13 +143,15 @@ def test_seam_lies_inside_the_generated_area():
 
 
 def test_swinging_foot_does_not_dim_the_body():
-    mask = np.ones((40, 20), bool)
-    body = np.full((40, 20), 4.0)
+    mask = np.ones((140, 20), bool)
+    body = np.full((140, 20), 4.0)
     swinging = body.copy()
-    swinging[36:] = 3.4
+    swinging[136:] = 3.4
     still, moved = (repaint["near_depth"](z, mask) for z in (body, swinging))
-    np.testing.assert_allclose(still[:36], moved[:36])
-    assert moved[38, 5] > moved[10, 5]
+    # Relief looks at its surroundings, so only the shin beside the foot may shift.
+    shin = 136 - 3 * repaint["RELIEF_PX"]
+    np.testing.assert_allclose(still[:shin], moved[:shin], atol=1e-9)
+    assert moved[138, 5] > moved[10, 5]
 
 
 def test_blind_page_hides_the_routes(tmp_path):

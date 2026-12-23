@@ -12,8 +12,9 @@ import json
 import time
 from pathlib import Path
 
-# The clothes follow the silhouettes of the rendered passengers. A skirt on a
-# body in jeans has to be painted over the hall, and it crawls.
+# The clothes follow the silhouettes of the rendered passengers: lin suits F, qiu
+# Rocketbox's f01 and zhou its m01. Depth shows every hem, so a short sleeve on a
+# rendered long one splits open.
 TRAVELLERS = {
     "lin": (
         "a Chinese woman in her late twenties with long straight black hair, "
@@ -21,14 +22,14 @@ TRAVELLERS = {
         "straight-leg jeans and plain white sneakers"
     ),
     "qiu": (
-        "a Chinese woman in her early fifties with short wavy black hair, wearing "
-        "a thin navy-blue long-sleeved knit top, beige straight cotton trousers "
+        "a Chinese woman in her early fifties with short wavy black hair, wearing a "
+        "navy-blue cotton blouse with elbow-length sleeves, slim dark-blue jeans "
         "and dark brown leather loafers"
     ),
     "zhou": (
         "a Chinese man in his mid thirties with short black hair, wearing a "
-        "light-grey short-sleeved polo shirt, charcoal chino trousers and "
-        "black-and-white running shoes"
+        "light-grey short-sleeved polo shirt, knee-length khaki cotton shorts and "
+        "black-and-white canvas sneakers"
     ),
 }
 PHOTO = (
