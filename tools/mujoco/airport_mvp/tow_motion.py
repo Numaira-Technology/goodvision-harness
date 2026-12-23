@@ -618,6 +618,16 @@ def elbow_hint(shoulder, right, back):
     return shoulder + 0.06 * right + 0.5 * back - (0, 0, 0.2)
 
 
+def askew(roll, skew=SKEW):
+    """Along a pushing hand, to its right and out of its palm, each as (ahead,
+    right, up), when it is rolled that far over the bar."""
+    c, s, nil = np.cos(roll), np.sin(roll), 0 * roll
+    along, out = np.stack([s, nil, -c], -1), np.stack([-c, nil, -s], -1)
+    side = np.array([0, math.cos(skew), 0]) - along * math.sin(skew)
+    along = along * math.cos(skew) + np.array([0, math.sin(skew), 0])
+    return along, side, out
+
+
 def elbow_angle(reach, sizes):
     upper, lower = sizes
     c = (upper**2 + lower**2 - np.asarray(reach) ** 2) / (2 * upper * lower)
@@ -674,12 +684,8 @@ def push(path, legs, case, *, shoulder, heading, sizes, palm):
         return np.stack([(rel * fore).sum(1), -(rel * left).sum(1), rel[:, 2]], axis=1)
 
     def lying(roll):
-        """The axes of a hand rolled that far over the bar, and the way from the
-        bar to the wrist, as (ahead, right, up)."""
-        c, s, nil = np.cos(roll), np.sin(roll), 0 * roll
-        along, out = np.stack([s, nil, -c], -1), np.stack([-c, nil, -s], -1)
-        side = np.array([0, math.cos(SKEW), 0]) - along * math.sin(SKEW)
-        along = along * math.cos(SKEW) + np.array([0, math.sin(SKEW), 0])
+        """The axes of the hand, and the way from the bar to its wrist."""
+        along, side, out = askew(roll)
         return along, side, out, -along * (palm * 0.9 + KNUCKLE_M) - out * PALM_M
 
     tracks = [(seen(track), radius) for track, radius in legs]

@@ -70,6 +70,9 @@ TAKES = {
     # path: hidden in part, but never down to a sliver.
     # The slowest walker goes here, or the case of the one in front is in the way.
     "behind": dict(start=(-75.58, 50.62), heading=HEADING, turns=()),
+    # The same place for someone who pushes a case. It rolls in front, where it
+    # would come within two centimetres of the heels ahead.
+    "behind-pushing": dict(start=(-75.617, 50.968), heading=HEADING, turns=()),
     # Down the F queue's outer lane. From the robot's side the belt crosses the
     # body until the post at its end does, after about three seconds. Behind the
     # kiosks the body was hidden while it was small, down to a sliver that no crop
@@ -542,18 +545,58 @@ def rolling(states):
     return {"wheel_slip": 1000 * slip.max(), "wheel_off_deg": off.max()}
 
 
-def arm_strain(take, body):
+def arm_strain(shoulder, elbow, wrist, knuckle):
     """Degrees by which a pushing arm leaves the range it is comfortable in."""
-    at = [body.names.index(f"R {n}") for n in ("UpperArm", "Forearm", "Hand")]
-    shoulder, elbow, wrist = (take["head"][:, i] for i in at)
     upper, fore = tow.unit(shoulder - elbow), tow.unit(wrist - elbow)
     bent = np.degrees(np.arccos(np.clip((upper * fore).sum(1), -1, 1)))
-    knuckle = body.names.index("R Finger2")
-    along = tow.unit(take["head"][:, knuckle] - wrist)
+    along = tow.unit(knuckle - wrist)
     wrung = np.degrees(np.arccos(np.clip((along * fore).sum(1), -1, 1)))
     low, high, most = ARM_DEG
     strain = max(low - bent.min(), bent.max() - high, wrung.max() - most, 0)
     return strain, dict(elbow=(bent.min(), bent.max()), wrist=wrung.max())
+
+
+class Contacts:
+    """Collects how a body and its case touch, one video frame at a time."""
+
+    def __init__(self, luggage, take):
+        luggage.pose(take, 0)
+        self.luggage, self.take, self.solid = luggage, take, Solid(luggage)
+        self.others = [p for p in luggage.parts if p not in luggage.tyres]
+        self.gaps, self.open, self.wheels, self.states = [], [], [], []
+        self.under, self.crossing = [], []
+
+    def look(self, i, hand, skin=None, faces=(), arm=()):
+        """hand is the skin of the holding hand. Without skin only that is tried."""
+        take, case = self.take, self.luggage.case
+        frame = tow.case_turn(take["case_yaw"][i], take["tilt"][i])
+        gap = tow.bar_gap(hand, frame, take["axle"][i], case)
+        self.gaps.append(gap.min())
+        self.open.append(tow.bar_open(hand, frame, take["axle"][i], case))
+        self.wheels.append(self.solid.lowest(self.luggage.tyres))
+        self.states.append(wheel_state(self.luggage, self.solid))
+        if skin is not None:
+            now = len(self.gaps) - 1
+            self.crossing += [(now, h) for h in self.solid.hits(skin, faces, arm)]
+            self.under.append(min(self.solid.lowest(self.others)))
+
+    def cloud(self, step=12):
+        """Some of the case's points, which lie millimetres apart."""
+        parts = self.solid.points.items()
+        return np.concatenate([moved(p[::step], o.matrix_world) for o, p in parts])
+
+    def figures(self):
+        wheels = rolls(self.luggage)
+        down = [n for n, t in enumerate(self.luggage.tyres) if t.parent in wheels]
+        return {
+            "hand_to_bar": 1000 * max(*self.gaps, 0),
+            "hand_in_bar": -1000 * min(*self.gaps, 0),
+            "bar_open_deg": max(self.open),
+            "wheel_skid_mm_s": 1000 * wheel_skid(self.take, self.luggage.case),
+            "wheel_gap": 1000 * np.abs(np.array(self.wheels)[:, down]).max(),
+            "case_in_floor": max(0.0, -1000 * min(self.under)),
+            **rolling(self.states),
+        }
 
 
 def measure(actor, luggage, take, *, every=1):
@@ -563,13 +606,10 @@ def measure(actor, luggage, take, *, every=1):
     """
     import bpy
 
-    case = luggage.case
-    luggage.pose(take, 0)
-    solid = Solid(luggage)
+    contacts = Contacts(luggage, take)
     steps, film = len(take["turn"]), tow.RATE // FPS
     soles = {s: [] for s in "LR"}
-    lowest, reach, deepest, crossing, wheels, states, under = ([] for _ in range(7))
-    loose = []
+    lowest = []
     hand = np.flatnonzero([o.startswith(("R Hand", "R Finger")) for o in actor.owner])
     grip_side = np.array(
         [o.startswith(("R Hand", "R Finger", "R Forearm")) for o in actor.owner]
@@ -578,7 +618,6 @@ def measure(actor, luggage, take, *, every=1):
     for polygon in actor.mesh.data.polygons:
         corners = tuple(polygon.vertices)
         (arm if grip_side[list(corners)].any() else faces).append(corners)
-    others = [p for p in luggage.parts if p not in luggage.tyres]
     for i in range(steps):
         actor.pose(take["turn"][i], take["head"][i])
         now = i % film == 0
@@ -589,31 +628,19 @@ def measure(actor, luggage, take, *, every=1):
         for s, index in actor.sole.items():
             soles[s].append(skin[index])
         lowest.append(min(skin[j, 2].min() for j in actor.sole.values()))
-        if not now:
-            continue
-        frame = tow.case_turn(take["case_yaw"][i], take["tilt"][i])
-        gap = tow.bar_gap(skin[hand], frame, take["axle"][i], case)
-        reach.append(max(gap.min(), 0))
-        loose.append(tow.bar_open(skin[hand], frame, take["axle"][i], case))
-        deepest.append(max(-gap.min(), 0))
-        wheels.append(solid.lowest(luggage.tyres))
-        states.append(wheel_state(luggage, solid))
-        if i // film % every == 0:
-            crossing += [(i // film, h) for h in solid.hits(skin, faces, arm)]
-            under.append(min(solid.lowest(others)))
-    down = [n for n, t in enumerate(luggage.tyres) if t.parent in rolls(luggage)]
-    strain, bends = arm_strain(take, actor.body) if case.upright else (0.0, {})
+        if now:
+            whole = (skin, faces, arm) if i // film % every == 0 else ()
+            contacts.look(i, skin[hand], *whole)
+    strain, bends = 0.0, {}
+    if luggage.case.upright:
+        names = ("UpperArm", "Forearm", "Hand", "Finger2")
+        at = [actor.body.names.index(f"R {n}") for n in names]
+        strain, bends = arm_strain(*(take["head"][:, i] for i in at))
     out = {
         "foot_drift": 1000 * max(slide(np.array(t)) for t in soles.values()),
         "sole_above": 1000 * max(lowest),
         "sole_below": -1000 * min(lowest),
-        "hand_to_bar": 1000 * max(reach),
-        "hand_in_bar": 1000 * max(deepest),
-        "bar_open_deg": max(loose),
-        "wheel_skid_mm_s": 1000 * wheel_skid(take, case),
-        "wheel_gap": 1000 * np.abs(np.array(wheels)[:, down]).max(),
-        "case_in_floor": max(0.0, -1000 * min(under)),
-        **rolling(states),
+        **contacts.figures(),
         "arm_strain_deg": strain,
         "joint_drift": 1000
         * max(tow.drift(f["toe"][:, :2], flat_steps(f)) for f in take["feet"].values()),
@@ -627,16 +654,38 @@ def measure(actor, luggage, take, *, every=1):
         each = slice(None, None, film)
         out |= tow.standing(
             take["tilt"][each][films],
-            np.array(wheels)[films],
+            np.array(contacts.wheels)[films],
             take["axle"][each][films],
         )
-    return {k: round(float(v), 2) for k, v in out.items()}, crossing
+    return {k: round(float(v), 2) for k, v in out.items()}, contacts.crossing
 
 
 def rolls(luggage):
     """The wheel empties. The first kit's hold only the pair it leans on."""
     several = not hasattr(luggage.wheels, "name")
     return luggage.wheels if several else [luggage.wheels]
+
+
+def apart(clouds, near=0.5):
+    """Smallest distance in metres between the points of different passengers.
+
+    Beyond `near` it does not matter how far, so that much is returned at most.
+    """
+    from mathutils.kdtree import KDTree
+
+    best = near
+    for k, cloud in enumerate(clouds):
+        others = np.concatenate([*clouds[:k], *clouds[k + 1 :]])
+        low, high = cloud.min(0) - best, cloud.max(0) + best
+        others = others[((others > low) & (others < high)).all(1)]
+        if not len(others):
+            continue
+        tree = KDTree(len(cloud))
+        for i, point in enumerate(cloud):
+            tree.insert(point, i)
+        tree.balance()
+        best = min(best, *(tree.find(p)[2] for p in others))
+    return best
 
 
 def wheel_skid(take, case):
@@ -677,10 +726,7 @@ def slide(track, *, touch=0.004):
     return worst
 
 
-LIMITS = dict(
-    foot_drift=5,
-    sole_above=5,
-    sole_below=5,
+CASE_LIMITS = dict(
     hand_to_bar=10,
     hand_in_bar=8,
     bar_open_deg=180,
@@ -691,6 +737,7 @@ LIMITS = dict(
     case_in_floor=0,
     arm_strain_deg=0,
 )
+LIMITS = dict(foot_drift=5, sole_above=5, sole_below=5) | CASE_LIMITS
 # Elbow from and to, and the most the wrist may bend, for a pushing arm.
 ARM_DEG = (75, 150, 45)
 
@@ -706,9 +753,9 @@ STOP_LIMITS = dict(
 )
 
 
-def verdict(figures, crossing, *, stops=False):
+def verdict(figures, crossing, *, stops=False, limits=LIMITS):
     """Reasons to reject a take. An empty list means it passes."""
-    limits = LIMITS | STOP_LIMITS if stops else LIMITS
+    limits = limits | STOP_LIMITS if stops else limits
     bad = [f"{k} {figures[k]} > {v}" for k, v in limits.items() if figures[k] > v]
     if crossing:
         parts = sorted({name for _, name in crossing})

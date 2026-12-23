@@ -177,3 +177,25 @@ def test_each_fault_of_each_case_is_named(actor, case):
     assert found.keys() == WANTED.keys() - {"nothing"}
     for how, faults in found.items():
         assert any(WANTED[how] in f for f in faults), (how, faults)
+
+
+@pytest.mark.skipif(not BLENDER, reason="Set BLENDER")
+def test_passengers_who_come_close_are_measured():
+    script = f"""
+import sys
+sys.path.insert(0, {str(SOURCE)!r})
+import numpy as np
+import passenger_tow as pt
+one = np.random.default_rng(0).random((500, 3))
+gaps = [pt.apart([one, one + (1 + d, 0, 0), one + (0, 9, 0)]) for d in (0.05, 0.2, 3)]
+print("GAPS", *gaps)
+"""
+    command = [BLENDER, "-b", "--factory-startup", "--python-exit-code", "1"]
+    done = subprocess.run(
+        [*command, "--python-expr", script], capture_output=True, text=True, timeout=60
+    )
+    line = next(x for x in done.stdout.splitlines() if x.startswith("GAPS"))
+    close, near, far = (float(v) for v in line.split()[1:])
+    assert 0.05 <= close < 0.15
+    assert 0.2 <= near < 0.3
+    assert far == 0.5

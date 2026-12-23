@@ -23,6 +23,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
+import passenger_index
 
 SPINE = tuple(f"spine_0{i}" for i in range(1, 6))
 # limb: (bone, the joint it points at)
@@ -38,6 +39,13 @@ ASIDE = 7  # degrees by which the free arm hangs further out than F's
 # Each finger joint starts opened and closes until the finger touches the bar.
 OPEN, SHUT = (-30, -20, -20), (90, 105, 80)
 FINGER_M = 0.009
+APART_M = 0.10  # Between passengers of a group, cases included.
+# A pushing palm lies on the bar with the knuckles past its middle, or the short
+# little finger cannot reach around. The palm is thicker than a finger.
+KNUCKLES_PAST_M, PALM_M = 0.012, 0.008
+SKEW = math.radians(5)  # Her wrist needs less help than the Rocketbox ones.
+# The thumb goes down behind a pushed bar, turned about the hand and about its
+THUMB_DOWN, THUMB_OUT = -40, 70
 # How far the arm on the handle is stretched when standing. The stride moves the
 # shoulder by a few centimetres more.
 STRETCH = 0.92
@@ -105,6 +113,11 @@ def fit_frame(source, target):
     return out, float(np.linalg.norm(miss, axis=1).max())
 
 
+def turned_about(v):
+    """Body space, where she faces -Y, to (ahead, right, up), and also back."""
+    return np.asarray(v, float)[..., [1, 0, 2]] * (-1, -1, 1)
+
+
 def hand_frame(joints, s):
     """Columns: along the fingers, towards the index finger, out of the palm."""
     along = unit(joints[f"middle_01_{s}"] - joints[f"hand_{s}"])
@@ -121,10 +134,15 @@ def curl(frame, angles):
 
 
 def clearance(points, bar):
-    """Smallest gap between a line of points and an upright box (low, high)."""
-    low, high = bar
+    """Smallest gap between a line of points and the bar.
+
+    The bar is an upright box (low, high), or a function of points.
+    """
     steps = np.linspace(0, 1, 17)[:, None]
     line = np.concatenate([a + (b - a) * steps for a, b in itertools.pairwise(points)])
+    if callable(bar):
+        return float(bar(line).min())
+    low, high = bar
     off = np.maximum(np.maximum(low - line, line - high), 0)
     return float(np.linalg.norm(off, axis=1).min())
 
@@ -193,7 +211,7 @@ def handle_rise(shoulder, wrist, arm):
 class Follow:
     """The MetaHuman's side of the walk. Mixed into passenger_walk.Walk below."""
 
-    def __init__(self, rig, clip, *, body, lift, skin):
+    def __init__(self, rig, clip, *, body, lift, skin, case=None):
         self.body, self.lift, self.skin = body, lift, skin
         bones = [b for b in body.data.bones if not b.name.startswith("FACIAL_")]
         self.names = [b.name for b in bones]
@@ -207,10 +225,14 @@ class Follow:
         }
         # Epic's rest pose looks up. Bring her eyes and ears level with F's.
         self.nod = eye_line(self.marks()) - eye_line(self.face_of(rig))
-        self.at = None
-        self.bar = self.measure_bar(rig)
-        self.fit_handle(rig)
+        self.at = self.hold = None
+        self.case, self.lead = case, None
+        if case is None:
+            self.bar = self.measure_bar(rig)
+            self.fit_handle(rig)
         super().__init__(rig, clip)
+        if case is not None:
+            self.push()
 
     @staticmethod
     def measure_bar(rig):
@@ -243,6 +265,93 @@ class Follow:
         print("GRIP_MM", gaps, "ANGLES", self.wrapped)
         print(f"HANDLE out by {rise * 1000:.0f} mm more")
 
+    def glide(self, t):
+        """How far an upright case has gone. It weighs more than the arm, so it
+        does not follow the surge of every step."""
+        return self.travel[-1] / self.period * t + self.lead
+
+    def push(self):
+        """Find the place for an upright case beside her legs and hold its bar."""
+        import tow_motion as tow
+
+        times = np.arange(48) * self.period / 48
+        way = np.array([self.travelled(t) for t in times])
+        self.lead = float(np.mean(way - self.travel[-1] / self.period * times))
+        tracks = {n: [] for n in ("arm", *(f"{j}_{s}" for j in "kabt" for s in "lr"))}
+        for t in times:
+            self.pose(t)
+            self.update()
+            surge = np.array([self.travelled(t) - self.glide(t), 0, 0])
+            seen = {"arm": self.at["upperarm_r"]}
+            for s in "lr":
+                seen |= {
+                    f"k_{s}": self.at[f"calf_{s}"],
+                    f"a_{s}": self.at[f"foot_{s}"],
+                    f"b_{s}": self.at[f"ball_{s}"],
+                    f"t_{s}": np.array(self.toe(s)),
+                }
+            for name, point in seen.items():
+                tracks[name].append(turned_about(point) + surge)
+        radius = dict(k=tow.KNEE_M, a=tow.ANKLE_M, b=tow.ANKLE_M, t=tow.TIP_M)
+        legs = [(np.array(v), radius[n[0]]) for n, v in tracks.items() if n != "arm"]
+        along, side, palm = (
+            turned_about(v) for v in tow.askew(np.array(tow.PUSH_ROLL), SKEW)
+        )
+        wanted = np.column_stack([along, -side, palm])
+        hand = wanted @ hand_frame(self.joints, "r").T
+        knuckles = np.array(
+            [self.joints[f"{f}_01_r"] - self.joints["hand_r"] for f in FINGERS]
+        )
+        knuckles = knuckles @ hand.T
+        deep, high = self.case.bar[0] / 2, self.case.bar[1] / 2
+        rest = FINGER_M + 0.001 + math.hypot(deep * palm[1], high * palm[2])
+        to_wrist = (
+            -along * ((knuckles @ along).mean() - KNUCKLES_PAST_M)
+            - side * (knuckles @ side).mean()
+            - palm * ((knuckles @ palm).max() + rest + PALM_M)
+        )
+        sizes = [np.linalg.norm(self.own[f"{b}_r"]) for b in ("upperarm", "lowerarm")]
+        ahead, right, inward = tow.nook(
+            np.array(tracks["arm"]), legs, sizes, self.case, turned_about(to_wrist)
+        )
+        self.beside = ahead, right
+        grip = turned_about([ahead - self.case.ahead, right - inward, self.case.along])
+        # The case's X points back at her, along the rig's +Y.
+        frame = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1]], float)
+        foot = turned_about([ahead, right, 0])
+
+        def bar(points):
+            return tow.bar_gap(points, frame, foot, self.case)
+
+        self.hold = hand, wrist = hand, grip + to_wrist
+        frame_now = hand @ hand_frame(self.joints, "r")
+        self.wrapped, gaps = {}, {}
+        for name, finger in self.fingers(hand, wrist).items():
+            self.wrapped[name] = wrap(finger, frame_now, bar)
+            held = bend(finger, curl(frame_now, self.wrapped[name]))
+            gaps[name] = round(clearance(held, bar) * 1000, 1)
+        print("GRIP_MM", gaps, "ANGLES", self.wrapped)
+        print(f"CASE {ahead:.2f} m ahead and {right:.2f} m to the right")
+
+    def case_take(self, start, heading, count, fps):
+        """Where the case is in each video frame, as a solved take."""
+        import tow_motion as tow
+
+        way = np.array([self.glide(i / fps) for i in range(count)])
+        fore = tow.ahead_of(math.radians(heading))
+        right = np.array([fore[1], -fore[0]])
+        at = (
+            start + way[:, None] * fore + self.beside[0] * fore + self.beside[1] * right
+        )
+        yaw = np.full(count, math.radians(heading))
+        return dict(
+            axle=np.column_stack([at, 0 * way]),
+            case_yaw=yaw + math.pi,
+            tilt=0 * yaw,
+            castor=np.repeat(yaw[:, None], 4, 1),
+            rolled=np.repeat((way - way[0])[:, None], 4, 1),
+        )
+
     @staticmethod
     def face_of(rig):
         from passenger_walk import rig_marks
@@ -251,18 +360,25 @@ class Follow:
         face = next(o for o in parts if o.name.startswith("Traveller.surface"))
         return rig_marks(rig, face)
 
-    def marks(self):
+    def toe(self, s):
+        """Only F's bones end where the toes do."""
         from mathutils import Vector
+
+        ball = self.body.pose.bones[f"ball_{s}"]
+        turned = ball.matrix @ ball.bone.matrix_local.inverted()
+        return turned @ (ball.bone.head_local + Vector((0, -0.05, -0.007)))
+
+    def marks(self):
         from passenger_walk import rig_marks
 
         marks = rig_marks(self.body, self.skin)
         for s in "lr":
-            # Only F's bones end where the toes do.
-            ball = self.body.pose.bones[f"ball_{s}"]
-            turned = ball.matrix @ ball.bone.matrix_local.inverted()
-            toe = turned @ (ball.bone.head_local + Vector((0, -0.05, -0.007)))
-            marks[f"{s}_toe"] = self.body.matrix_world @ toe
+            marks[f"{s}_toe"] = self.body.matrix_world @ self.toe(s)
         return marks
+
+    def pose(self, t):
+        self.now = t
+        super().pose(t)
 
     def ball(self, s):
         name = f"ball_{s}"
@@ -351,8 +467,16 @@ class Follow:
         """Put the right hand on the bar and bend the arm to fit."""
         from passenger_walk import two_bone
 
+        if self.hold is None:
+            return
         hand, wrist = self.hold
+        if self.lead is not None:
+            wrist = wrist - (0, self.glide(self.now) - self.travelled(self.now), 0)
         self.close(turns, "r", hand, self.wrapped)
+        if self.case is not None:
+            along, across = (hand @ hand_frame(self.joints, "r")).T[:2]
+            down, aside = spin(along, THUMB_DOWN), spin(across, THUMB_OUT)
+            turns["thumb_01_r"] = down @ aside @ hand
         upper, lower = self.own["upperarm_r"], self.own["lowerarm_r"]
         elbow = two_bone(
             shoulder,
@@ -510,6 +634,93 @@ def hair_gap(hair, meshes):
     return float(np.percentile(near, 5))
 
 
+def bring_case(text, rig, body, lift):
+    """Leave F's own case behind and load another, its handle set for her arm."""
+    import bpy
+    import passenger_luggage
+    from passenger_walk import split
+
+    for old in split(rig)[1]:
+        bpy.data.objects.remove(old)
+    at = {n: body.data.bones[f"{n}_r"].head_local for n in ("upperarm", "lowerarm")}
+    name = passenger_luggage.parse(text)[0][0]
+    if not passenger_luggage.SPECS[name].spinner:
+        raise ValueError(f"Her arm can push a case, and {name} has to be towed")
+    elbow = at["upperarm"].z + lift - (at["upperarm"] - at["lowerarm"]).length
+    luggage = passenger_luggage.Rolling(text, passenger_luggage.handle_for(name, elbow))
+    luggage.number(passenger_index.numbers(1)[1])
+    return luggage
+
+
+def skin_of(meshes):
+    """World positions, faces, and which vertices belong to the holding hand and
+    its forearm, of everything that is not hair."""
+    import bpy
+
+    graph = bpy.context.evaluated_depsgraph_get()
+    points, faces, hands, arms, count = [], [], [], [], 0
+    for obj in meshes:
+        ready = obj.evaluated_get(graph)
+        mesh = ready.to_mesh()
+        at = np.empty(len(mesh.vertices) * 3, np.float32)
+        mesh.vertices.foreach_get("co", at)
+        world = np.array(ready.matrix_world)
+        points.append(at.reshape(-1, 3) @ world[:3, :3].T + world[:3, 3])
+        names = [g.name for g in obj.vertex_groups]
+        for v in mesh.vertices:
+            best = max(v.groups, key=lambda g: g.weight, default=None)
+            owner = names[best.group] if best and best.group < len(names) else ""
+            held = owner.endswith("_r") and owner.startswith(
+                ("hand", "thumb", *FINGERS)
+            )
+            hands.append(held)
+            arms.append(held or (owner.endswith("_r") and "lowerarm" in owner))
+        faces += [tuple(count + v for v in p.vertices) for p in mesh.polygons]
+        count += len(at) // 3
+        ready.to_mesh_clear()
+    return np.concatenate(points), faces, np.array(hands), np.array(arms)
+
+
+def check(walk, rig, luggage, meshes, start, frames, others=()):
+    """Hold the drawn meshes to the limits of passenger_tow.py."""
+    import bpy
+    import passenger_tow as tow
+    from passenger_walk import FPS, stand_at
+
+    contacts, joints, gaps = tow.Contacts(luggage, walk.take), [], []
+    for other in others:
+        other.pose(0)
+    theirs = [tow.Contacts(o.luggage, o.solved) for o in others]
+    for i in frames:
+        walk.pose(i / FPS)
+        stand_at(rig, start, walk.travelled(i / FPS))
+        points, faces, hand, arm = skin_of(meshes)
+        limb = [f for f in faces if arm[list(f)].any()]
+        rest = [f for f in faces if not arm[list(f)].any()]
+        contacts.look(i, points[hand], points, rest, limb)
+        names = ("upperarm_r", "lowerarm_r", "hand_r", "middle_01_r")
+        joints.append([walk.at[n] for n in names])
+        clouds = [np.concatenate([points[::4], contacts.cloud()])]
+        for other, held in zip(others, theirs, strict=True):
+            other.pose(i)
+            bpy.context.view_layer.update()
+            clouds.append(np.concatenate([other.actor.skin(), held.cloud()]))
+        if others:
+            gaps.append(tow.apart(clouds))
+    strain, bends = tow.arm_strain(*np.array(joints).swapaxes(0, 1))
+    print("ARM", {k: np.round(v, 0).tolist() for k, v in bends.items()})
+    figures = contacts.figures() | {"arm_strain_deg": strain}
+    figures = {k: round(float(v), 2) for k, v in figures.items()}
+    print("CHECK", json.dumps(figures))
+    bad = tow.verdict(figures, contacts.crossing, limits=tow.CASE_LIMITS)
+    if others:
+        print("APART", [round(float(g), 2) for g in gaps])
+        if min(gaps) < APART_M:
+            bad.append(f"passengers come within {min(gaps):.2f} m of each other")
+    print("FAIL " + "; ".join(bad) if bad else "PASS")
+    return not bad
+
+
 def main():
     import bpy
     import passenger_walk
@@ -529,12 +740,16 @@ def main():
         "--drape", type=Path, help="simulate the shirt, or reuse this .npz if it is"
     )
     parser.add_argument("--start", type=float, nargs=2, default=passenger_walk.START)
+    parser.add_argument("--case", metavar="CASE", help="as in passenger_luggage.py")
     parser.add_argument(
-        "--with", dest="company", nargs="*", metavar="ACTOR:TAKE", default=[]
+        "--with", dest="company", nargs="*", metavar="ACTOR:TAKE[:CASE]", default=[]
     )
+    parser.add_argument("--check", action="store_true", help="measure the contacts")
     parser.add_argument("--trace", type=Path, help="film from the Go1 as it meets them")
     parser.add_argument("--since", type=float, default=35.0)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
+    if args.check and not args.case:
+        parser.error("--check looks at the case from --case")
     if bool(args.trace) != bool(args.company):
         parser.error("--trace needs a passenger to meet, from --with, and vice versa")
     clip = json.loads(args.clip.read_text(encoding="utf-8"))
@@ -566,14 +781,19 @@ def main():
     print(f"METAHUMAN {len(meshes)} meshes, {len(worn)} worn, raised {lift:.3f} m")
     body.parent = rig
     skin = next(m for m in meshes if m.name.startswith("head_lod0_mesh"))
-    made, hung = [], {}
+    made, hung, near = [], {}, []
+    luggage = bring_case(args.case, rig, body, lift) if args.case else None
 
     class Walk(Follow, passenger_walk.Walk):
         def __init__(self, *given, **kwargs):
             super().__init__(*given, **kwargs)
             made.append(self)
+            if luggage:
+                count, fps = passenger_walk.FRAMES, passenger_walk.FPS
+                heading = passenger_walk.HEADING
+                self.take = self.case_take(np.array(args.start), heading, count, fps)
             print(f"HEAD down by {self.nod:.1f} degrees")
-            if args.drape and not args.joints_only:
+            if args.drape and (args.check or not args.joints_only):
                 hung.update(self.dress())
 
         def dress(self):
@@ -595,6 +815,8 @@ def main():
 
         def pose(self, t):
             super().pose(t)
+            if hasattr(self, "take"):
+                luggage.pose(self.take, round(t * passenger_walk.FPS))
             at = hung.get(round(t * passenger_walk.FPS))
             if at is not None:
                 self.shirt.data.vertices.foreach_set("co", at.ravel())
@@ -604,9 +826,11 @@ def main():
         from passenger_tow import Towed, meet
 
         others = [
-            Towed(*who.split(":"), number)
+            Towed(actor, take, number, *case)
             for number, who in enumerate(args.company, start=2)
+            for actor, take, *case in [who.split(":")]
         ]
+        near.extend(others)
         return others, meet(args.trace, args.since, others[0])
 
     passenger_walk.perform(
@@ -616,13 +840,19 @@ def main():
         args.scale,
         args.frames,
         args.view,
-        args.joints_only,
-        walker=functools.partial(Walk, body=body, lift=lift, skin=skin),
+        args.joints_only or args.check,
+        walker=functools.partial(
+            Walk, body=body, lift=lift, skin=skin, case=luggage and luggage.case
+        ),
         start=args.start,
         company=company if args.company else None,
     )
     walk = made[0]
     print(f"JOINTS_MM {walk.miss() * 1000:.2f}")
+    if args.check:
+        drawn = [m for m in [*meshes, *worn] if m.type == "MESH" and not m.hide_render]
+        if not check(walk, rig, luggage, drawn, args.start, args.frames, near):
+            sys.exit(1)
 
 
 if __name__ == "__main__":
