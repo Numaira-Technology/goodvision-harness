@@ -276,11 +276,13 @@ def studio(kit, out, only, turn_deg, eye, target, fovy, size, samples):
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
-    cases = load(kit, only)
     x = 0.0
-    for name in only:
-        root = root_of(cases[name])
-        wide = SPECS[name].size[1]
+    for text in only:
+        if text in SPECS and not SPECS[text].wheel:
+            root, wide = root_of(load(kit, [text])[text]), SPECS[text].size[1]
+        else:
+            spec = SPECS[parse(text)[0][0]]
+            root, wide = Rolling(text, spec.reach, kit).root, spec.size[1]
         x += wide / 2
         root.matrix_world = Matrix.Translation((x, 0, 0)) @ Matrix.Rotation(
             math.radians(90 + turn_deg), 4, "Z"
@@ -400,8 +402,10 @@ def main():
         command = commands.add_parser(name)
         command.add_argument("kit", type=Path)
         if name != "lineup":
+            # The studio also takes colours, as in hard20-ivory.
+            known = None if name == "studio" else SPECS
             command.add_argument(
-                "--only", nargs="+", choices=SPECS, default=list(SPECS)
+                "--only", nargs="+", choices=known, default=list(SPECS)
             )
         else:
             command.add_argument("out", type=Path)
