@@ -127,6 +127,14 @@ class Walk:
         feet = np.array(feet)
         self.travel = planted_travel(feet[..., 0], feet[..., 1])
 
+    def marks(self):
+        """World positions of the OpenPose points."""
+        return rig_marks(self.rig, self.face())
+
+    def face(self):
+        parts = self.rig.users_collection[0].objects
+        return next(o for o in parts if o.name.startswith("Traveller.surface"))
+
     def update(self):
         import bpy
 
@@ -327,8 +335,10 @@ def raise_handle(case, lift=HANDLE_M):
             obj.location.z += lift / 2
 
 
-def rig_marks(rig):
+def rig_marks(rig, face):
     """World positions of the OpenPose points on this rig as currently posed."""
+    from mathutils import Vector
+
     bones, world = rig.pose.bones, rig.matrix_world
     marks = {"neck": bones["neck_01"].head}
     for s in "lr":
@@ -350,13 +360,19 @@ def rig_marks(rig):
             @ foot.bone.matrix_local.inverted()
             @ (foot.bone.head_local + type(foot.head)((0, 0.045, -0.075)))
         )
+    head = bones["head"]
+    skull = head.bone.head_local
+    near = [v.co for v in face.data.vertices if v.co.z > skull.z - 0.03]
+    turn = head.matrix @ head.bone.matrix_local.inverted()
+    marks |= {k: turn @ (skull + Vector(v)) for k, v in head_marks(near, skull).items()}
     return {k: world @ v for k, v in marks.items()}
 
 
 def split(rig):
     """Everything the passenger wears, and the case standing beside her."""
     objects = rig.users_collection[0].objects
-    worn = {o for o in objects if o.parent == rig or o.find_armature() == rig}
+    # A character that took over the walk lives in a collection of its own.
+    worn = {*rig.children, *(o for o in objects if o.find_armature() == rig)}
     worn |= {c for o in worn for c in o.children_recursive}
     # The case is a set of loose roots around the standing passenger.
     case = [o for o in objects if o not in worn and o != rig and o.type == "MESH"]
@@ -397,7 +413,7 @@ def shoot(scene, out, i):
     bpy.data.images["Render Result"].save_render(str(out / f"{i:04d}.png"), scene=scene)
 
 
-def perform(clip, out, samples, scale, frames, view, joints_only):
+def perform(clip, out, samples, scale, frames, view, joints_only, walker=Walk):
     import bpy
     from mathutils import Matrix, Vector
     from passenger_fit import pose
@@ -418,14 +434,10 @@ def perform(clip, out, samples, scale, frames, view, joints_only):
             obj.parent = rig
             obj.matrix_world = world
         obj.pass_index = 2 if obj in case else 1
-    walk = Walk(rig, clip)
+    walk = walker(rig, clip)
     speed = walk.travel[-1] / walk.period
     worst, planted = slip(walk)
     print(f"SPEED {speed:.2f} m/s SLIP {worst:.3f} m/s over {planted} planted samples")
-    face = next(o for o in worn if o.name.startswith("Traveller.surface"))
-    skull = rig.data.bones["head"].head_local
-    near = [v.co for v in face.data.vertices if v.co.z > skull.z - 0.03]
-    offsets = head_marks(near, skull)
     eye, target, fovy = VIEWS[view]
     joints = {}
     yaw = math.radians(HEADING)
@@ -438,10 +450,7 @@ def perform(clip, out, samples, scale, frames, view, joints_only):
             Vector((*START, 0)) + ahead * walk.travelled(t)
         ) @ Matrix.Rotation(yaw, 4, "Z")
         bpy.context.view_layer.update()
-        marks = rig_marks(rig)
-        head = rig.pose.bones["head"]
-        turn = rig.matrix_world @ head.matrix @ head.bone.matrix_local.inverted()
-        marks |= {k: turn @ (skull + Vector(v)) for k, v in offsets.items()}
+        marks = walk.marks()
         at = project([marks[k] for k in OPENPOSE], eye, target, fovy, size)
         joints[f"{i:04d}"] = at.round(3).tolist()
         if joints_only:
