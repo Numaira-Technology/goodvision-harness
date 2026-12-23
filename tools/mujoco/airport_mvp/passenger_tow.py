@@ -4,7 +4,8 @@
     $B F-phone.blend --python passenger_tow.py -- kit KIT.blend
     $B --python passenger_tow.py -- clips ROCKETBOX CLIPS.npz
     $B --python passenger_tow.py -- check ACTOR TAKE
-    $B F-phone.blend --python passenger_tow.py -- render ACTOR TAKE --out FRAMES
+    $B F-phone.blend --python passenger_tow.py -- render ACTOR TAKE --out FRAMES \
+        [--view side | --trace robot-trace.csv --since 35]
 
 `check` needs no hall and takes seconds. Characters and motion are Microsoft
 Rocketbox (MIT). A repaint replaces their looks, so they only have to move well.
@@ -20,15 +21,17 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
+import clip_camera
 import tow_motion as tow
+from camera_track import trace_poses
 from passenger_walk import (
     FPS,
     FRAMES,
     HEADING,
     OPENPOSE,
     VIEWS,
+    fixed_camera,
     head_marks,
-    project,
     raise_handle,
     save_joints,
     set_camera,
@@ -50,6 +53,10 @@ LIFT_M = 0.27
 AXLE = (-0.2918, -0.0816, tow.WHEEL_R)
 BAR = tow.Case(ahead=0.029, along=0.7056 + LIFT_M)
 HOLD_S = 1.0  # How long the case must stand at the end.
+# Where the passenger is in the robot's last frame: metres ahead and to the left.
+# People keep to the right, so the robot has them on its left. Closer than this
+# they have left the picture, and the repaint needs a body in every frame.
+MEET = (1.0, 1.0)
 # Start point, heading in degrees, then turns (from s, to s, degrees).
 TAKES = {
     "straight": dict(start=(-75.65, 48.0), heading=HEADING, turns=()),
@@ -541,33 +548,47 @@ def check(name, take):
     return actor, luggage, solved, bad
 
 
-def render(name, take, out, view, samples, scale, frames, joints_only):
+def meet(trace, since, solved, count):
+    """The robot walks towards the passenger and is about to pass at the end."""
+    path = solved["path"][: (count - 1) * tow.RATE // FPS + 1, :2]
+    way = tow.unit(path[0] - path[-1])
+    ahead, left = MEET
+    end = path[-1] - ahead * way - left * np.array([-way[1], way[0]])
+    course = math.degrees(math.atan2(way[1], way[0]))
+    poses = clip_camera.ride(trace_poses(trace), since, count, FPS, end, course)
+    lens = clip_camera.ROBOT_FOVY, clip_camera.ROBOT_SIZE
+    return [clip_camera.mounted(*pose, *lens) for pose in zip(*poses, strict=True)]
+
+
+def render(name, take, out, view, samples, scale, frames, joints_only, trace, since):
     import bpy
     from passenger_queue import setup_gpu
 
-    scene = setup_gpu(samples)
-    rig = scene.objects["Traveller"]
-    worn, case = split(rig)
-    for obj in [*worn, *case]:
-        bpy.data.objects.remove(obj)
     actor = Actor(name)
-    luggage = Tow(WORK / "tow-kit.blend")
     solved = plan(actor, name, take, np.load(WORK / "clips.npz"))
-    size = set_camera(scene, view, scale)
-    out.mkdir(parents=True, exist_ok=True)
     count = len(solved["turn"]) // (tow.RATE // FPS) + 1
-    eye, target, fovy = VIEWS[view]
+    if trace:
+        cameras = meet(trace, since, solved, count)
+    else:
+        cameras = [fixed_camera(view, scale)] * count
     joints = {}
-    for i in range(count):
+    for i, camera in enumerate(cameras):
         step = i * tow.RATE // FPS
         marks = actor.keypoints(solved["turn"][step], solved["head"][step])
-        at = project(marks, eye, target, fovy, size)
-        joints[f"{i:04d}"] = at.round(3).tolist()
-    save_joints(out / "joints.json", size, joints)
+        joints[f"{i:04d}"] = camera.project(marks).round(3).tolist()
+    out.mkdir(parents=True, exist_ok=True)
+    save_joints(out / "joints.json", cameras[0].size, joints)
+    clip_camera.save(out, cameras, FPS)
     if joints_only:
         return
+    scene = setup_gpu(samples)
+    worn, case = split(scene.objects["Traveller"])
+    for obj in [*worn, *case]:
+        bpy.data.objects.remove(obj)
+    luggage = Tow(WORK / "tow-kit.blend")
     for i in frames or range(count):
         step = i * tow.RATE // FPS
+        set_camera(scene, cameras[i])
         actor.pose(solved["turn"][step], solved["head"][step])
         luggage.pose(solved, step)
         shoot(scene, out, i)
@@ -591,6 +612,8 @@ def main():
             command.add_argument("--scale", type=float, default=1.5)
             command.add_argument("--frames", type=int, nargs="*")
             command.add_argument("--joints-only", action="store_true")
+            command.add_argument("--trace", type=Path, help="Film from the Go1")
+            command.add_argument("--since", type=float, default=35.0)
     args = vars(parser.parse_args(sys.argv[sys.argv.index("--") + 1 :]))
     command = args.pop("command")
     if command == "kit":

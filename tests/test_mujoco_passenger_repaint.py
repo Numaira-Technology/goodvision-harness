@@ -1,15 +1,19 @@
+import importlib
 import json
 import runpy
+import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 
 SOURCE = Path(__file__).parents[1] / "tools" / "mujoco" / "airport_mvp"
+sys.path.insert(0, str(SOURCE))
 repaint = runpy.run_path(str(SOURCE / "passenger_repaint.py"))
 checks = runpy.run_path(str(SOURCE / "passenger_repaint_check.py"))
 people = runpy.run_path(str(SOURCE / "passenger_people.py"))
 mirrors = runpy.run_path(str(SOURCE / "passenger_reflection.py"))
+clip_camera = importlib.import_module("clip_camera")
 tones = runpy.run_path(str(SOURCE / "passenger_tone.py"))
 HALPE = checks["HALPE"]
 
@@ -143,7 +147,7 @@ def test_photo_and_video_describe_the_same_clothes():
 
 def standing_board():
     """A striped board 4 m ahead of a low camera, on a floor at z = 0."""
-    camera = mirrors["Camera"]((0, 0, 0.66), (0, 4, 0.66), 60, (160, 240))
+    camera = clip_camera.look_at((0, 0, 0.66), (0, 4, 0.66), 60, (160, 240))
     rays = camera.rays()
     with np.errstate(divide="ignore", invalid="ignore"):
         depth = np.where(rays[..., 2] < 0, -0.66 / rays[..., 2], 1e6)
@@ -188,17 +192,17 @@ def test_old_clothes_leave_the_floor():
 
     light, truth = hall(old), hall(new)
     painted = np.where(solid[..., None], new, light)
-    floor = mirrors["Floor"](camera)
+    floor = mirrors["Floor"]()
     image, hit = mirrors["mirror"](light, solid, depth, camera)
-    floor.fit([(light, image, hit, where)])
+    floor.fit([(light, image, hit, where, camera)])
     assert floor.match > 0.95
-    done = mirrors["exchange"](floor, light, painted, index, depth, where)
+    done = mirrors["exchange"](floor, light, painted, index, depth, where, camera)
     inside = where & (mirrors["blur"](hit.astype(float), 6) > 0.98)
     assert np.abs(done - truth)[inside].mean() < 0.01
 
     def left(result):
-        shot = (light, painted, result, index, depth, where)
-        return mirrors["leftover"]([shot], camera)
+        shot = (light, painted, result, index, depth, where, camera)
+        return mirrors["leftover"]([shot])
 
     assert left(done) < mirrors["LEFTOVER"] / 2
     assert left(painted) == pytest.approx(1, abs=0.01)

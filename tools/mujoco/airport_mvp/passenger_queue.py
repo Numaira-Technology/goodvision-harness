@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
+import clip_camera
 from camera_track import trace_poses
 
 # Two lanes of one belt serpentine: people in the west lane walk back towards
@@ -411,8 +412,8 @@ def main():
     parser.add_argument("--film", type=Path)
     parser.add_argument("--start", type=float, default=13.5)
     parser.add_argument("--seconds", type=float, default=6)
-    parser.add_argument("--fovy", type=float, default=90)
-    parser.add_argument("--width", type=int, default=1280)
+    parser.add_argument("--fovy", type=float, default=clip_camera.ROBOT_FOVY)
+    parser.add_argument("--width", type=int, default=clip_camera.ROBOT_SIZE[0])
     parser.add_argument("--save", action="store_true")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     if args.scans:

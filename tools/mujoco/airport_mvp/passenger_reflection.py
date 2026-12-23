@@ -1,6 +1,9 @@
 """Give the floor's reflection the repainted passenger's colours.
 
-    python passenger_reflection.py FRAMES OUT [--view front]
+    python passenger_reflection.py FRAMES OUT
+
+FRAMES has a camera.json with the camera of every frame. Clips rendered before
+that file existed need --view, a name from passenger_walk.VIEWS.
 
 The repaint stops at the passenger's outline, so the polished floor still mirrors
 the old clothes. Every visible point of the body has a depth, and the floor is
@@ -20,41 +23,12 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
+import clip_camera
 
 # Polished stone mirrors sharply, with a soft lobe around it. In pixels.
 LOBES = (1.2, 5.0)
 # Share of the old clothes' colour that may stay in the floor.
 LEFTOVER = 0.2
-
-
-class Camera:
-    def __init__(self, eye, target, fovy, size):
-        self.eye = np.asarray(eye, float)
-        ahead = np.asarray(target, float) - self.eye
-        self.ahead = ahead / np.linalg.norm(ahead)
-        right = np.cross(self.ahead, (0, 0, 1))
-        self.right = right / np.linalg.norm(right)
-        self.up = np.cross(self.right, self.ahead)
-        self.size = size
-        self.focal = size[1] / 2 / math.tan(math.radians(fovy) / 2)
-
-    def rays(self):
-        """Per pixel, the step in metres for one metre of depth."""
-        w, h = self.size
-        x, y = np.meshgrid(np.arange(w) + 0.5 - w / 2, np.arange(h) + 0.5 - h / 2)
-        return (
-            self.ahead
-            + (x / self.focal)[..., None] * self.right
-            - (y / self.focal)[..., None] * self.up
-        )
-
-    def project(self, points):
-        rel = points - self.eye
-        z = rel @ self.ahead
-        w, h = self.size
-        x = w / 2 + self.focal * (rel @ self.right) / z
-        y = h / 2 - self.focal * (rel @ self.up) / z
-        return x, y, z
 
 
 def linear(image):
@@ -89,7 +63,7 @@ def mirror(values, solid, depth, camera):
     rays = camera.rays()
     points = camera.eye + depth[solid][:, None] * rays[solid]
     points[:, 2] *= -1
-    x, y, z = camera.project(points)
+    x, y, z = camera.project(points).T
     x, y = np.floor(x).astype(int), np.floor(y).astype(int)
     seen = (x >= 0) & (x < w) & (y >= 0) & (y < h) & (z > 0)
     # Far points first, so that the nearest one stays.
@@ -122,24 +96,24 @@ def tint(light):
     return light - light.mean(axis=-1, keepdims=True)
 
 
+def angles(camera):
+    """Reflection rises towards grazing angles: 0.6 far away, 0.1 at the feet."""
+    rays = camera.rays()
+    slope = -rays[..., 2] / np.linalg.norm(rays, axis=-1)
+    graze = 1 - np.clip(slope, 0, 1)
+    return np.stack([graze**0, graze**3, graze**6], axis=-1)
+
+
 class Floor:
     """What a clip tells about the stone: its own tint and how it reflects."""
 
-    def __init__(self, camera):
-        rays = camera.rays()
-        slope = -rays[..., 2] / np.linalg.norm(rays, axis=-1)
-        graze = 1 - np.clip(slope, 0, 1)
-        # Reflection rises towards grazing angles: 0.6 far away, 0.1 at the feet.
-        self.angles = np.stack([graze**0, graze**3, graze**6], axis=-1)
-        self.camera = camera
-
     def fit(self, shots):
-        """Each shot has light, mirrored light, hit and floor."""
+        """Each shot has light, mirrored light, hit, floor and camera."""
         rows, seen = [], []
-        for light, image, hit, floor in shots:
+        for light, image, hit, floor, camera in shots:
             inside = floor & (blur(hit.astype(np.float32), 8) > 0.97)
             soft = [tint(blur(image, s))[inside] for s in LOBES]
-            gain = self.angles[inside]
+            gain = angles(camera)[inside]
             rows.append(
                 np.concatenate([c[..., None] * gain[:, None] for c in soft], axis=-1)
             )
@@ -158,24 +132,24 @@ class Floor:
         powers = (1 - slope) ** np.array([0, 3, 6])
         return float(sum(g @ powers for g in np.split(self.gains, len(LOBES))))
 
-    def reflect(self, image):
+    def reflect(self, image, camera):
+        slopes = angles(camera)
         parts = zip(LOBES, np.split(self.gains, len(LOBES)), strict=True)
-        return sum(blur(image, s) * (self.angles @ g)[..., None] for s, g in parts)
+        return sum(blur(image, s) * (slopes @ g)[..., None] for s, g in parts)
 
 
-def exchange(floor, light, painted, index, depth, where):
+def exchange(floor, light, painted, index, depth, where, camera):
     """The painted frame with the new clothes in the floor, as linear light."""
-    camera = floor.camera
     old, hit = mirror(light, index > 0, depth, camera)
     # The case hides part of the reflected legs, with no change of its own.
     change = (painted - light) * (index == 1)[..., None]
     change, _ = mirror(change, index > 0, depth, camera)
     # The finish varies from tile to tile, so correct the fit where it shows.
-    want, got = tint(floor.reflect(old)), tint(light) - floor.stone
+    want, got = tint(floor.reflect(old, camera)), tint(light) - floor.stone
     inside = where & (blur(hit.astype(np.float32), 4) > 0.9)
     known = blur((want * got).sum(axis=-1) * inside, 10) + 2e-5
     local = known / (blur((want**2).sum(axis=-1) * inside, 10) + 2e-5)
-    change = floor.reflect(change) * np.clip(local, 0.4, 1.8)[..., None]
+    change = floor.reflect(change, camera) * np.clip(local, 0.4, 1.8)[..., None]
     # Adding would push the dark grains of the stone below black.
     area = np.maximum(blur(where.astype(np.float32), 3), 0.02)[..., None]
     base = np.maximum(blur(light * where[..., None], 3) / area, 1e-4)
@@ -183,16 +157,16 @@ def exchange(floor, light, painted, index, depth, where):
     return np.where(where[..., None], painted * ratio, painted)
 
 
-def leftover(shots, camera):
+def leftover(shots):
     """Share of the old clothes' tint still in the floor: 1 untouched, 0 gone.
 
     Each shot has the rendered, repainted and finished frame in linear light, the
-    object index, depth and floor. It looks only where the old tint should vanish
-    and measures along the part of it that the new clothes do not have. None
-    means that the old clothes were too grey to tell.
+    object index, depth, floor and camera. It looks only where the old tint should
+    vanish and measures along the part of it that the new clothes do not have.
+    None means that the old clothes were too grey to tell.
     """
     tops = []
-    for light, painted, _, index, _, _ in shots:
+    for light, painted, _, index, *_ in shots:
         rows = np.nonzero((index == 1).any(axis=1))[0]
         first, tall = rows[0], np.ptp(rows)
         top = np.zeros(index.shape, bool)
@@ -205,7 +179,7 @@ def leftover(shots, camera):
         return None
     way /= np.linalg.norm(way)
     before, after, x, y = [], [], [], []
-    for light, painted, done, index, depth, where in shots:
+    for light, painted, done, index, depth, where, camera in shots:
         body = (index == 1)[..., None]
         was, hit = mirror(light, index > 0, depth, camera)
         will, _ = mirror(painted * body + light * ~body, index > 0, depth, camera)
@@ -231,37 +205,41 @@ def recolour(frames, out, view, every=4):
     from passenger_walk import VIEWS
 
     names = sorted((out / "full").glob("*.png"))
-    first = layers(frames, 0)[1]
-    camera = Camera(*VIEWS[view], (first.shape[1], first.shape[0]))
+    if view:
+        size = layers(frames, 0)[1].shape[::-1]
+        cameras = {n.stem: clip_camera.look_at(*VIEWS[view], size) for n in names}
+    else:
+        cameras = clip_camera.load(frames)
     folder = out / "mirror"
     folder.mkdir(exist_ok=True)
 
     def read(name):
         colour, index, depth = layers(frames, int(name.stem))
         painted = oiio.ImageBuf(str(name)).get_pixels(oiio.UINT8)[..., :3]
+        camera = cameras[name.stem]
         where = floor_mask(index, depth, camera)
-        return linear(colour), linear(painted), index, depth, where
+        return linear(colour), linear(painted), index, depth, where, camera
 
     def sample(name):
-        light, _, index, depth, where = read(name)
-        return light, *mirror(light, index > 0, depth, camera), where
+        light, _, index, depth, where, camera = read(name)
+        return light, *mirror(light, index > 0, depth, camera), where, camera
 
     def finish(name):
-        light, painted, index, depth, where = read(name)
-        fresh = exchange(floor, light, painted, index, depth, where)
+        light, painted, *scene = read(name)
+        fresh = exchange(floor, light, painted, *scene)
         save_png(folder / name.name, display(fresh))
-        return light, painted, linear(np.round(display(fresh))), index, depth, where
+        return light, painted, linear(np.round(display(fresh))), *scene
 
     def keep(name):
         shot = finish(name)
         return shot if int(name.stem) % every == 0 else None
 
-    floor = Floor(camera)
+    floor = Floor()
     with ThreadPoolExecutor(6) as pool:
         floor.fit(list(pool.map(sample, names[::every])))
         shots = [s for s in pool.map(keep, names) if s]
     untouched = [(light, new, new, *rest) for light, new, _, *rest in shots]
-    before, after = leftover(untouched, camera), leftover(shots, camera)
+    before, after = leftover(untouched), leftover(shots)
     note = {"match": round(floor.match, 3)}
     note["strength"] = {c: round(floor.strength(c), 3) for c in (0.1, 0.3, 0.6)}
     note["leftover_before"] = before and round(before, 3)
@@ -276,7 +254,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("frames", type=Path)
     parser.add_argument("out", type=Path)
-    parser.add_argument("--view", default="front")
+    parser.add_argument("--view")
     recolour(**vars(parser.parse_args()))
 
 

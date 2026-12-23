@@ -13,7 +13,6 @@ import pytest
 SOURCE = Path(__file__).parents[1] / "tools/mujoco/airport_mvp"
 sys.path.insert(0, str(SOURCE))
 passenger_tow = importlib.import_module("passenger_tow")
-passenger_walk = importlib.import_module("passenger_walk")
 passenger_clip = importlib.import_module("passenger_clip")
 tow = importlib.import_module("tow_motion")
 
@@ -312,16 +311,6 @@ def test_seams_between_clips_do_not_jump():
     step = np.linalg.norm(np.diff(take, axis=0), axis=(2, 3)).max(1)
     usual = np.linalg.norm(np.diff(tow.looped(walk, 2), axis=0), axis=(2, 3)).max()
     assert step.max() < 1.5 * usual
-
-
-def test_projection_matches_a_level_camera():
-    eye, target, size = (0, 0, 1), (0, 5, 1), (480, 832)
-    points = [(0, 5, 1), (1, 5, 1), (0, 5, 2)]
-    middle, right, up = passenger_walk.project(points, eye, target, 90, size)
-    np.testing.assert_allclose(middle, (240, 416, 5))
-    # At 90 degrees, one metre at five metres is a tenth of the image height.
-    np.testing.assert_allclose(right, (240 + 83.2, 416, 5))
-    np.testing.assert_allclose(up, (240, 416 - 83.2, 5))
 
 
 def rendered_frame():

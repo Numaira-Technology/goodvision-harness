@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
+import clip_camera
 
 FPS = 16
 FRAMES = 65  # 4n + 1, as video diffusion models require.
@@ -295,19 +296,6 @@ def slip(walk, seconds=2.4, rate=60):
     return float(np.percentile(speeds, 95)), len(speeds)
 
 
-def project(points, eye, target, fovy, size):
-    """Pixel x, y and depth in metres of world points for a level camera."""
-    eye, target = np.asarray(eye, float), np.asarray(target, float)
-    ahead = target - eye
-    ahead /= np.linalg.norm(ahead)
-    right = np.cross(ahead, (0, 0, 1))
-    right /= np.linalg.norm(right)
-    axes = np.stack([right, np.cross(ahead, right), ahead])
-    x, y, z = axes @ (np.asarray(points, float) - eye).T
-    focal = size[1] / 2 / math.tan(math.radians(fovy) / 2)
-    return np.stack([size[0] / 2 + focal * x / z, size[1] / 2 + focal * y / z, z], 1)
-
-
 def head_marks(points, head):
     """Nose, eyes and ears of a face looking along -Y, relative to the head joint."""
     p = np.asarray(points, float) - head
@@ -379,24 +367,27 @@ def split(rig):
     return worn, case
 
 
-def set_camera(scene, view, scale):
-    """Fix the camera and the passes. Returns the image size in pixels."""
-    from mathutils import Vector
+def fixed_camera(view, scale):
+    size = tuple(round(v * scale) for v in WIDE.get(view, SIZE))
+    return clip_camera.look_at(*VIEWS[view], size)
 
-    eye, target, fovy = VIEWS[view]
+
+def set_camera(scene, view):
+    """Put the scene's camera where a clip_camera.Camera is, and set the passes."""
+    from mathutils import Matrix
+
     camera = scene.camera
     camera.data.sensor_fit = "VERTICAL"
     camera.data.sensor_height = 24
-    camera.data.lens = 12 / math.tan(math.radians(fovy) / 2)
+    camera.data.lens = 12 / math.tan(math.radians(view.fovy) / 2)
     camera.data.dof.use_dof = False
-    camera.location = eye
-    camera.rotation_mode = "QUATERNION"
-    camera.rotation_quaternion = (Vector(target) - Vector(eye)).to_track_quat("-Z", "Y")
+    right, down, ahead = view.axes
+    world = Matrix(np.stack([right, -down, -ahead], axis=1).tolist()).to_4x4()
+    world.translation = view.eye
+    camera.matrix_world = world
     layer = scene.view_layers[0]
     layer.use_pass_z = layer.use_pass_object_index = True
-    size = tuple(round(v * scale) for v in WIDE.get(view, SIZE))
-    scene.render.resolution_x, scene.render.resolution_y = size
-    return size
+    scene.render.resolution_x, scene.render.resolution_y = view.size
 
 
 def shoot(scene, out, i):
@@ -438,11 +429,11 @@ def perform(clip, out, samples, scale, frames, view, joints_only, walker=Walk):
     speed = walk.travel[-1] / walk.period
     worst, planted = slip(walk)
     print(f"SPEED {speed:.2f} m/s SLIP {worst:.3f} m/s over {planted} planted samples")
-    eye, target, fovy = VIEWS[view]
+    camera = fixed_camera(view, scale)
+    set_camera(scene, camera)
     joints = {}
     yaw = math.radians(HEADING)
     ahead = Vector((math.sin(yaw), -math.cos(yaw), 0))
-    size = set_camera(scene, view, scale)
     for i in frames:
         t = i / FPS
         walk.pose(t)
@@ -451,12 +442,13 @@ def perform(clip, out, samples, scale, frames, view, joints_only, walker=Walk):
         ) @ Matrix.Rotation(yaw, 4, "Z")
         bpy.context.view_layer.update()
         marks = walk.marks()
-        at = project([marks[k] for k in OPENPOSE], eye, target, fovy, size)
+        at = camera.project([marks[k] for k in OPENPOSE])
         joints[f"{i:04d}"] = at.round(3).tolist()
         if joints_only:
             continue
         shoot(scene, out, i)
-    save_joints(out / "joints.json", size, joints)
+    save_joints(out / "joints.json", camera.size, joints)
+    clip_camera.save(out, [camera] * FRAMES, FPS)
 
 
 def save_joints(path, size, frames):
