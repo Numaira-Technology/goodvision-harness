@@ -32,7 +32,7 @@ GROUPS = {
 SURE = 0.4  # Detector confidence below which a point says nothing.
 CLOSE = 0.05  # Of the body height: about 8 cm on a 1.65 m passenger.
 # Nose against the middle of the ears, per body height. The nose is about 0.06
-# from that axis, so this is a turn of the head by roughly 20 degrees.
+# from that axis, so this is a turn of the head by roughly 15 degrees.
 HEAD_TURN = 0.015
 FLICKER = 2.0  # Times the render's own frame-to-frame change.
 
