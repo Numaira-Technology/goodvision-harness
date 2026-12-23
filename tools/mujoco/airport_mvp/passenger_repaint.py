@@ -13,8 +13,11 @@ them walking through a named airport would show something they never did.
 MODEL is Wan-AI/Wan2.1-VACE-1.3B-diffusers (Apache-2.0). It also lends its VAE
 and scheduler to the 14B model: --weights QuantStack/Wan2.1_14B_VACE-GGUF with
 --config from Wan-AI/Wan2.1-VACE-14B-diffusers, and --lora from
-lightx2v/Wan2.1-Distill-Loras, which cuts 30 guided steps to 4 plain ones. All
-are Apache-2.0.
+lightx2v/Wan2.1-Distill-Loras, which cuts 30 guided steps to 4 plain ones. Wan 2.2
+splits the work between two 14B models, one for the coarse steps and one for the
+fine ones: give --weights and --lora both files, high noise first, from
+QuantStack/Wan2.2-VACE-Fun-A14B-GGUF and lightx2v/Wan2.2-Distill-Loras. All are
+Apache-2.0.
 """
 
 import argparse
@@ -28,6 +31,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 # Crop sizes the video models know, by height. The large one shows a face better
 # but holds 2.25 times the pixels: in 8 GB it needs --longest 33.
+# Wan 2.2 hands over to its second model below this share of the noise.
+HANDOVER = 0.875
 CROPS = {832: (480, 832), 1248: (720, 1248)}
 ASPECT = 480 / 832
 PERSON, CASE = 1, 2
@@ -488,38 +493,46 @@ def load_painter(model, weights, config, lora, shift, device):
         model, subfolder="vae", torch_dtype=torch.float32
     )
     parts = {"vae": vae, "text_encoder": None, "tokenizer": None}
-    if weights:
-        parts["transformer"] = WanVACETransformer3DModel.from_single_file(
-            mapped_gguf(weights),
+    stages = ("transformer", "transformer_2")
+    for stage, path in zip(stages, weights, strict=False):
+        parts[stage] = WanVACETransformer3DModel.from_single_file(
+            mapped_gguf(path),
             config=str(config),
             quantization_config=GGUFQuantizationConfig(compute_dtype=torch.bfloat16),
             torch_dtype=torch.bfloat16,
         )
     pipe = WanVACEPipeline.from_pretrained(model, torch_dtype=torch.bfloat16, **parts)
+    if len(weights) == 2:
+        pipe.register_to_config(boundary_ratio=HANDOVER)
     pipe.scheduler = UniPCMultistepScheduler.from_config(
         pipe.scheduler.config, flow_shift=shift
     )
-    if lora:
-        pipe.load_lora_weights(str(lora.parent), weight_name=lora.name)
+    for second, path in enumerate(lora):
+        pipe.load_lora_weights(
+            str(path.parent),
+            weight_name=path.name,
+            load_into_transformer_2=bool(second),
+        )
     if device == "mps":
         pipe.to(device)
     elif weights:
         # The weights visit the GPU one block at a time. Only with a stream does
         # diffusers drop them afterwards; without it, it copies them back to RAM.
         pipe.vae.to(device)
-        for block in [*pipe.transformer.blocks, *pipe.transformer.vace_blocks]:
-            block.ffn.forward = in_pieces(block.ffn.forward)
-        # Eight copies of the control features otherwise wait on the GPU all along.
-        for block in pipe.transformer.vace_blocks:
-            block.register_forward_hook(lambda _, __, out: (out[0].cpu(), out[1]))
-        pipe.transformer.enable_group_offload(
-            onload_device=torch.device(device),
-            offload_device=torch.device("cpu"),
-            offload_type="block_level",
-            num_blocks_per_group=1,
-            use_stream=True,
-            low_cpu_mem_usage=True,
-        )
+        for net in filter(None, (pipe.transformer, pipe.transformer_2)):
+            for block in [*net.blocks, *net.vace_blocks]:
+                block.ffn.forward = in_pieces(block.ffn.forward)
+            # Eight copies of the control features otherwise wait on the GPU all along.
+            for block in net.vace_blocks:
+                block.register_forward_hook(lambda _, __, out: (out[0].cpu(), out[1]))
+            net.enable_group_offload(
+                onload_device=torch.device(device),
+                offload_device=torch.device("cpu"),
+                offload_type="block_level",
+                num_blocks_per_group=1,
+                use_stream=True,
+                low_cpu_mem_usage=True,
+            )
     else:
         pipe.enable_model_cpu_offload(device=device)
     pipe.vae.enable_tiling()
@@ -592,8 +605,8 @@ def paint(
     np.savez_compressed(out / "painted.npz", frames=done)
     note = {"control": control, "steps": steps, "frames": len(video), "seed": seed}
     note |= {"strength": strength, "guidance": guidance, "shift": shift, "who": who}
-    note |= {"weights": weights.name if weights else model.name}
-    note |= {"lora": lora.name if lora else None}
+    note["weights"] = [p.name for p in weights] or [model.name]
+    note["lora"] = [p.name for p in lora]
     note["reference"] = [p.name for p in reference]
     note["seconds"] = round(time.time() - start)
     if device == "cuda":
@@ -673,9 +686,11 @@ def main():
             command.add_argument("--guidance", type=float, default=5.0)
             command.add_argument("--shift", type=float, default=3.0)
             command.add_argument("--who", default="lin")
-            command.add_argument("--weights", type=Path, help="14B weights, GGUF")
+            command.add_argument(
+                "--weights", type=Path, nargs="*", default=[], help="14B weights, GGUF"
+            )
             command.add_argument("--config", type=Path, help="Folder of its config")
-            command.add_argument("--lora", type=Path)
+            command.add_argument("--lora", type=Path, nargs="*", default=[])
             command.add_argument("--reference", type=Path, nargs="*", default=[])
     args = vars(parser.parse_args())
     globals()[args.pop("command")](**args)
