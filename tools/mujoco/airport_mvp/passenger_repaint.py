@@ -332,16 +332,28 @@ def describe(model, work):
     save_file(out, work / "prompt.safetensors")
 
 
-def control_image(data, control, count):
-    """What the model sees inside the mask; the render stays around it."""
-    video, mask, depth = (data[k][:count] for k in ("video", "mask", "depth"))
-    fill = {"mask": np.full_like(video, 128), "depth": np.stack([depth] * 3, -1)}
-    if control in ("pose", "both"):
-        pose = data["pose"][:count]
-        fill["pose"] = pose
-        drawn = pose.any(-1, keepdims=True)
-        fill["both"] = np.where(drawn, pose, fill["depth"])
-    return np.where(mask[..., None], fill[control], video).astype(np.uint8), mask
+def control_image(data, control, count=None):
+    """What the model sees inside the mask; the render stays around it.
+
+    The skeleton stands alone. Drawn over the depth, its lines came out as straps
+    across the face and stripes down the jeans.
+    """
+    video, mask = data["video"][:count], data["mask"][:count]
+    if control == "mask":
+        fill = np.full_like(video, 128)
+    elif control == "depth":
+        fill = np.stack([data["depth"][:count]] * 3, -1)
+    else:
+        fill = data[control][:count]
+    return np.where(mask[..., None], fill, video).astype(np.uint8), mask
+
+
+def relay(total, longest):
+    """Split a long clip so that each part starts on the last frame before it."""
+    if total % 4 != 1 or longest % 4 != 1:
+        raise ValueError("Video diffusion needs 4n + 1 frames")
+    starts = range(0, max(total - 1, 1), longest - 1)
+    return [(a, min(a + longest, total)) for a in starts]
 
 
 def mapped_gguf(path):
@@ -446,6 +458,7 @@ def paint(
     lora,
     reference,
     shift,
+    longest,
 ):
     import os
     import resource
@@ -460,6 +473,7 @@ def paint(
     from safetensors.torch import load_file
 
     video, mask = control_image(np.load(work / "control.npz"), control, count)
+    parts = relay(len(video), longest)
     device = "cuda" if torch.cuda.is_available() else "mps"
     if device == "cuda":
         # The scheduler solves a small system from step three on. cuSOLVER needs
@@ -468,25 +482,30 @@ def paint(
     pipe = load_painter(model, weights, config, lora, shift, device)
     words = load_file(work / "prompt.safetensors")
     start = time.time()
-    frames = pipe(
-        video=[Image.fromarray(f) for f in video],
-        mask=[Image.fromarray((m * 255).astype("u1")) for m in mask],
-        reference_images=[Image.open(p).convert("RGB") for p in reference] or None,
-        prompt_embeds=words[who].to(device, torch.bfloat16),
-        negative_prompt_embeds=words["negative"].to(device, torch.bfloat16),
-        conditioning_scale=strength,
-        height=video.shape[1],
-        width=video.shape[2],
-        num_frames=len(video),
-        num_inference_steps=steps,
-        guidance_scale=guidance,
-        generator=torch.Generator("cpu").manual_seed(seed),
-        output_type="np",
-    ).frames[0]
+    done = []
+    for first, last in parts:
+        seen, free = video[first:last].copy(), mask[first:last].copy()
+        if done:
+            seen[0], free[0] = done[-1], False
+        frames = pipe(
+            video=[Image.fromarray(f) for f in seen],
+            mask=[Image.fromarray((m * 255).astype("u1")) for m in free],
+            reference_images=[Image.open(p).convert("RGB") for p in reference] or None,
+            prompt_embeds=words[who].to(device, torch.bfloat16),
+            negative_prompt_embeds=words["negative"].to(device, torch.bfloat16),
+            conditioning_scale=strength,
+            height=video.shape[1],
+            width=video.shape[2],
+            num_frames=len(seen),
+            num_inference_steps=steps,
+            guidance_scale=guidance,
+            generator=torch.Generator("cpu").manual_seed(seed),
+            output_type="np",
+        ).frames[0]
+        fresh = (np.asarray(frames) * 255).round().astype("u1")
+        done.extend(fresh[1:] if done else fresh)
     out.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(
-        out / "painted.npz", frames=(np.asarray(frames) * 255).round().astype("u1")
-    )
+    np.savez_compressed(out / "painted.npz", frames=done)
     note = {"control": control, "steps": steps, "frames": len(video), "seed": seed}
     note |= {"strength": strength, "guidance": guidance, "shift": shift, "who": who}
     note |= {"weights": weights.name if weights else model.name}
@@ -543,10 +562,11 @@ def main():
             command.add_argument("--height", type=int, choices=CROPS, default=832)
         if name == "paint":
             command.add_argument(
-                "--control", choices=("mask", "depth", "pose", "both"), default="depth"
+                "--control", choices=("mask", "depth", "pose"), default="depth"
             )
             command.add_argument("--steps", type=int, default=30)
-            command.add_argument("--count", type=int, default=65)
+            command.add_argument("--count", type=int, help="Stop early, to preview")
+            command.add_argument("--longest", type=int, default=65)
             command.add_argument("--seed", type=int, default=7)
             command.add_argument("--strength", type=float, default=1.0)
             command.add_argument("--guidance", type=float, default=5.0)

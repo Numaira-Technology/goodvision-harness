@@ -115,7 +115,7 @@ def test_near_arm_covers_the_far_one():
     assert np.allclose(image[50, 50], np.array(colour) * 0.6, atol=1)
 
 
-@pytest.mark.parametrize("control", ["mask", "depth", "pose", "both"])
+@pytest.mark.parametrize("control", ["mask", "depth", "pose"])
 def test_control_leaves_the_render_around_the_passenger(control):
     video = np.random.default_rng(0).integers(0, 255, (2, 16, 12, 3), np.uint8)
     mask = np.zeros((2, 16, 12), bool)
@@ -129,8 +129,8 @@ def test_control_leaves_the_render_around_the_passenger(control):
     data["pose"][:, 6, 5] = (255, 0, 0)
     seen, _ = repaint["control_image"](data, control, 2)
     assert (seen[~mask] == video[~mask]).all()
-    assert (seen[0, 6, 5].tolist() == [255, 0, 0]) == (control in ("pose", "both"))
-    assert (seen[0, 8, 5].tolist() == [200] * 3) == (control in ("depth", "both"))
+    assert (seen[0, 6, 5].tolist() == [255, 0, 0]) == (control == "pose")
+    assert (seen[0, 8, 5].tolist() == [200] * 3) == (control == "depth")
 
 
 def test_photo_and_video_describe_the_same_clothes():
@@ -187,3 +187,13 @@ def test_depth_control_shows_which_way_the_face_points():
     depth[50:58, 46:54] = 4.97
     grey = 255 * repaint["near_depth"](depth, mask)
     assert grey[54, 50] - grey[54, 40] > 20
+
+
+def test_long_clip_is_painted_as_a_relay():
+    assert repaint["relay"](65, 65) == [(0, 65)]
+    assert repaint["relay"](129, 65) == [(0, 65), (64, 129)]
+    parts = repaint["relay"](101, 65)
+    assert parts == [(0, 65), (64, 101)]
+    assert all((last - first) % 4 == 1 for first, last in parts)
+    with pytest.raises(ValueError, match="4n"):
+        repaint["relay"](64, 65)
