@@ -146,6 +146,16 @@ def soft_edge(mask, radius):
     return weight / radius
 
 
+def area(mask, margin):
+    """The part of the frame around a mask. The body is a tenth of it or less."""
+    if not mask.any():
+        return np.s_[:0, :0]
+    rows, columns = (np.flatnonzero(mask.any(axis=a)) for a in (1, 0))
+    return tuple(
+        slice(max(k[0] - margin, 0), k[-1] + margin + 1) for k in (rows, columns)
+    )
+
+
 def in_front(index, depth, reach, *, gap=0.1):
     """Pixels of anything that hides part of the passenger, up to `reach` away.
 
@@ -153,13 +163,17 @@ def in_front(index, depth, reach, *, gap=0.1):
     her. The floor beside a shoe is nearer than the shoe too, but by less than
     `gap` metres.
     """
-    body = np.where(index == PERSON, depth, np.inf)
+    out = np.zeros(index.shape, bool)
+    part = area(index == PERSON, reach)
+    body = np.where(index[part] == PERSON, depth[part], np.inf)
     for axis in (0, 1):
         near = np.pad(body, [(reach, reach)] * 2, constant_values=np.inf)
         near = near[:, reach:-reach] if axis == 0 else near[reach:-reach]
         near = np.lib.stride_tricks.sliding_window_view(near, 2 * reach + 1, axis)
         body = near.min(axis=-1)
-    return (index != PERSON) & np.isfinite(body) & (depth < body - gap)
+    hides = np.isfinite(body) & (depth[part] < body - gap)
+    out[part] = hides & (index[part] != PERSON)
+    return out
 
 
 def kept(index, depth, window):
@@ -201,8 +215,7 @@ def unmix(colour, painted, index, still):
     if not shared.any():
         return painted
     whole = painted.copy()
-    rows, columns = (np.flatnonzero(shared.any(axis=a)) for a in (1, 0))
-    part = tuple(slice(max(k[0] - 4, 0), k[-1] + 5) for k in (rows, columns))
+    part = area(shared, 4)
     colour, painted, body, edge, still, shared = (
         v[part] for v in (colour, painted, body, edge, still, shared)
     )
@@ -603,19 +616,31 @@ def restore(frames, work, out, feather=FEATHER):
         colour, index, depth = layers(frames, i)
         h, w = index.shape
         x0, y0, x1, y1 = data["windows"][i]
-        # Where the full frame falls inside the crop, in crop pixels.
+        # The part of the frame under the crop. Ten metres away that is 50 x 90
+        # pixels, each an average of 14 x 14 samples: too slow for the whole frame.
+        left, top = max(int(x0), 0), max(int(y0), 0)
+        right, low = min(int(np.ceil(x1)), w), min(int(np.ceil(y1)), h)
+        size, part = (right - left, low - top), np.s_[top:low, left:right]
+        # Where it falls inside the crop, in crop pixels.
         tall, wide = data["mask"][i].shape
         sx, sy = wide / (x1 - x0), tall / (y1 - y0)
-        back = (-x0 * sx, -y0 * sy, (w - x0) * sx, (h - y0) * sy)
+        back = (
+            (left - x0) * sx,
+            (top - y0) * sy,
+            (right - x0) * sx,
+            (low - y0) * sy,
+        )
         weight = soft_edge(data["mask"][i], round(feather * tall / 832))
         weight = np.pad(weight, 1)
         shifted = tuple(v + 1 for v in back)
-        alpha = resample(weight, shifted, (w, h))[..., None]
+        alpha = np.zeros((h, w, 1), np.float32)
+        alpha[part] = resample(weight, shifted, size)[..., None]
         # The generated band around the body also covers the handle and the shell.
         still = kept(index, depth, data["windows"][i])
         alpha[still] = 0
-        fresh = resample(image, back, (w, h))
-        full = colour * (1 - alpha) + fresh * alpha
+        fresh = resample(image, back, size)
+        full = colour * (1 - alpha)
+        full[part] += fresh * alpha[part]
         full = unmix(colour.astype(np.float32), full, index, still)
         save_png(folder / f"{i:04d}.png", full)
     print("RESTORED", len(painted), "frames")
