@@ -3,6 +3,7 @@ import json
 import math
 import os
 import runpy
+import struct
 import subprocess
 from pathlib import Path
 
@@ -49,6 +50,24 @@ def test_only_the_build_opens_a_window(tmp_path):
     assert any(a.startswith("-ExecutePythonScript=/") for a in build)
 
 
+def test_local_export_stays_off_screen_but_keeps_the_gpu(tmp_path):
+    job = {"mode": "local", "out": str(tmp_path)}
+    local = export["command"]("editor", "a.uproject", job)
+    assert "-RenderOffscreen" in local
+    assert "-nullrhi" not in local
+
+
+def test_embedded_pngs_come_out_whole():
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + b"crc!"
+
+    # A chunk may hold any bytes, also the name of the last chunk.
+    one = b"\x89PNG\r\n\x1a\n" + chunk(b"IDAT", b"IEND") + chunk(b"IEND", b"")
+    two = b"\x89PNG\r\n\x1a\n" + chunk(b"IEND", b"")
+    cut = one[:-6]
+    assert export["embedded_pngs"](b"a" + one + b"bc" + two + cut) == [one, two]
+
+
 def test_every_unreal_class_in_use_is_checked_first():
     tree = ast.parse((SOURCE / "metahuman_export.py").read_text(encoding="utf-8"))
     used = {
@@ -59,7 +78,9 @@ def test_every_unreal_class_in_use_is_checked_first():
         and node.value.id == "unreal"
     }
     functions = {"get_editor_subsystem", "load_asset", "log_error"}
-    assert used - functions <= export["NEEDS"].keys()
+    # The compiler checks this one: its source is in this repository.
+    ours = {"TensorDumpLibrary"}
+    assert used - functions - ours <= export["NEEDS"].keys()
 
 
 def test_project_enables_metahuman(tmp_path):

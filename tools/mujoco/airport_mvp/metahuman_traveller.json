@@ -1,8 +1,8 @@
 {
   "name": "Lin",
   "look": "Invented, like \"lin\" in passenger_people.py: a Chinese woman in her late twenties, long straight black hair, loose sage-green T-shirt, light-wash jeans, white sneakers",
-  "preset": "?",
+  "preset": "Aera",
   "body": {"Height": 163},
-  "wardrobe": {"Hair": "?", "Outfits": "WI_DefaultGarment"},
-  "options": {"Outfits": {"PrimaryColorShirt": [0.305, 0.366, 0.25, 1]}}
+  "wardrobe": {"Hair": "WI_Hair_L_Straight", "Outfits": "WI_DefaultGarment"},
+  "options": {"Hair": {"Melanin": 1.0}, "Outfits": {"PrimaryColorShirt": [0.305, 0.366, 0.25, 1]}}
 }

@@ -1,0 +1,11 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "1.0",
+  "FriendlyName": "Tensor Dump",
+  "Description": "Writes grooms and Chaos cloth to safetensors files. Unreal can import both but not export them.",
+  "Category": "Editor",
+  "CanContainContent": false,
+  "Modules": [{"Name": "TensorDump", "Type": "Editor", "LoadingPhase": "Default"}],
+  "Plugins": [{"Name": "HairStrands", "Enabled": true}]
+}
