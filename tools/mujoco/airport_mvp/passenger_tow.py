@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import clip_camera
 import tow_motion as tow
 from camera_track import trace_poses
+from passenger_queue import CARPET_Z
 from passenger_walk import (
     FPS,
     FRAMES,
@@ -60,8 +61,17 @@ HOLD_S = 1.0  # How long the case must stand at the end.
 TAKES = {
     # People keep to the right, so the robot has this one on its left.
     "straight": dict(start=(-75.65, 48.0), heading=HEADING, turns=(), meet=(1.0, 1.0)),
-    # Behind the row of kiosks, out into the open for the last second.
-    "kiosks": dict(start=(-72.17, 48.37), heading=HEADING, turns=(), meet=(2.2, -2.5)),
+    # Down the F queue's outer lane. From the robot's side the belt crosses the
+    # body until the post at its end does, after about three seconds. Behind the
+    # kiosks the body was hidden while it was small, down to a sliver that no crop
+    # can follow.
+    "queue": dict(
+        start=(-80.47, 60.7),
+        heading=0.0,
+        turns=(),
+        meet=(2.2, 2.3),
+        floor=CARPET_Z,
+    ),
     # Turn away from the case. Turning towards it drags the rails into the leg.
     "turn": dict(start=(-75.9, 47.6), heading=HEADING, turns=((2.7, 5.1, 62.0),)),
 }
@@ -568,6 +578,8 @@ def render(name, take, out, view, samples, scale, frames, joints_only, trace, si
 
     actor = Actor(name)
     solved = plan(actor, name, take, np.load(WORK / "clips.npz"))
+    for part in ("head", "axle"):
+        solved[part][..., 2] += TAKES[take].get("floor", 0)
     count = len(solved["turn"]) // (tow.RATE // FPS) + 1
     if trace:
         cameras = meet(trace, since, solved, count, TAKES[take]["meet"])

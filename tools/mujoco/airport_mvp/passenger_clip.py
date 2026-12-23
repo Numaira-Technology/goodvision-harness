@@ -17,6 +17,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 import clip_camera
+from passenger_queue import CARPET_Z
 
 PERSON, CASE = 1, 2
 BODY = 14  # the first OpenPose joints: nose to ankles
@@ -58,16 +59,18 @@ def on_mask(joints, mask, depth, reach=6):
 
 
 def floor_gap(index, depth, camera, *, reach=6.0):
-    """How far from z = 0 the camera puts the floor it sees, in metres.
+    """How far from its place the camera puts the floor it sees, in metres.
 
     A pose from another frame tilts or lifts the floor. Only what lies near the
-    floor counts, because counters and kiosks stand on it.
+    floor counts, because counters and kiosks stand on it. The queue has a carpet.
     """
     points = camera.eye + depth[..., None] * camera.rays()
     near = (index == 0) & (depth < reach) & (np.abs(points[..., 2]) < 0.3)
     if near.sum() < 500:
         return None
-    return float(np.percentile(np.abs(points[..., 2][near]), 75))
+    height = points[..., 2][near]
+    off = np.minimum(np.abs(height), np.abs(height - CARPET_Z))
+    return float(np.percentile(off, 75))
 
 
 def faults(index, depth, joints, size):
