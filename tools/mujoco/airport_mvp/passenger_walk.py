@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 FPS = 16
 FRAMES = 65  # 4n + 1, as video diffusion models require.
 SIZE = (480, 832)
+WIDE = {"turn": (960, 544)}
 # The standing arm is almost straight. Walking needs a bent elbow, so the
 # telescopic handle comes out this much further.
 HANDLE_M = 0.06
@@ -41,6 +42,8 @@ START, HEADING = (-75.60, 47.2), 6.0
 VIEWS = {
     "front": ((-75.0, 40.4, 0.66), (-75.45, 44.6, 0.90), 40.0),
     "side": ((-77.1, 40.6, 0.66), (-74.98, 43.99, 0.80), 82.0),
+    # Wide enough for the eight seconds in which the towed take turns and stops.
+    "turn": ((-74.6, 37.6, 0.66), (-73.56, 43.5, 0.91), 33.0),
 }
 # OpenPose body order, which pose-driven video models draw as a stick figure.
 OPENPOSE = (
@@ -375,7 +378,7 @@ def set_camera(scene, view, scale):
     camera.rotation_quaternion = (Vector(target) - Vector(eye)).to_track_quat("-Z", "Y")
     layer = scene.view_layers[0]
     layer.use_pass_z = layer.use_pass_object_index = True
-    size = tuple(round(v * scale) for v in SIZE)
+    size = tuple(round(v * scale) for v in WIDE.get(view, SIZE))
     scene.render.resolution_x, scene.render.resolution_y = size
     return size
 
