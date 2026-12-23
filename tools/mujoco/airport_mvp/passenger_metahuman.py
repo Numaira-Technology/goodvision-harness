@@ -34,6 +34,7 @@ LIMBS = {
 }
 FINGERS = ("index", "middle", "ring", "pinky")
 RELAXED = (12, 22, 12)
+ASIDE = 7  # degrees by which the free arm hangs further out than F's
 # Each finger joint starts opened and closes until the finger touches the bar.
 OPEN, SHUT = (-30, -20, -20), (90, 105, 80)
 FINGER_M = 0.009
@@ -170,6 +171,16 @@ def chain(names, parents, joints, turns, shift):
     return at, done
 
 
+def eye_line(marks):
+    """Angle in degrees by which the eyes lie above the ears."""
+    eyes, ears = (
+        (np.array(marks[f"l_{part}"]) + np.array(marks[f"r_{part}"])) / 2
+        for part in ("eye", "ear")
+    )
+    x, y, z = eyes - ears
+    return math.degrees(math.atan2(z, math.hypot(x, y)))
+
+
 def handle_rise(shoulder, wrist, arm):
     """How much higher the wrist must be for an arm of this length to reach it."""
     gap = shoulder - wrist
@@ -182,8 +193,8 @@ def handle_rise(shoulder, wrist, arm):
 class Follow:
     """The MetaHuman's side of the walk. Mixed into passenger_walk.Walk below."""
 
-    def __init__(self, rig, clip, *, body, lift):
-        self.body, self.lift = body, lift
+    def __init__(self, rig, clip, *, body, lift, skin):
+        self.body, self.lift, self.skin = body, lift, skin
         bones = [b for b in body.data.bones if not b.name.startswith("FACIAL_")]
         self.names = [b.name for b in bones]
         self.parents = {b.name: b.parent.name if b.parent else None for b in bones}
@@ -194,6 +205,8 @@ class Follow:
             for a, b in LIMBS.items()
             for s in "lr"
         }
+        # Epic's rest pose looks up. Bring her eyes and ears level with F's.
+        self.nod = eye_line(self.marks()) - eye_line(self.face_of(rig))
         self.at = None
         self.bar = self.measure_bar(rig)
         self.fit_handle(rig)
@@ -230,6 +243,27 @@ class Follow:
         print("GRIP_MM", gaps, "ANGLES", self.wrapped)
         print(f"HANDLE out by {rise * 1000:.0f} mm more")
 
+    @staticmethod
+    def face_of(rig):
+        from passenger_walk import rig_marks
+
+        parts = rig.users_collection[0].objects
+        face = next(o for o in parts if o.name.startswith("Traveller.surface"))
+        return rig_marks(rig, face)
+
+    def marks(self):
+        from mathutils import Vector
+        from passenger_walk import rig_marks
+
+        marks = rig_marks(self.body, self.skin)
+        for s in "lr":
+            # Only F's bones end where the toes do.
+            ball = self.body.pose.bones[f"ball_{s}"]
+            turned = ball.matrix @ ball.bone.matrix_local.inverted()
+            toe = turned @ (ball.bone.head_local + Vector((0, -0.05, -0.007)))
+            marks[f"{s}_toe"] = self.body.matrix_world @ toe
+        return marks
+
     def ball(self, s):
         name = f"ball_{s}"
         at = self.at[name]
@@ -247,7 +281,7 @@ class Follow:
             turns[name] = part_turn(turned["spine_03"], (i + 1) / len(SPINE))
         # She looks where she is going while her shoulders swing.
         turns["neck_01"] = part_turn(turned["spine_03"], 0.4)
-        turns["head"] = np.eye(3)
+        turns["head"] = spin((1, 0, 0), self.nod)
         for s in "lr":
             for limb in ("thigh", "calf"):
                 name = f"{limb}_{s}"
@@ -257,7 +291,9 @@ class Follow:
             turns[f"ball_{s}"] = turned[f"ball_{s}"]
         for limb in ("upperarm", "lowerarm"):
             name = f"{limb}_l"
-            turns[name] = turn(self.own[name], ahead[name])
+            # Her hips are wider than F's, and would be in the way of the arm.
+            aside = spin((0, 1, 0), -ASIDE)
+            turns[name] = turn(self.own[name], aside @ ahead[name])
         relaxed = dict.fromkeys(FINGERS, RELAXED)
         self.close(turns, "l", turns["lowerarm_l"], relaxed)
         pelvis = np.array(
@@ -487,6 +523,11 @@ def main():
     parser.add_argument(
         "--frames", type=int, nargs="*", default=range(passenger_walk.FRAMES)
     )
+    parser.add_argument("--view", choices=passenger_walk.VIEWS, default="front")
+    parser.add_argument("--joints-only", action="store_true")
+    parser.add_argument(
+        "--drape", type=Path, help="simulate the shirt, or reuse this .npz if it is"
+    )
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     clip = json.loads(args.clip.read_text(encoding="utf-8"))
     out = args.out.resolve()
@@ -496,10 +537,16 @@ def main():
         if obj.parent == rig or obj.find_armature() == rig:
             for part in [obj, *obj.children_recursive]:
                 part.hide_render = True
-    body, meshes = assemble(args.export / "dcc")
-    worn, hair = [], []
-    if (args.export / "worn").is_dir():
-        worn, hair = wear(args.export / "worn", body)
+    if (args.export / "local").is_dir():
+        import metahuman_local
+
+        person = metahuman_local.assemble(args.export / "local", rig)
+        body, meshes, worn, hair, full = person
+    else:
+        body, meshes = assemble(args.export / "dcc")
+        worn, hair = [], []
+        if (args.export / "worn").is_dir():
+            worn, hair = wear(args.export / "worn", body)
     if hair:
         gap = hair_gap(hair, meshes)
         print(f"HAIR within {gap * 1000:.1f} mm of the skin")
@@ -510,12 +557,40 @@ def main():
     lift = max(0, -min(soles, default=0))
     print(f"METAHUMAN {len(meshes)} meshes, {len(worn)} worn, raised {lift:.3f} m")
     body.parent = rig
-    made = []
+    skin = next(m for m in meshes if m.name.startswith("head_lod0_mesh"))
+    made, hung = [], {}
 
     class Walk(Follow, passenger_walk.Walk):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
+        def __init__(self, *given, **kwargs):
+            super().__init__(*given, **kwargs)
             made.append(self)
+            print(f"HEAD down by {self.nod:.1f} degrees")
+            if args.drape and not args.joints_only:
+                hung.update(self.dress())
+
+        def dress(self):
+            from metahuman_drape import drape, lift_off, solid
+
+            shirt = next(m for m in worn if m.name.startswith("Shirt"))
+            lift_off(shirt, full, body.data.bones["neck_01"].head_local)
+            torso = solid(full, body, 0.70)
+            path = args.drape.resolve()
+            frames = [*args.frames]
+            fps = passenger_walk.FPS
+            done = drape(self, shirt, [torso], frames, fps, path)
+            bpy.data.objects.remove(torso)
+            for modifier in [*shirt.modifiers]:
+                shirt.modifiers.remove(modifier)
+            shirt.modifiers.new("Smooth", "SUBSURF").render_levels = 1
+            self.shirt = shirt
+            return done
+
+        def pose(self, t):
+            super().pose(t)
+            at = hung.get(round(t * passenger_walk.FPS))
+            if at is not None:
+                self.shirt.data.vertices.foreach_set("co", at.ravel())
+                self.shirt.data.update()
 
     passenger_walk.perform(
         clip,
@@ -523,7 +598,9 @@ def main():
         args.samples,
         args.scale,
         args.frames,
-        walker=functools.partial(Walk, body=body, lift=lift),
+        args.view,
+        args.joints_only,
+        walker=functools.partial(Walk, body=body, lift=lift, skin=skin),
     )
     walk = made[0]
     print(f"JOINTS_MM {walk.miss() * 1000:.2f}")

@@ -59,6 +59,7 @@ NEEDS = {
     "Exporter": "run_asset_export_task",
     "FbxExportOption": "bake_material_inputs collision level_of_detail",
     "FbxMaterialBakeMode": "USE_MESH_DATA",
+    "ChaosClothAsset": "",
     "ChaosOutfitAsset": "",
     "LinearColor": "a b g r",
     "MaterialEditingLibrary": "get_material_instance_texture_parameter_value "
@@ -495,6 +496,10 @@ def local(spec, out):
                 f"{GROOMS}/GroomMesh/SKM_Groom_Head_Legacy01"
             ),
         }
+        # Fitting drops the skin weights. The size it started from still has them.
+        for i, size in enumerate(unreal.ObjectIterator(unreal.ChaosClothAsset)):
+            if "/Clothing/" in size.get_path_name():
+                meshes[f"size_{i}"] = size
         materials = {}
         for name, mesh in meshes.items():
             if not dump.dump_mesh(mesh, str(folder / f"{name}.safetensors")):

@@ -371,7 +371,8 @@ def rig_marks(rig, face):
 def split(rig):
     """Everything the passenger wears, and the case standing beside her."""
     objects = rig.users_collection[0].objects
-    worn = {o for o in objects if o.parent == rig or o.find_armature() == rig}
+    # A character that took over the walk lives in a collection of its own.
+    worn = {*rig.children, *(o for o in objects if o.find_armature() == rig)}
     worn |= {c for o in worn for c in o.children_recursive}
     # The case is a set of loose roots around the standing passenger.
     case = [o for o in objects if o not in worn and o != rig and o.type == "MESH"]

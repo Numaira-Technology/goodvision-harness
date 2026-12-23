@@ -5,6 +5,7 @@ import os
 import runpy
 import struct
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +14,9 @@ import pytest
 SOURCE = Path(__file__).parents[1] / "tools/mujoco/airport_mvp"
 person = runpy.run_path(str(SOURCE / "passenger_metahuman.py"))
 export = runpy.run_path(str(SOURCE / "metahuman_export.py"))
+sys.path.insert(0, str(SOURCE))
+local = runpy.run_path(str(SOURCE / "metahuman_local.py"))
+drape = runpy.run_path(str(SOURCE / "metahuman_drape.py"))
 
 
 def install(root, version, folder=""):
@@ -182,6 +186,110 @@ def test_handle_comes_out_only_as_far_as_the_arm_needs():
     assert person["handle_rise"](shoulder, wrist, 0.7) == 0
     with pytest.raises(ValueError, match="too far to the side"):
         person["handle_rise"](shoulder, wrist, 0.15)
+
+
+def test_safetensors_come_back_as_written(tmp_path):
+    points = np.arange(6, dtype="<f4").reshape(2, 3)
+    counts = np.array([[7]], "<u2")
+    header = {
+        "__metadata__": {"bones": "root pelvis"},
+        "points": {"dtype": "F32", "shape": [2, 3], "data_offsets": [0, 24]},
+        "counts": {"dtype": "U16", "shape": [1, 1], "data_offsets": [24, 26]},
+    }
+    text = json.dumps(header).encode()
+    path = tmp_path / "a.safetensors"
+    path.write_bytes(
+        struct.pack("<Q", len(text)) + text + points.tobytes() + counts.tobytes()
+    )
+    tensors, meta = local["read_safetensors"](path)
+    assert (tensors["points"] == points).all()
+    assert tensors["counts"].tolist() == [[7]]
+    assert meta["bones"].split() == ["root", "pelvis"]
+
+
+def test_face_bones_fall_back_to_the_nearest_kept_bone():
+    names = ["Root", "neck_01", "head", "FACIAL_C_Root", "FACIAL_L_Eye"]
+    kept = local["keep_bones"](names, [-1, 0, 1, 2, 3], {"neck_01", "head"})
+    assert kept == [None, "neck_01", "head", "head", "head"]
+
+
+def test_welding_joins_the_two_sides_of_a_seam():
+    points = np.array([[0, 0, 0], [1, 0, 0], [0, 0, 1e-9], [0, 1, 0]], float)
+    first, joined = local["weld"](points)
+    assert len(first) == 3
+    assert joined[0] == joined[2]
+    assert np.allclose(points[first][joined], points, atol=1e-6)
+
+
+def test_hair_moves_with_the_head_it_was_groomed_on():
+    rng = np.random.default_rng(1)
+    head = rng.normal(size=(80, 3)) * 0.1
+    move = local["warp"](head, head * (1.1, 0.9, 1) + (0, 0.02, 0.03))
+    # An affine change must carry over exactly, also away from the head.
+    far = rng.normal(size=(50, 3)) * 0.3
+    assert np.allclose(move(far), far * (1.1, 0.9, 1) + (0, 0.02, 0.03), atol=1e-6)
+    dent = head.copy()
+    dent[0] += 0.01
+    assert np.allclose(local["warp"](head, dent)(head), dent, atol=1e-6)
+
+
+def test_body_texture_is_read_from_any_udim_tile():
+    picture = np.arange(16).reshape(4, 4, 1)
+    uv = np.array([[0.1, 0.1], [0.6, 0.9]])
+    here = local["look_up"](picture, uv)
+    assert here.ravel().tolist() == [0, 14]
+    assert (local["look_up"](picture, uv + np.array([1, 0])) == here).all()
+
+
+def leg_joints(hip, thigh, calf, spread=0.0):
+    joints = {}
+    for s, side in (("l", 1), ("r", -1)):
+        x = side * hip
+        joints[f"thigh_{s}"] = np.array([x, 0, thigh + calf])
+        joints[f"calf_{s}"] = np.array([x + side * spread, 0, calf])
+        joints[f"foot_{s}"] = np.array([x + 2 * side * spread, 0, 0.0])
+    return joints
+
+
+def test_refitted_trousers_keep_their_joints_and_grow_with_the_hips():
+    old, new = leg_joints(0.10, 0.34, 0.38), leg_joints(0.12, 0.42, 0.40, 0.03)
+    bones = local["LOWER"]
+    refit = local["refit"]
+    for bone, joint in (("thigh_l", "calf_l"), ("calf_l", "calf_l")):
+        weights = np.eye(len(bones))[[bones.index(bone)]]
+        assert np.allclose(refit(old[joint][None], weights, old, new), new[joint])
+    weights = np.eye(len(bones))[[bones.index("calf_r")]]
+    aside = old["calf_r"] + (0, -0.05, 0)
+    moved = refit(aside[None], weights, old, new) - new["calf_r"]
+    assert np.allclose(moved, (0, -0.06, 0))
+
+
+def test_shirt_settles_before_the_first_video_frame():
+    plan = drape["schedule"](8, 10, 16)
+    assert [frame for *_, frame in plan if frame is not None] == [8, 9, 10]
+    times = np.array([time for time, *_ in plan])
+    assert np.allclose(np.diff(times), 1 / 16 / drape["STEPS"])
+    shares = [share for _, share, _ in plan]
+    assert shares[0] == 0
+    assert shares == sorted(shares)
+    settled = [frame is None for _, share, frame in plan if share == 1]
+    assert sum(settled) >= drape["SETTLE"]
+
+
+def test_only_the_collar_is_pinned():
+    neck = (0, 0, 1.4)
+    points = [(0.08, 0, 1.38), (0.2, 0, 1.36), (0.08, 0, 1.2)]
+    assert drape["collar"](points, neck).tolist() == [1, 0, 0]
+
+
+def test_eye_line_rises_when_the_face_tilts_back():
+    level = {"l_eye": (0.03, -0.1, 1.5), "r_eye": (-0.03, -0.1, 1.5)}
+    level |= {"l_ear": (0.07, 0, 1.5), "r_ear": (-0.07, 0, 1.5)}
+    assert person["eye_line"](level) == pytest.approx(0)
+    # The nod that takes 8 degrees away again is the one Follow applies.
+    back = person["spin"]((1, 0, 0), -8)
+    tilted = {k: back @ np.array(v) for k, v in level.items()}
+    assert person["eye_line"](tilted) == pytest.approx(8)
 
 
 NEEDS = {"BLENDER", "F_PHONE", "F_WALK", "BLENDER_USER_RESOURCES"}

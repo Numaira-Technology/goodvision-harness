@@ -4,5 +4,5 @@
   "preset": "Aera",
   "body": {"Height": 163},
   "wardrobe": {"Hair": "WI_Hair_L_Straight", "Outfits": "WI_DefaultGarment"},
-  "options": {"Hair": {"Melanin": 1.0}, "Outfits": {"PrimaryColorShirt": [0.305, 0.366, 0.25, 1]}}
+  "options": {"Hair": {"Melanin": 0.95}, "Outfits": {"PrimaryColorShirt": [0.305, 0.366, 0.25, 1]}}
 }
