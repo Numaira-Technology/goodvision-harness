@@ -106,13 +106,13 @@ def test_crop_follows_an_approaching_passenger():
     step = 6 * np.sin(np.arange(65))
     boxes = np.stack([340 - tall * 0.2, 640 - tall / 2, 340 + tall * 0.2], axis=1)
     boxes = np.column_stack([boxes, 640 + tall / 2 + step])
-    windows = repaint["follow_windows"](boxes, (720, 1248))
+    heads = np.stack([np.full(65, 340.0), boxes[:, 1] + tall / 16], axis=1)
+    windows = repaint["follow_windows"](boxes, heads)
     assert np.all(windows[:, :2] <= boxes[:, :2])
     assert np.all(windows[:, 2:] >= boxes[:, 2:])
-    assert windows.min() >= 0 and windows[:, 3].max() <= 1248
     shape = (windows[:, 2] - windows[:, 0]) / (windows[:, 3] - windows[:, 1])
     np.testing.assert_allclose(shape, 480 / 832)
-    # The hall must not shake with her steps.
+    # Only the head may move the crop; the hall must not shake with her steps.
     assert np.abs(np.diff(windows, 2, axis=0)).max() < 3
 
 
