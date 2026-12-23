@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 # but holds 2.25 times the pixels: in 8 GB it needs --longest 33.
 CROPS = {832: (480, 832), 1248: (720, 1248)}
 ASPECT = 480 / 832
-PERSON = 1
+PERSON, CASE = 1, 2
 # Crop pixels generated beyond the old silhouette. With 10 the sweater grew a
 # halo of wool. The seam must fade out inside this band, or the old passenger
 # shows through.
@@ -535,6 +535,8 @@ def restore(frames, work, out, feather=FEATHER):
         weight = np.pad(weight, 1)
         shifted = tuple(v + 1 for v in back)
         alpha = resample(weight, shifted, (w, h))[..., None]
+        # The generated band around the body also covers the handle and the shell.
+        alpha[index == CASE] = 0
         fresh = resample(image, back, (w, h))
         save_png(folder / f"{i:04d}.png", colour * (1 - alpha) + fresh * alpha)
     print("RESTORED", len(painted), "frames")

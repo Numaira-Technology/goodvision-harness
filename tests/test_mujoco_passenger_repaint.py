@@ -195,6 +195,25 @@ def test_crop_follows_a_passenger_who_starts_turns_and_stops():
         repaint["follow_windows"](boxes, (1440, 816))
 
 
+def test_case_in_front_of_the_body_stays_rendered(tmp_path, monkeypatch):
+    """The generated band around the body used to cover the handle and the shell."""
+    index = np.zeros((64, 64), int)
+    index[10:54, 20:40] = repaint["PERSON"]
+    index[30:54, 34:46] = repaint["CASE"]
+    colour = np.full((64, 64, 3), 100.0)
+    saved = []
+    inside = repaint["restore"].__globals__
+    monkeypatch.setitem(inside, "layers", lambda *_: (colour, index, None))
+    monkeypatch.setitem(inside, "save_png", lambda _, image: saved.append(image))
+    mask = np.zeros((1, 64, 64), bool)
+    mask[0, 4:60, 12:48] = True
+    np.savez(tmp_path / "control.npz", mask=mask, windows=[[0, 0, 64, 64]])
+    np.savez(tmp_path / "painted.npz", frames=np.full((1, 64, 64, 3), 200, "u1"))
+    repaint["restore"](Path("frames"), tmp_path, tmp_path, feather=26)
+    assert np.all(saved[0][index == repaint["CASE"]] == 100)
+    assert np.all(saved[0][12:28, 22:32] == 200)
+
+
 def test_long_clip_is_painted_as_a_relay():
     assert repaint["relay"](65, 65) == [(0, 65)]
     assert repaint["relay"](129, 65) == [(0, 65), (64, 129)]
