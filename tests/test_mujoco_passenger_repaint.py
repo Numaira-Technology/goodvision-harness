@@ -192,6 +192,22 @@ def test_depth_control_shows_which_way_the_face_points():
     assert grey[254, 50] - grey[254, 40] < 6
 
 
+def test_crop_follows_a_passenger_who_starts_turns_and_stops():
+    """One curve for the whole clip left her out of the first frames."""
+    t = np.arange(145)
+    x = 285 + 7.5 * np.clip(t - 60, 0, 60)
+    y = 430 + 0.5 * np.clip(t - 10, 0, 80)
+    tall = 250 + 3 * np.clip(t - 10, 0, 80)
+    boxes = np.stack([x - tall / 5, y - tall / 2, x + tall / 5, y + tall / 2], axis=1)
+    windows = repaint["follow_windows"](boxes, (1440, 816))
+    assert np.all(windows[:, :2] <= boxes[:, :2] + 1)
+    assert np.all(windows[:, 2:] >= boxes[:, 2:] - 1)
+    assert ((boxes - windows)[:, 3] > -0.25 * tall).all()
+    boxes[70, 0] = 0
+    with pytest.raises(ValueError, match="Frame 70"):
+        repaint["follow_windows"](boxes, (1440, 816))
+
+
 def test_long_clip_is_painted_as_a_relay():
     assert repaint["relay"](65, 65) == [(0, 65)]
     assert repaint["relay"](129, 65) == [(0, 65), (64, 129)]

@@ -52,6 +52,22 @@ NEGATIVE = (
 )
 
 
+def glide(values, reach=32):
+    """Smooth a track with a parabola fitted around each frame.
+
+    One curve for the whole clip lost a passenger who starts, turns and stops.
+    A plain moving average would cut the corner and lag at both ends.
+    """
+    values = np.asarray(values, float)
+    t = np.arange(len(values))
+    out = np.empty_like(values)
+    for i in t:
+        near = np.abs(t - i) < reach
+        weight = np.cos((t[near] - i) * np.pi / 2 / reach)
+        out[i] = np.polyfit(t[near] - i, values[near], 2, w=weight)[-1]
+    return out
+
+
 def follow_windows(boxes, size, *, margin=1.18):
     """Crop windows that hold the passenger at one steady size and centre.
 
@@ -61,29 +77,27 @@ def follow_windows(boxes, size, *, margin=1.18):
     """
     boxes = np.asarray(boxes, float)
     width, height = size
-    t = np.linspace(-1, 1, len(boxes))
-    aspect = ASPECT
-    tall = boxes[:, 3] - boxes[:, 1]
-    wide = (boxes[:, 2] - boxes[:, 0]) / aspect
-    need = np.maximum(tall, wide) * margin
-    # Fit the reciprocal: apparent size grows as one over the distance.
-    fit = 1 / np.polyval(np.polyfit(t, 1 / need, 3), t)
-    fit = np.minimum(fit * max(1, (need / margin * 1.04 / fit).max()), height)
-    centre = [
-        np.polyval(np.polyfit(t, (boxes[:, i] + boxes[:, i + 2]) / 2, 3), t)
-        for i in (0, 1)
-    ]
-    half_w, half_h = fit * aspect / 2, fit / 2
-    x = np.clip(centre[0], half_w, width - half_w)
-    y = np.clip(centre[1], half_h, height - half_h)
+    x, y = (glide((boxes[:, i] + boxes[:, i + 2]) / 2) for i in (0, 1))
+    wide = 2 * np.maximum(boxes[:, 2] - x, x - boxes[:, 0]) / ASPECT
+    tall = 2 * np.maximum(boxes[:, 3] - y, y - boxes[:, 1])
+    need = np.maximum(tall, wide)
+    fit = glide(need * margin)
+    fit = np.minimum(fit * max(1, (need * 1.04 / fit).max()), height)
+    half_w, half_h = fit * ASPECT / 2, fit / 2
+    x = np.clip(x, half_w, width - half_w)
+    y = np.clip(y, half_h, height - half_h)
     windows = np.stack([x - half_w, y - half_h, x + half_w, y + half_h], axis=1)
     # A window that reaches the edge of the frame stops dead. Averaging eases it
     # in, and an average of windows inside the frame is itself inside.
     kernel = np.hanning(17)[1:-1]
     padded = np.pad(windows, [(7, 7), (0, 0)], mode="edge")
-    return np.stack(
+    windows = np.stack(
         [np.convolve(c, kernel / kernel.sum(), mode="valid") for c in padded.T], axis=1
     )
+    out = np.maximum(windows[:, :2] - boxes[:, :2], boxes[:, 2:] - windows[:, 2:])
+    if out.max() > 1:
+        raise ValueError(f"Frame {out.max(axis=1).argmax()} leaves the crop window")
+    return windows
 
 
 def resample(image, window, size):
