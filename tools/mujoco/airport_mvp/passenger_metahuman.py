@@ -2,7 +2,7 @@
 
     export BLENDER_USER_RESOURCES=...   # has "MetaHuman for Blender" enabled
     blender -b F-phone.blend --python passenger_metahuman.py -- CLIP.json EXPORT \\
-        --out FRAMES
+        --out FRAMES --drape SHIRT.npz
 
 EXPORT is the folder metahuman_export.py wrote. The frames match those of
 passenger_walk.py, so passenger_repaint.py takes them unchanged.
