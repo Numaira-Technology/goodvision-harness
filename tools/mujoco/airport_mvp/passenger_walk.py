@@ -36,7 +36,17 @@ LIMBS = {
 }
 # The stone aisle east of the F queue, coming towards the robot.
 START, HEADING = (-75.60, 47.2), 6.0
-EYE, TARGET, FOVY = (-75.0, 40.4, 0.66), (-75.45, 44.6, 0.90), 40.0
+# Eye, target and vertical field of view in degrees. "front" fills the frame at
+# the end. "side" is close to the robot's own wide lens, from beside the queue.
+VIEWS = {
+    "front": ((-75.0, 40.4, 0.66), (-75.45, 44.6, 0.90), 40.0),
+    "side": ((-77.1, 40.6, 0.66), (-74.98, 43.99, 0.80), 82.0),
+}
+# OpenPose body order, which pose-driven video models draw as a stick figure.
+OPENPOSE = (
+    "nose neck r_shoulder r_elbow r_wrist l_shoulder l_elbow l_wrist r_hip r_knee "
+    "r_ankle l_hip l_knee l_ankle r_eye l_eye r_ear l_ear r_toe r_heel l_toe l_heel"
+).split()
 
 
 def sample(clip, t):
@@ -274,19 +284,117 @@ def slip(walk, seconds=2.4, rate=60):
     return float(np.percentile(speeds, 95)), len(speeds)
 
 
-def raise_handle(case):
+def project(points, eye, target, fovy, size):
+    """Pixel x, y and depth in metres of world points for a level camera."""
+    eye, target = np.asarray(eye, float), np.asarray(target, float)
+    ahead = target - eye
+    ahead /= np.linalg.norm(ahead)
+    right = np.cross(ahead, (0, 0, 1))
+    right /= np.linalg.norm(right)
+    axes = np.stack([right, np.cross(ahead, right), ahead])
+    x, y, z = axes @ (np.asarray(points, float) - eye).T
+    focal = size[1] / 2 / math.tan(math.radians(fovy) / 2)
+    return np.stack([size[0] / 2 + focal * x / z, size[1] / 2 + focal * y / z, z], 1)
+
+
+def head_marks(points, head):
+    """Nose, eyes and ears of a face looking along -Y, relative to the head joint."""
+    p = np.asarray(points, float) - head
+    middle = p[np.abs(p[:, 0]) < 0.015]
+    nose = middle[middle[:, 1].argmin()]
+    skull = p[np.abs(p[:, 2] - nose[2] - 0.02) < 0.02]
+    half = np.abs(skull[:, 0]).max() * 0.92
+    eyes = nose + np.array([0, 0.022, 0.036])
+    marks = {"nose": nose}
+    for s, k in (("r", -1), ("l", 1)):
+        marks[f"{s}_eye"] = eyes + np.array([k * 0.031, 0, 0])
+        marks[f"{s}_ear"] = np.array([k * half, nose[1] * 0.12, nose[2] + 0.02])
+    return marks
+
+
+def raise_handle(case, lift=HANDLE_M):
     for obj in case:
         kind = obj.name.split(".")[0]
         if kind == "Rail":
-            obj.location.z += HANDLE_M / 2
-            obj.scale.z *= 1 + HANDLE_M / obj.dimensions.z
+            obj.location.z += lift / 2
+            obj.scale.z *= 1 + lift / obj.dimensions.z
         elif kind in ("Handle", "RailFerrule"):
-            obj.location.z += HANDLE_M
+            obj.location.z += lift
         elif kind == "RailStage":
-            obj.location.z += HANDLE_M / 2
+            obj.location.z += lift / 2
 
 
-def perform(clip, out, samples, scale, frames):
+def rig_marks(rig):
+    """World positions of the OpenPose points on this rig as currently posed."""
+    bones, world = rig.pose.bones, rig.matrix_world
+    marks = {"neck": bones["neck_01"].head}
+    for s in "lr":
+        marks |= {
+            f"{s}_{joint}": bones[f"{bone}_{s}"].head
+            for joint, bone in (
+                ("shoulder", "upperarm"),
+                ("elbow", "lowerarm"),
+                ("wrist", "hand"),
+                ("hip", "thigh"),
+                ("knee", "calf"),
+                ("ankle", "foot"),
+            )
+        }
+        marks[f"{s}_toe"] = bones[f"ball_{s}"].tail
+        foot = bones[f"foot_{s}"]
+        marks[f"{s}_heel"] = (
+            foot.matrix
+            @ foot.bone.matrix_local.inverted()
+            @ (foot.bone.head_local + type(foot.head)((0, 0.045, -0.075)))
+        )
+    return {k: world @ v for k, v in marks.items()}
+
+
+def split(rig):
+    """Everything the passenger wears, and the case standing beside her."""
+    objects = rig.users_collection[0].objects
+    worn = {o for o in objects if o.parent == rig or o.find_armature() == rig}
+    worn |= {c for o in worn for c in o.children_recursive}
+    # The case is a set of loose roots around the standing passenger.
+    case = [o for o in objects if o not in worn and o != rig and o.type == "MESH"]
+    return worn, case
+
+
+def set_camera(scene, view, scale):
+    """Fix the camera and the passes. Returns the image size in pixels."""
+    from mathutils import Vector
+
+    eye, target, fovy = VIEWS[view]
+    camera = scene.camera
+    camera.data.sensor_fit = "VERTICAL"
+    camera.data.sensor_height = 24
+    camera.data.lens = 12 / math.tan(math.radians(fovy) / 2)
+    camera.data.dof.use_dof = False
+    camera.location = eye
+    camera.rotation_mode = "QUATERNION"
+    camera.rotation_quaternion = (Vector(target) - Vector(eye)).to_track_quat("-Z", "Y")
+    layer = scene.view_layers[0]
+    layer.use_pass_z = layer.use_pass_object_index = True
+    size = tuple(round(v * scale) for v in SIZE)
+    scene.render.resolution_x, scene.render.resolution_y = size
+    return size
+
+
+def shoot(scene, out, i):
+    """Render one frame to a multilayer EXR and a display-ready PNG."""
+    import bpy
+
+    settings = scene.render.image_settings
+    settings.media_type = "MULTI_LAYER_IMAGE"
+    settings.file_format = "OPEN_EXR_MULTILAYER"
+    scene.render.filepath = str(out / f"{i:04d}.exr")
+    bpy.ops.render.render(write_still=True)
+    settings.media_type = "IMAGE"
+    settings.file_format = "PNG"
+    bpy.data.images["Render Result"].save_render(str(out / f"{i:04d}.png"), scene=scene)
+
+
+def perform(clip, out, samples, scale, frames, view, joints_only):
     import bpy
     from mathutils import Matrix, Vector
     from passenger_fit import pose
@@ -296,11 +404,7 @@ def perform(clip, out, samples, scale, frames):
     rig = scene.objects["Traveller"]
     pose(rig, "stand")
     bpy.context.view_layer.update()
-    worn = {o for o in scene.objects if o.parent == rig or o.find_armature() == rig}
-    worn |= {c for o in worn for c in o.children_recursive}
-    # The case is a set of loose roots around the standing passenger.
-    case = [o for o in rig.users_collection[0].objects if o not in worn and o != rig]
-    case = [o for o in case if o.type == "MESH"]
+    worn, case = split(rig)
     raise_handle(case)
     bpy.context.view_layer.update()
     # Skinned parts are not children of the rig either. Left behind, the body
@@ -315,37 +419,38 @@ def perform(clip, out, samples, scale, frames):
     speed = walk.travel[-1] / walk.period
     worst, planted = slip(walk)
     print(f"SPEED {speed:.2f} m/s SLIP {worst:.3f} m/s over {planted} planted samples")
+    face = next(o for o in worn if o.name.startswith("Traveller.surface"))
+    skull = rig.data.bones["head"].head_local
+    near = [v.co for v in face.data.vertices if v.co.z > skull.z - 0.03]
+    offsets = head_marks(near, skull)
+    eye, target, fovy = VIEWS[view]
+    joints = {}
     yaw = math.radians(HEADING)
     ahead = Vector((math.sin(yaw), -math.cos(yaw), 0))
-    camera = scene.camera
-    camera.data.sensor_fit = "VERTICAL"
-    camera.data.sensor_height = 24
-    camera.data.lens = 12 / math.tan(math.radians(FOVY) / 2)
-    camera.data.dof.use_dof = False
-    camera.location = EYE
-    camera.rotation_mode = "QUATERNION"
-    camera.rotation_quaternion = (Vector(TARGET) - Vector(EYE)).to_track_quat("-Z", "Y")
-    layer = scene.view_layers[0]
-    layer.use_pass_z = layer.use_pass_object_index = True
-    settings = scene.render.image_settings
-    scene.render.resolution_x, scene.render.resolution_y = (
-        round(v * scale) for v in SIZE
-    )
+    size = set_camera(scene, view, scale)
     for i in frames:
         t = i / FPS
         walk.pose(t)
         rig.matrix_world = Matrix.Translation(
             Vector((*START, 0)) + ahead * walk.travelled(t)
         ) @ Matrix.Rotation(yaw, 4, "Z")
-        settings.media_type = "MULTI_LAYER_IMAGE"
-        settings.file_format = "OPEN_EXR_MULTILAYER"
-        scene.render.filepath = str(out / f"{i:04d}.exr")
-        bpy.ops.render.render(write_still=True)
-        settings.media_type = "IMAGE"
-        settings.file_format = "PNG"
-        bpy.data.images["Render Result"].save_render(
-            str(out / f"{i:04d}.png"), scene=scene
-        )
+        bpy.context.view_layer.update()
+        marks = rig_marks(rig)
+        head = rig.pose.bones["head"]
+        turn = rig.matrix_world @ head.matrix @ head.bone.matrix_local.inverted()
+        marks |= {k: turn @ (skull + Vector(v)) for k, v in offsets.items()}
+        at = project([marks[k] for k in OPENPOSE], eye, target, fovy, size)
+        joints[f"{i:04d}"] = at.round(3).tolist()
+        if joints_only:
+            continue
+        shoot(scene, out, i)
+    save_joints(out / "joints.json", size, joints)
+
+
+def save_joints(path, size, frames):
+    """x and y in pixels from the top left, then depth in metres, per joint."""
+    data = {"size": size, "fps": FPS, "names": OPENPOSE, "frames": frames}
+    path.write_text(json.dumps(data), encoding="utf-8")
 
 
 def main():
@@ -356,6 +461,8 @@ def main():
     parser.add_argument("--samples", type=int, default=12)
     parser.add_argument("--scale", type=float, default=1.5)
     parser.add_argument("--frames", type=int, nargs="*", default=range(FRAMES))
+    parser.add_argument("--view", choices=VIEWS, default="front")
+    parser.add_argument("--joints-only", action="store_true")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     if args.fbx:
         extract(args.fbx.resolve(), args.clip.resolve())
@@ -368,6 +475,8 @@ def main():
         args.samples,
         args.scale,
         args.frames,
+        args.view,
+        args.joints_only,
     )
 
 
