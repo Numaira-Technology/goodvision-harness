@@ -10,6 +10,7 @@ import pytest
 SOURCE = Path(__file__).parents[1] / "tools/mujoco/airport_mvp"
 sys.path.insert(0, str(SOURCE))
 clip_camera = importlib.import_module("clip_camera")
+passenger_clip = importlib.import_module("passenger_clip")
 camera_track = importlib.import_module("camera_track")
 
 
@@ -98,3 +99,14 @@ def test_cameras_survive_the_file_and_a_bad_one_does_not(tmp_path):
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ValueError, match="0003"):
         clip_camera.load(tmp_path)
+
+
+def test_a_camera_from_the_next_frame_is_caught():
+    where, turn = clip_camera.ride(trace(), 1, 5, 16, (0, 0), 0)
+    now, then = (clip_camera.mounted(where[i], turn[i], 90, (320, 180)) for i in (2, 3))
+    fall = now.rays()[..., 2]
+    with np.errstate(divide="ignore"):
+        depth = np.where(fall < 0, -now.eye[2] / fall, 1e10)
+    index = np.zeros(depth.shape)
+    assert passenger_clip.floor_gap(index, depth, now) < 1e-6
+    assert passenger_clip.floor_gap(index, depth, then) > 0.002

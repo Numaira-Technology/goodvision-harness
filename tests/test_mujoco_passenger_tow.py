@@ -327,6 +327,14 @@ def test_a_sound_frame_has_no_faults():
     assert passenger_clip.faults(*rendered_frame()) == []
 
 
+def test_joints_behind_a_post_are_no_fault_but_beside_the_body_are():
+    index, depth, joints, size = rendered_frame()
+    index[60:140, 30:68], depth[60:140, 30:68] = 0, 3.0
+    assert passenger_clip.faults(index, depth, joints, size) == []
+    depth[60:140, 30:68] = 9.0
+    assert "joints" in passenger_clip.faults(index, depth, joints, size)[0]
+
+
 @pytest.mark.parametrize(
     ("spoil", "message"),
     [

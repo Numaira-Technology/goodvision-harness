@@ -146,6 +146,28 @@ def soft_edge(mask, radius):
     return weight / radius
 
 
+def in_front(index, depth, reach, *, gap=0.1):
+    """Pixels of anything that hides part of the passenger, up to `reach` away.
+
+    The generated band around the body runs over a post or a kiosk in front of
+    her. The floor beside a shoe is nearer than the shoe too, but by less than
+    `gap` metres.
+    """
+    body = np.where(index == PERSON, depth, np.inf)
+    for axis in (0, 1):
+        near = np.pad(body, [(reach, reach)] * 2, constant_values=np.inf)
+        near = near[:, reach:-reach] if axis == 0 else near[reach:-reach]
+        near = np.lib.stride_tricks.sliding_window_view(near, 2 * reach + 1, axis)
+        body = near.min(axis=-1)
+    return (index != PERSON) & np.isfinite(body) & (depth < body - gap)
+
+
+def kept(index, depth, window):
+    """Pixels that stay as rendered even inside the generated band."""
+    band = SPREAD * (window[3] - window[1]) / 832  # In pixels of the full frame.
+    return (index == CASE) | in_front(index, depth, int(np.ceil(2 * band)) + 1)
+
+
 def near_depth(depth, mask):
     """Closer is brighter, as in the depth maps VACE was trained with.
 
@@ -525,7 +547,7 @@ def restore(frames, work, out, feather=FEATHER):
     folder = out / "full"
     folder.mkdir(exist_ok=True)
     for i, image in enumerate(painted):
-        colour, index, _ = layers(frames, i)
+        colour, index, depth = layers(frames, i)
         h, w = index.shape
         x0, y0, x1, y1 = data["windows"][i]
         # Where the full frame falls inside the crop, in crop pixels.
@@ -537,7 +559,7 @@ def restore(frames, work, out, feather=FEATHER):
         shifted = tuple(v + 1 for v in back)
         alpha = resample(weight, shifted, (w, h))[..., None]
         # The generated band around the body also covers the handle and the shell.
-        alpha[index == CASE] = 0
+        alpha[kept(index, depth, data["windows"][i])] = 0
         fresh = resample(image, back, (w, h))
         save_png(folder / f"{i:04d}.png", colour * (1 - alpha) + fresh * alpha)
     print("RESTORED", len(painted), "frames")

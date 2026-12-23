@@ -3,15 +3,20 @@
     BLENDER_PYTHON passenger_clip.py CLIP --frames 65
 
 Needs OpenImageIO, which Blender's own Python has. Run it with that Python and
--I: the clip folders are data. The repaint reads three things that can drift
-apart without an error: the picture, the object index and the 2D joints.
+-I: the clip folders are data. The repaint reads four things that can drift
+apart without an error: the picture, the object index, the 2D joints and the
+camera. Clips from before camera.json are checked without it.
 """
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).parent))
+import clip_camera
 
 PERSON, CASE = 1, 2
 BODY = 14  # the first OpenPose joints: nose to ankles
@@ -34,19 +39,35 @@ def layers(path):
     return found
 
 
-def on_mask(joints, mask, reach=6):
+def on_mask(joints, mask, depth, reach=6):
     """Share of the joints inside the picture that lie on the mask.
 
-    A joint may be `reach` pixels off: wrists and ankles are thin.
+    A joint may be `reach` pixels off: wrists and ankles are thin. One behind
+    something else in the hall says nothing either way.
     """
     h, w = mask.shape
     hits = []
-    for x, y, _ in joints:
+    for x, y, far in joints:
         if 0 <= x < w and 0 <= y < h:
             x, y = int(x), int(y)
-            near = mask[max(y - reach, 0) : y + reach + 1, max(x - reach, 0) :]
-            hits.append(bool(near[:, : min(x, reach) + reach + 1].any()))
+            rows = slice(max(y - reach, 0), y + reach + 1)
+            near = mask[rows, max(x - reach, 0) : x + reach + 1].any()
+            if near or depth[y, x] > far - 0.15:
+                hits.append(bool(near))
     return float(np.mean(hits)) if hits else 0.0
+
+
+def floor_gap(index, depth, camera, *, reach=6.0):
+    """How far from z = 0 the camera puts the floor it sees, in metres.
+
+    A pose from another frame tilts or lifts the floor. Only what lies near the
+    floor counts, because counters and kiosks stand on it.
+    """
+    points = camera.eye + depth[..., None] * camera.rays()
+    near = (index == 0) & (depth < reach) & (np.abs(points[..., 2]) < 0.3)
+    if near.sum() < 500:
+        return None
+    return float(np.percentile(np.abs(points[..., 2][near]), 75))
 
 
 def faults(index, depth, joints, size):
@@ -64,7 +85,7 @@ def faults(index, depth, joints, size):
     if seen.any() and not (0.3 < depth[seen].min() and depth[seen].max() < 40):
         wrong.append("depth on the passenger is out of range")
     # The case may stand in front of a leg, so it counts as cover.
-    share = on_mask(joints[:BODY], seen)
+    share = on_mask(joints[:BODY], seen, depth)
     if share < 0.9:
         wrong.append(f"{share:.0%} of the joints lie on the passenger")
     return wrong
@@ -83,6 +104,11 @@ def check(folder, frames, step=1):
         wrong.append(f"joints for {len(record['frames'])} frames, expected {frames}")
     if wrong:
         return wrong
+    cameras = {}
+    if (folder / clip_camera.NAME).is_file():
+        cameras = clip_camera.load(folder)
+        if sorted(cameras) != keys:
+            return [f"cameras for {len(cameras)} frames, expected {frames}"]
     for key in keys[::step]:
         got = layers(folder / f"{key}.exr")
         missing = {"Depth.Z", "Object Index.X"} - set(got)
@@ -91,6 +117,10 @@ def check(folder, frames, step=1):
         joints = record["frames"][key]
         bad = faults(got["Object Index.X"], got["Depth.Z"], joints, record["size"])
         wrong += [f"{key}: {b}" for b in bad]
+        if key in cameras:
+            gap = floor_gap(got["Object Index.X"], got["Depth.Z"], cameras[key])
+            if gap is not None and gap > 0.002:
+                wrong.append(f"{key}: the camera puts the floor {gap:.3f} m off")
     return wrong
 
 

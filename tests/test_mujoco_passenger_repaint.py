@@ -102,6 +102,33 @@ def test_only_generated_pixels_may_change():
     assert checks["stray"](render, painted, allowed) == 1
 
 
+def body_behind_a_post():
+    """A body 5 m away on a floor, with a post 3 m away across its middle."""
+    index = np.zeros((60, 60))
+    depth = np.tile(np.linspace(60, 4, 60)[:, None], (1, 60))
+    index[5:50, 20:40], depth[5:50, 20:40] = repaint["PERSON"], 5.0
+    # Floor in front of the shoes, a little nearer than them.
+    depth[50:] = np.linspace(4.99, 4.8, 10)[:, None]
+    post = np.zeros((60, 60), bool)
+    post[:, 28:32] = True
+    index[post], depth[post] = 0, 3.0
+    return index, depth, post
+
+
+def test_paint_over_a_post_in_front_is_stray():
+    index, depth, post = body_behind_a_post()
+    window = (0, 0, 60 * repaint["ASPECT"], 60)
+    kept = repaint["kept"](index, depth, window)
+    assert kept[5:50][post[5:50]].all()
+    assert not kept[~post].any()
+    render = np.zeros((60, 60, 3), np.uint8)
+    painted = render.copy()
+    painted[index == repaint["PERSON"]] = 90
+    assert checks["stray"](render, painted, ~kept) == 0
+    painted[20, 29] = 90
+    assert checks["stray"](render, painted, ~kept) == 1
+
+
 def test_flicker_ignores_walking_but_sees_brightness():
     points = walker(6)
     points[:, :, 0] += 5 * np.arange(6)[:, None]
@@ -290,7 +317,7 @@ def test_case_in_front_of_the_body_stays_rendered(tmp_path, monkeypatch):
     colour = np.full((64, 64, 3), 100.0)
     saved = []
     inside = repaint["restore"].__globals__
-    monkeypatch.setitem(inside, "layers", lambda *_: (colour, index, None))
+    monkeypatch.setitem(inside, "layers", lambda *_: (colour, index, index * 0 + 5.0))
     monkeypatch.setitem(inside, "save_png", lambda _, image: saved.append(image))
     mask = np.zeros((1, 64, 64), bool)
     mask[0, 4:60, 12:48] = True

@@ -3,8 +3,9 @@
     python passenger_repaint_check.py FRAMES WORK OUT POSE.onnx
 
 Fails when the painted passenger turns round, looks aside or swaps legs, when a
-pixel outside the generated area changed, or when the clothes flicker far more
-than rendered ones. FRAMES, WORK and OUT belong to passenger_repaint.py.
+pixel outside the generated area or on something in front of the passenger
+changed, or when the clothes flicker far more than rendered ones. FRAMES, WORK
+and OUT belong to passenger_repaint.py.
 
 POSE is RTMPose-m trained on body7 with Halpe-26 points (Apache-2.0). It judges
 both videos, so its own bias cancels out.
@@ -123,7 +124,7 @@ def detect(model, images, boxes):
 
 
 def check(frames, work, out, pose):
-    from passenger_repaint import CASE, PERSON, layers, resample
+    from passenger_repaint import PERSON, kept, layers, resample
 
     data = np.load(work / "control.npz")
     folder = out / "full"
@@ -132,7 +133,7 @@ def check(frames, work, out, pose):
 
     renders, results, boxes, strays = [], [], [], 0
     for i in range(count):
-        colour, index, _ = layers(frames, i)
+        colour, index, depth = layers(frames, i)
         path = str(folder / f"{i:04d}.png")
         painted = oiio.ImageBuf(path).get_pixels(oiio.UINT8)[..., :3]
         h, w = index.shape
@@ -141,7 +142,8 @@ def check(frames, work, out, pose):
         sx, sy = wide / (x1 - x0), tall / (y1 - y0)
         area = np.pad(data["mask"][i].astype(np.float32), 1)
         back = (-x0 * sx + 1, -y0 * sy + 1, (w - x0) * sx + 1, (h - y0) * sy + 1)
-        allowed = (resample(area, back, (w, h)) > 0) & (index != CASE)
+        allowed = resample(area, back, (w, h)) > 0
+        allowed &= ~kept(index, depth, data["windows"][i])
         strays += stray(colour, painted, allowed)
         ys, xs = np.nonzero(index == PERSON)
         boxes.append([xs.min(), ys.min(), xs.max(), ys.max()])

@@ -53,13 +53,15 @@ LIFT_M = 0.27
 AXLE = (-0.2918, -0.0816, tow.WHEEL_R)
 BAR = tow.Case(ahead=0.029, along=0.7056 + LIFT_M)
 HOLD_S = 1.0  # How long the case must stand at the end.
-# Where the passenger is in the robot's last frame: metres ahead and to the left.
-# People keep to the right, so the robot has them on its left. Closer than this
-# they have left the picture, and the repaint needs a body in every frame.
-MEET = (1.0, 1.0)
-# Start point, heading in degrees, then turns (from s, to s, degrees).
+# Start point, heading in degrees, then turns (from s, to s, degrees). `meet` is
+# where a passing robot has the passenger in its last frame: metres ahead and to
+# the left. Any closer and the passenger has left the picture, but the repaint
+# needs a body in every frame.
 TAKES = {
-    "straight": dict(start=(-75.65, 48.0), heading=HEADING, turns=()),
+    # People keep to the right, so the robot has this one on its left.
+    "straight": dict(start=(-75.65, 48.0), heading=HEADING, turns=(), meet=(1.0, 1.0)),
+    # Behind the row of kiosks, out into the open for the last second.
+    "kiosks": dict(start=(-72.17, 48.37), heading=HEADING, turns=(), meet=(2.2, -2.5)),
     # Turn away from the case. Turning towards it drags the rails into the leg.
     "turn": dict(start=(-75.9, 47.6), heading=HEADING, turns=((2.7, 5.1, 62.0),)),
 }
@@ -330,7 +332,7 @@ def plan(actor, name, take, clips):
     gender = name[0]
     start, walk, stop = (actor.clip(clips, f"{gender}_{c}") for c in CLIPS)
     spec, stops = TAKES[take], None
-    if take == "straight":
+    if not spec["turns"]:
         turn = tow.looped(walk, (FRAMES - 1) / FPS, phase=0.1)
     else:
         stop = tow.slow_down(actor.body, walk, stop)
@@ -543,16 +545,16 @@ def check(name, take):
         np.degrees(solved["tilt"]).round(1)[[0, -1]],
     )
     print("CHECK", json.dumps(figures))
-    bad = verdict(figures, crossing, stops=take != "straight")
+    bad = verdict(figures, crossing, stops=bool(TAKES[take]["turns"]))
     print("PASS" if not bad else f"FAIL {bad}")
     return actor, luggage, solved, bad
 
 
-def meet(trace, since, solved, count):
+def meet(trace, since, solved, count, place):
     """The robot walks towards the passenger and is about to pass at the end."""
     path = solved["path"][: (count - 1) * tow.RATE // FPS + 1, :2]
     way = tow.unit(path[0] - path[-1])
-    ahead, left = MEET
+    ahead, left = place
     end = path[-1] - ahead * way - left * np.array([-way[1], way[0]])
     course = math.degrees(math.atan2(way[1], way[0]))
     poses = clip_camera.ride(trace_poses(trace), since, count, FPS, end, course)
@@ -568,7 +570,7 @@ def render(name, take, out, view, samples, scale, frames, joints_only, trace, si
     solved = plan(actor, name, take, np.load(WORK / "clips.npz"))
     count = len(solved["turn"]) // (tow.RATE // FPS) + 1
     if trace:
-        cameras = meet(trace, since, solved, count)
+        cameras = meet(trace, since, solved, count, TAKES[take]["meet"])
     else:
         cameras = [fixed_camera(view, scale)] * count
     joints = {}
