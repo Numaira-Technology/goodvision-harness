@@ -123,7 +123,7 @@ def detect(model, images, boxes):
 
 
 def check(frames, work, out, pose):
-    from passenger_repaint import HEIGHT, PERSON, WIDTH, layers, resample
+    from passenger_repaint import PERSON, layers, resample
 
     data = np.load(work / "control.npz")
     folder = out / "full"
@@ -137,7 +137,8 @@ def check(frames, work, out, pose):
         painted = oiio.ImageBuf(path).get_pixels(oiio.UINT8)[..., :3]
         h, w = index.shape
         x0, y0, x1, y1 = data["windows"][i]
-        sx, sy = WIDTH / (x1 - x0), HEIGHT / (y1 - y0)
+        tall, wide = data["mask"][i].shape
+        sx, sy = wide / (x1 - x0), tall / (y1 - y0)
         area = np.pad(data["mask"][i].astype(np.float32), 1)
         back = (-x0 * sx + 1, -y0 * sy + 1, (w - x0) * sx + 1, (h - y0) * sy + 1)
         strays += stray(colour, painted, resample(area, back, (w, h)) > 0)

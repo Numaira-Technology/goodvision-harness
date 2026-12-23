@@ -26,7 +26,10 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-WIDTH, HEIGHT = 480, 832
+# Crop sizes the video models know, by height. The large one shows a face better
+# but holds 2.25 times the pixels, which 8 GB cannot.
+CROPS = {832: (480, 832), 1248: (720, 1248)}
+ASPECT = 480 / 832
 PERSON = 1
 # Crop pixels generated beyond the old silhouette. With 10 the sweater grew a
 # halo of wool. The seam must fade out inside this band, or the old passenger
@@ -59,7 +62,7 @@ def follow_windows(boxes, size, *, margin=1.18):
     boxes = np.asarray(boxes, float)
     width, height = size
     t = np.linspace(-1, 1, len(boxes))
-    aspect = WIDTH / HEIGHT
+    aspect = ASPECT
     tall = boxes[:, 3] - boxes[:, 1]
     wide = (boxes[:, 2] - boxes[:, 0]) / aspect
     need = np.maximum(tall, wide) * margin
@@ -147,7 +150,7 @@ def local_mean(image, radius):
     return out
 
 
-def near_depth(depth, mask):
+def near_depth(depth, mask, radius=RELIEF_PX):
     """Closer is brighter, as in the depth maps VACE was trained with.
 
     Brightness is metres from the body's middle. Stretching each frame to its
@@ -158,8 +161,8 @@ def near_depth(depth, mask):
     to look aside. Relief against the surroundings brings the face back.
     """
     depth = np.asarray(depth)
-    weight = local_mean(mask, RELIEF_PX)
-    around = local_mean(np.where(mask, depth, 0), RELIEF_PX)
+    weight = local_mean(mask, radius)
+    around = local_mean(np.where(mask, depth, 0), radius)
     around = around / np.maximum(weight, 1e-6)
     relief = np.clip(RELIEF * (around - depth), -0.18, 0.18) * mask
     level = 0.55 * (depth - np.median(depth[mask]))
@@ -233,7 +236,9 @@ def save_png(path, image):
         raise OSError(out.geterror())
 
 
-def prepare(frames, work, spread):
+def prepare(frames, work, spread, height):
+    size = CROPS[height]
+    zoom = height / 832
     count = len(list(frames.glob("*.exr")))
     if count % 4 != 1:
         raise ValueError(f"Video diffusion needs 4n + 1 frames, not {count}")
@@ -251,20 +256,24 @@ def prepare(frames, work, spread):
         if joints["size"] != [w, h]:
             raise ValueError(f"Joints are for {joints['size']}, frames are {[w, h]}")
     for i, ((colour, index, z), window) in enumerate(zip(shots, windows, strict=True)):
-        person = resample((index == PERSON).astype(np.float32), window, (WIDTH, HEIGHT))
+        person = resample((index == PERSON).astype(np.float32), window, size)
         body = person > 0.5
-        video.append(resample(colour, window, (WIDTH, HEIGHT)).round().astype("u1"))
+        video.append(resample(colour, window, size).round().astype("u1"))
         # The case stays rendered, but her hand must be free to close on it.
-        mask.append(grow(body, spread))
+        mask.append(grow(body, round(spread * zoom)))
         far = float(z[index == PERSON].max())
-        z = resample(np.where(index == PERSON, z, far), window, (WIDTH, HEIGHT))
-        depth.append((near_depth(z, body) * body * 255).round().astype("u1"))
+        z = resample(np.where(index == PERSON, z, far), window, size)
+        depth.append(
+            (near_depth(z, body, round(RELIEF_PX * zoom)) * body * 255)
+            .round()
+            .astype("u1")
+        )
         if joints:
             at = np.array(joints["frames"][f"{i:04d}"])
-            at[:, 0] = (at[:, 0] - window[0]) * WIDTH / (window[2] - window[0])
-            at[:, 1] = (at[:, 1] - window[1]) * HEIGHT / (window[3] - window[1])
+            at[:, 0] = (at[:, 0] - window[0]) * size[0] / (window[2] - window[0])
+            at[:, 1] = (at[:, 1] - window[1]) * size[1] / (window[3] - window[1])
             points = dict(zip(joints["names"], at, strict=True))
-            pose.append(stick_figure(points, (WIDTH, HEIGHT)))
+            pose.append(stick_figure(points, size))
     work.mkdir(parents=True, exist_ok=True)
     extra = {"pose": pose} if joints else {}
     np.savez_compressed(
@@ -466,8 +475,8 @@ def paint(
         prompt_embeds=words[who].to(device, torch.bfloat16),
         negative_prompt_embeds=words["negative"].to(device, torch.bfloat16),
         conditioning_scale=strength,
-        height=HEIGHT,
-        width=WIDTH,
+        height=video.shape[1],
+        width=video.shape[2],
         num_frames=len(video),
         num_inference_steps=steps,
         guidance_scale=guidance,
@@ -505,9 +514,10 @@ def restore(frames, work, out, feather=FEATHER):
         h, w = index.shape
         x0, y0, x1, y1 = data["windows"][i]
         # Where the full frame falls inside the crop, in crop pixels.
-        sx, sy = WIDTH / (x1 - x0), HEIGHT / (y1 - y0)
+        tall, wide = data["mask"][i].shape
+        sx, sy = wide / (x1 - x0), tall / (y1 - y0)
         back = (-x0 * sx, -y0 * sy, (w - x0) * sx, (h - y0) * sy)
-        weight = soft_edge(data["mask"][i], feather)
+        weight = soft_edge(data["mask"][i], round(feather * tall / 832))
         weight = np.pad(weight, 1)
         shifted = tuple(v + 1 for v in back)
         alpha = resample(weight, shifted, (w, h))[..., None]
@@ -530,6 +540,7 @@ def main():
             command.add_argument(place, type=Path)
         if name == "prepare":
             command.add_argument("--spread", type=int, default=SPREAD)
+            command.add_argument("--height", type=int, choices=CROPS, default=832)
         if name == "paint":
             command.add_argument(
                 "--control", choices=("mask", "depth", "pose", "both"), default="depth"
