@@ -168,6 +168,59 @@ def kept(index, depth, window):
     return (index == CASE) | in_front(index, depth, int(np.ceil(2 * band)) + 1)
 
 
+def around(image, mask, reach=3):
+    """Mean of the masked pixels within `reach`, and where there are any."""
+    total = np.zeros(image.shape, np.float32)
+    count = np.zeros((*mask.shape, 1), np.float32)
+    image, mask = image * mask[..., None], mask[..., None].astype(np.float32)
+    for axis in (0, 1):
+        pad = [(0, 0)] * 3
+        pad[axis] = (reach, reach)
+        for source, out in ((image, total), (mask, count)):
+            wide = np.lib.stride_tricks.sliding_window_view(
+                np.pad(source, pad), 2 * reach + 1, axis
+            )
+            out[:] = wide.sum(axis=-1)
+        image, mask = total.copy(), count.copy()
+    return total / np.maximum(count, 1), count[..., 0] > 0
+
+
+def rim(index, still):
+    """The outermost pixels of what hides the passenger. She shines through them."""
+    return still & grow(index == PERSON, 1)
+
+
+def unmix(colour, painted, index, still):
+    """Trade her old clothes for the new ones in pixels shared with an occluder.
+
+    The object index gives an antialiased pixel to one side only. Left as
+    rendered, the old white shirt stood as a bright line around a black post.
+    """
+    body, edge = index == PERSON, rim(index, still)
+    shared = edge | (body & grow(still, 1))
+    if not shared.any():
+        return painted
+    whole = painted.copy()
+    rows, columns = (np.flatnonzero(shared.any(axis=a)) for a in (1, 0))
+    part = tuple(slice(max(k[0] - 4, 0), k[-1] + 5) for k in (rows, columns))
+    colour, painted, body, edge, still, shared = (
+        v[part] for v in (colour, painted, body, edge, still, shared)
+    )
+    old, some = around(colour, body & ~shared)
+    new, _ = around(painted, body & ~shared)
+    thing, solid = around(colour, still & ~shared)
+    away = old - thing
+    share = ((colour - thing) * away).sum(-1) / np.maximum((away**2).sum(-1), 1e-6)
+    # Without contrast between the two, there is no line to see either.
+    clear = shared & some & solid & (np.abs(away).max(axis=-1) > 12)
+    share = np.where(clear, np.clip(share, 0, 1), 0)[..., None]
+    out = whole[part]
+    out[edge] = (colour + share * (new - old))[edge]
+    hers = body & clear
+    out[hers] = (share * painted + (1 - share) * thing)[hers]
+    return whole
+
+
 def near_depth(depth, mask):
     """Closer is brighter, as in the depth maps VACE was trained with.
 
@@ -559,9 +612,12 @@ def restore(frames, work, out, feather=FEATHER):
         shifted = tuple(v + 1 for v in back)
         alpha = resample(weight, shifted, (w, h))[..., None]
         # The generated band around the body also covers the handle and the shell.
-        alpha[kept(index, depth, data["windows"][i])] = 0
+        still = kept(index, depth, data["windows"][i])
+        alpha[still] = 0
         fresh = resample(image, back, (w, h))
-        save_png(folder / f"{i:04d}.png", colour * (1 - alpha) + fresh * alpha)
+        full = colour * (1 - alpha) + fresh * alpha
+        full = unmix(colour.astype(np.float32), full, index, still)
+        save_png(folder / f"{i:04d}.png", full)
     print("RESTORED", len(painted), "frames")
 
 

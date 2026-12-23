@@ -124,7 +124,7 @@ def detect(model, images, boxes):
 
 
 def check(frames, work, out, pose):
-    from passenger_repaint import PERSON, kept, layers, resample
+    from passenger_repaint import PERSON, kept, layers, resample, rim
 
     data = np.load(work / "control.npz")
     folder = out / "full"
@@ -143,7 +143,8 @@ def check(frames, work, out, pose):
         area = np.pad(data["mask"][i].astype(np.float32), 1)
         back = (-x0 * sx + 1, -y0 * sy + 1, (w - x0) * sx + 1, (h - y0) * sy + 1)
         allowed = resample(area, back, (w, h)) > 0
-        allowed &= ~kept(index, depth, data["windows"][i])
+        still = kept(index, depth, data["windows"][i])
+        allowed &= ~still | rim(index, still)
         strays += stray(colour, painted, allowed)
         ys, xs = np.nonzero(index == PERSON)
         boxes.append([xs.min(), ys.min(), xs.max(), ys.max()])

@@ -129,6 +129,23 @@ def test_paint_over_a_post_in_front_is_stray():
     assert checks["stray"](render, painted, ~kept) == 1
 
 
+def test_old_shirt_leaves_the_antialiased_rim_of_a_post():
+    """White shirt, black post, and pixels between them that hold some of both."""
+    index, depth, _ = body_behind_a_post()
+    body = index == repaint["PERSON"]
+    white, black, navy = 200.0, 20.0, 60.0
+    share = body.astype(float)
+    share[5:50, 27], share[5:50, 28] = 0.8, 0.3
+    colour = np.repeat((share * white + (1 - share) * black)[..., None], 3, axis=2)
+    still = repaint["kept"](index, depth, (0, 0, 60 * repaint["ASPECT"], 60))
+    painted = np.where(body[..., None], navy, colour)
+    out = repaint["unmix"](colour, painted, index, still)
+    row = out[25, 24:32, 0]
+    mixed = [0.8 * navy + 0.2 * black, 0.3 * navy + 0.7 * black]
+    np.testing.assert_allclose(row, [navy] * 3 + mixed + [black] * 3, atol=2)
+    assert painted[25, 28, 0] == pytest.approx(0.3 * white + 0.7 * black)
+
+
 def test_flicker_ignores_walking_but_sees_brightness():
     points = walker(6)
     points[:, :, 0] += 5 * np.arange(6)[:, None]

@@ -62,9 +62,10 @@ HOLD_S = 1.0  # How long the case must stand at the end.
 TAKES = {
     # People keep to the right, so the robot has this one on its left.
     "straight": dict(start=(-75.65, 48.0), heading=HEADING, turns=(), meet=(1.0, 1.0)),
-    # Last of three behind the one above, half a metre nearer to the robot's path.
+    # Last of three behind the one above, a third of a metre nearer to the robot's
+    # path: hidden in part, but never down to a sliver.
     # The slowest walker goes here, or the case of the one in front is in the way.
-    "behind": dict(start=(-75.43, 50.64), heading=HEADING, turns=()),
+    "behind": dict(start=(-75.58, 50.62), heading=HEADING, turns=()),
     # Down the F queue's outer lane. From the robot's side the belt crosses the
     # body until the post at its end does, after about three seconds. Behind the
     # kiosks the body was hidden while it was small, down to a sliver that no crop
