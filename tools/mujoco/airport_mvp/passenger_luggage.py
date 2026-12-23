@@ -14,6 +14,7 @@ either old trunks or carry a brand.
 
 import argparse
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -21,7 +22,21 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from luggage_build import build
-from luggage_spec import SPECS
+from luggage_spec import (
+    CASTOR_SIDES,
+    CASTOR_TRAIL,
+    COLOURS,
+    GRIP,
+    INCH,
+    SPECS,
+    STOPS,
+    parse,
+)
+from tow_motion import Case, Upright
+
+KIT = Path(
+    os.environ.get("LUGGAGE", "outputs/mujoco/assets/passenger-luggage/luggage.blend")
+)
 
 
 def make_kit(dest, only):
@@ -40,7 +55,7 @@ def make_kit(dest, only):
 
 # Parts that are not in a published size: the handle when it is pulled out, and
 # what the traveller hung on.
-LOOSE = ("Rail", "Handle", "Tag", "Bag strip", "Strap", "Haul loop")
+LOOSE = ("Rail", "Handle", "Tag", "Bag strip", "Strap", "Haul loop", "Sleeve")
 
 
 def extent(col, names=None):
@@ -50,7 +65,7 @@ def extent(col, names=None):
     bpy.context.view_layer.update()
     low, high = np.full(3, np.inf), np.full(3, -np.inf)
     for obj in col.objects:
-        part = obj.name.split(".")[1]
+        part = part_of(obj)
         if (
             obj.type != "MESH"
             or (names or (lambda p: not p.startswith(LOOSE)))(part) is False
@@ -94,7 +109,7 @@ def check(kit, only):
             wheels = [
                 min((o.matrix_world @ v.co).z for v in o.data.vertices)
                 for o in col.objects
-                if o.name.split(".")[1] == "Tyre"
+                if part_of(o) == "Tyre"
             ]
             bar = extent(col, lambda p: p == "Handle")[1][2]
         bad = misfits(spec, low, high, wheels, bar)
@@ -118,6 +133,133 @@ def load(kit, names=None):
         bpy.context.scene.collection.children.link(col)
         out[col.name.split(".")[1]] = col
     return out
+
+
+# A bag on the rails leans away from them, or no hand could close around the bar.
+PACK_LEAN = math.radians(8)
+
+
+def handling(name, reach):
+    """How a case is moved, with its handle locked `reach` above the floor."""
+    spec = SPECS[name]
+    x, z = spec.bar[0], reach - GRIP[1] / 2
+    bar = (*GRIP, spec.rails + GRIP[1])
+    deep, wide = spec.castor
+    radius = spec.wheel / 2
+    half = max(spec.size[1] - spec.body[1] / 2, spec.body[1] / 2)
+    if not spec.spinner:
+        return Case(x - deep, z - radius, radius, bar, half)
+    spots = tuple((sx * deep, sy * wide) for sx, sy in CASTOR_SIDES)
+    castors = Upright(spots, CASTOR_TRAIL, spec.body[0] / 2)
+    return Case(x, z, radius, bar, half, castors)
+
+
+def handle_for(name, elbow):
+    """The stop of a pushed case's handle nearest to the elbow, or the usual one."""
+    spec = SPECS[name]
+    if not spec.spinner:
+        return spec.reach
+    fits = [s for s in STOPS if spec.size[2] + 0.12 < s <= max(spec.reach, 40 * INCH)]
+    return min(fits, key=lambda s: abs(s - GRIP[1] / 2 - elbow))
+
+
+class Rolling:
+    """One passenger's luggage, ready to be posed by a solved take."""
+
+    def __init__(self, text, reach, kit=KIT):
+        from mathutils import Matrix
+
+        (self.name, colour), *extra = parse(text)
+        self.case = handling(self.name, reach)
+        spec = SPECS[self.name]
+        self.pivot = (0, 0, 0) if spec.spinner else (spec.castor[0], 0, spec.wheel / 2)
+        self.objects = self.bring(kit, self.name, colour)
+        self.root = next(o for o in self.objects if part_of(o) == "Root")
+        self.pull(reach - spec.reach)
+        self.castors = [o for o in self.objects if part_of(o) == "Castor"]
+        self.wheels = [o for o in self.objects if part_of(o) == "Wheel"]
+        self.tyres = [o for o in self.objects if part_of(o) == "Tyre"]
+        for name, shade in extra:
+            bag = self.bring(kit, name, shade, without="Strap")
+            root = next(o for o in bag if part_of(o) == "Root")
+            root.parent = self.root
+            back = spec.bar[0] - spec.rail[0] / 2 - SPECS[name].body[0] / 2
+            # It pivots on the lower back edge, which stays against the rails.
+            edge = Matrix.Translation((SPECS[name].body[0] / 2, 0, 0))
+            root.matrix_basis = (
+                Matrix.Translation((back, 0, spec.bottom + spec.body[2] + 0.006))
+                @ edge
+                @ Matrix.Rotation(-PACK_LEAN, 4, "Y")
+                @ edge.inverted()
+            )
+            self.objects += bag
+        self.parts = [o for o in self.objects if o.type == "MESH"]
+
+    @staticmethod
+    def bring(kit, name, colour, without="Sleeve"):
+        """Append one piece and paint it. Colours share a single model."""
+        import bpy
+        from luggage_look import repaint
+
+        col = load(kit, [name])[name]
+        for obj in [o for o in col.objects if part_of(o).startswith(without)]:
+            bpy.data.objects.remove(obj)
+        rgb = COLOURS[name][colour]
+        for mat in {
+            m for o in col.objects if o.type == "MESH" for m in o.data.materials
+        }:
+            kind = mat.name.split(".")[1]
+            if kind in ("shell", "cloth", "cloth2"):
+                repaint(mat, [0.7 * c for c in rgb] if kind == "cloth2" else rgb)
+        return list(col.objects)
+
+    def pull(self, rise):
+        """Lock the handle `rise` higher, or lower, than it was built."""
+        inner = [o for o in self.objects if part_of(o) in ("Rail inner",)]
+        outer = [o for o in self.objects if part_of(o) in ("Rail outer", "Rail collar")]
+        if not inner:
+            return
+        shown = max(v.co.z for v in inner[0].data.vertices) - max(
+            v.co.z for v in outer[0].data.vertices
+        )
+        for obj in self.objects:
+            if part_of(obj) in ("Handle", "Handle button", "Rail inner"):
+                obj.location.z += rise
+        # The outer rails go in once the inner ones have.
+        for obj in outer:
+            obj.location.z += min(0.0, rise + shown - 0.04)
+
+    def number(self, index):
+        for part in self.parts:
+            part.pass_index = index
+
+    def place(self, frame, at):
+        """Stand the case with its axes `frame` and its origin on `at`."""
+        from mathutils import Matrix
+
+        world = Matrix(np.asarray(frame).tolist()).to_4x4()
+        world.translation = at
+        self.root.matrix_world = world @ Matrix.Translation(self.pivot).inverted()
+
+    def roll(self, rolled, castors=()):
+        """Turn the wheels for the metres rolled, and steer their castors."""
+        rolled = np.broadcast_to(rolled, len(self.wheels))
+        for wheel, gone in zip(self.wheels, rolled, strict=True):
+            wheel.rotation_euler.y = float(gone) / self.case.wheel
+        for castor, angle in zip(self.castors, castors, strict=True):
+            castor.rotation_euler.z = float(angle)
+
+    def pose(self, take, i):
+        import tow_motion as tow
+
+        yaw = take["case_yaw"][i]
+        self.place(tow.case_turn(yaw, take["tilt"][i]), take["axle"][i])
+        steer = take["castor"][i] - yaw if "castor" in take else ()
+        self.roll(take["rolled"][i], steer)
+
+
+def part_of(obj):
+    return obj.name.split(".")[1]
 
 
 def root_of(col):
@@ -214,7 +356,7 @@ def steer(col, seed):
     """Leave the castors of a parked case pointing any way they stopped."""
     rng = np.random.default_rng(seed)
     for obj in col.objects:
-        if obj.name.split(".")[1] == "Castor":
+        if part_of(obj) == "Castor":
             obj.rotation_euler.z = rng.uniform(-1, 1) * math.pi
 
 

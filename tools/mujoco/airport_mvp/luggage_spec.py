@@ -44,6 +44,10 @@ class Spec(NamedTuple):
         return self.body[0] / 2 - RAIL_IN, self.reach - GRIP[1] / 2
 
 
+# Travelpro's handle locks at 36, 38, 40 and 42.5 inches above the floor.
+STOPS = tuple(inches * INCH for inches in (36, 38, 40, 42.5))
+CASTOR_SIDES = ((1, 1), (1, -1), (-1, 1), (-1, -1))
+CASTOR_TRAIL = 0.013  # From a castor's swivel axis back to its axle.
 TOP_HANDLE = 0.009  # What a relaxed carry handle adds to the height.
 RAIL_IN = 0.030  # From the back of the body to the rails.
 POCKET = 0.045  # Depth of the front pockets of a soft case.
@@ -119,3 +123,33 @@ SPECS = {
         source=CABINZERO,
     ),
 }
+
+# The first colour of each is the one it is built in.
+COLOURS = {
+    "hard20": {
+        "grey": SPECS["hard20"].colour,
+        "black": (0.013, 0.013, 0.014),
+        "ivory": (0.60, 0.55, 0.45),
+    },
+    "hard24": {"burgundy": SPECS["hard24"].colour, "navy": (0.016, 0.027, 0.062)},
+    "trunk28": {"silver": SPECS["trunk28"].colour},
+    "soft20": {"black": SPECS["soft20"].colour, "grey": (0.060, 0.062, 0.067)},
+    "backpack": {"navy": SPECS["backpack"].colour},
+}
+
+
+def parse(text):
+    """`hard24-navy+backpack` as [("hard24", "navy"), ("backpack", "navy")]."""
+    out = []
+    for part in text.split("+"):
+        name, _, colour = part.partition("-")
+        if name not in SPECS:
+            raise ValueError(f"No luggage called {name!r}; there is {[*SPECS]}")
+        if colour and colour not in COLOURS[name]:
+            raise ValueError(f"{name} comes in {[*COLOURS[name]]}, not {colour!r}")
+        out.append((name, colour or next(iter(COLOURS[name]))))
+    if not SPECS[out[0][0]].wheel:
+        raise ValueError(f"{out[0][0]} has no wheels to roll on")
+    if len(out) > 2 or any(name != "backpack" for name, _ in out[1:]):
+        raise ValueError("Only one backpack fits on the rails")
+    return out

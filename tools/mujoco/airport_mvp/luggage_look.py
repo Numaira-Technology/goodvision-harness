@@ -166,6 +166,12 @@ class Look:
         self.put(inputs["B", "RGBA"], rgba(b))
         return next(s for s in node.outputs if s.type == "RGBA")
 
+    def tint(self, name, rgb):
+        """A colour that `repaint` can find again."""
+        node = self.nodes.new("ShaderNodeRGB")
+        node.name, node.outputs[0].default_value = name, (*rgb, 1.0)
+        return node.outputs[0]
+
     def attribute(self, name):
         node = self.add("ShaderNodeAttribute", attribute_name=name)
         return node.outputs["Fac"]
@@ -222,10 +228,31 @@ def pale_of(colour, amount=0.55):
     return tuple(c * (1 - amount) + to * amount for c in colour)
 
 
+def shell_tints(colour):
+    return dict(colour=colour, pale=pale_of(colour))
+
+
+def cloth_tints(colour, fade=0.3):
+    return dict(
+        colour=colour,
+        light=tuple(c * 2.0 + 0.010 for c in colour),
+        pale=tuple(c * (1 - fade) + 0.14 * fade for c in colour),
+    )
+
+
+def repaint(material, colour):
+    """Give a loaded shell or cloth another colour, scratches and yarns with it."""
+    nodes = material.node_tree.nodes
+    tints = (cloth_tints if nodes.get("light") else shell_tints)(colour)
+    for name, rgb in tints.items():
+        nodes[name].outputs[0].default_value = (*rgb, 1.0)
+
+
 def polycarbonate(name, colour, *, rough=0.42, grain=0.0013, relief=0.00006, seed=1):
     """A vacuum-formed shell: embossed grain and a slight orange peel."""
     look = Look(name, seed)
-    base, roughness, marks = look.used(colour, pale_of(colour), rough)
+    tints = {k: look.tint(k, v) for k, v in shell_tints(colour).items()}
+    base, roughness, marks = look.used(tints["colour"], tints["pale"], rough)
     cells = look.add(
         "ShaderNodeTexVoronoi", {"Vector": look.place, "Scale": 1 / grain}
     ).outputs["Distance"]
@@ -268,7 +295,7 @@ def metal(name, colour, *, rough=0.3, brushed=(1, 1, 0.02), scuffed=0.35, seed=4
     return look.done(colour)
 
 
-def fabric(name, colour, *, thread=0.0005, fade=0.3, rough=0.8, relief=0.0001, seed=5):
+def fabric(name, colour, *, thread=0.0005, rough=0.8, relief=0.0001, seed=5):
     """Woven nylon: a slight shine, paler where edges rub, some lint and dust."""
     look = Look(name, seed)
     wear, dust = look.attribute("wear"), look.attribute("dust")
@@ -285,11 +312,10 @@ def fabric(name, colour, *, thread=0.0005, fade=0.3, rough=0.8, relief=0.0001, s
     old = look.math(
         "MULTIPLY", wear, look.span(look.noise(0.03, detail=5), 0.35, 0.7, 0.1, 0.8)
     )
-    light = tuple(c * 2.0 + 0.010 for c in colour)
-    pale = tuple(c * (1 - fade) + 0.14 * fade for c in colour)
+    tints = {k: look.tint(k, v) for k, v in cloth_tints(colour).items()}
     tone = look.mix(0.15, yarn, patch)
-    base = look.mix(look.span(tone, 0.42, 0.62), colour, light)
-    base = look.mix(look.math("MULTIPLY", old, 0.7, clamp=True), base, pale)
+    base = look.mix(look.span(tone, 0.42, 0.62), tints["colour"], tints["light"])
+    base = look.mix(look.math("MULTIPLY", old, 0.7, clamp=True), base, tints["pale"])
     lint = look.span(look.noise(0.0022, detail=1), 0.79, 0.82, 0, 0.3)
     cloud = look.span(look.noise(0.06, detail=6, rough=0.7), 0.45, 0.8)
     film = look.math("ADD", 0.015, look.math("MULTIPLY", dust, 0.45))

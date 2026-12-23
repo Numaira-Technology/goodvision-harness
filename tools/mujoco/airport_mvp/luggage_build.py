@@ -8,7 +8,7 @@ import math
 
 import luggage_shape as shape
 import numpy as np
-from luggage_spec import GRIP, POCKET, SPECS
+from luggage_spec import CASTOR_SIDES, CASTOR_TRAIL, GRIP, POCKET, SPECS
 
 
 def turn(axis, degrees):
@@ -187,11 +187,9 @@ def carry_handle(b, at, side, looks, *, long=0.150, wide=0.026, rise=0.009, soft
         b.add("Grip mount", moved(mount, at, spin), looks["trim"], dust=0.15)
 
 
-def trolley(b, spec, looks, *, reach=None):
+def trolley(b, spec, looks):
     """Bezel, two-stage rails and the grip."""
     x, high = spec.bar
-    if reach is not None:
-        high = reach - GRIP[1] / 2
     top = spec.bottom + spec.body[2]
     half = spec.rails / 2
     deep, wide = spec.rail
@@ -203,7 +201,7 @@ def trolley(b, spec, looks, *, reach=None):
         up = np.array([[1.0, 0, 0]] * 2)
         for name, low, end, cut in (
             ("Rail outer", top - 0.03, joint, 0.0),
-            ("Rail inner", joint - 0.01, foot + 0.02, 0.0045),
+            ("Rail inner", max(joint - 0.15, top - 0.03), foot + 0.02, 0.0045),
         ):
             path = np.array([[x, s * half, low], [x, s * half, end]])
             section = shape.oval(wide - cut, deep - cut, power=6, count=24)
@@ -290,7 +288,7 @@ def wheel(b, parent, radius, wide, looks, *, y=0.0, face=(1, -1)):
 def castor(b, spec, k, at, looks):
     """A swivelling twin wheel. Its empties let the motion steer and spin it."""
     r = spec.wheel / 2
-    trail = 0.013
+    trail = CASTOR_TRAIL
     swivel = b.empty(f"Castor.{k}", b.root, (*at, 0))
     axle = b.empty(f"Wheel.{k}", swivel, (-trail, 0, r))
     for s in (-1, 1):
@@ -1022,6 +1020,13 @@ def pack(b, spec, looks):
             16,
         )
         webbing(b, "Strap web", tail, normal[: len(tail)], looks)
+    # A sleeve across the back slips over the rails of a case.
+    y = np.linspace(-0.128, 0.128, 41)
+    x = back + 0.004 + 0.030 * shape.ease((0.128 - np.abs(y)) / 0.030)
+    band_path = np.column_stack([x, y, np.full(41, 0.200)])
+    way = shape.unit(np.gradient(band_path, axis=0))
+    out = np.column_stack([way[:, 1], -way[:, 0], way[:, 2]])
+    webbing(b, "Sleeve", band_path, out, looks, wide=0.14, thick=0.003, look="cloth2")
     hoop = curve(
         [
             (back - 0.006, -0.045, h - 0.012),
@@ -1080,7 +1085,7 @@ def materials(name, spec):
     return looks
 
 
-def build(name, *, reach=None):
+def build(name):
     spec = SPECS[name]
     b = Builder(name)
     looks = materials(name, spec)
@@ -1097,7 +1102,7 @@ def build(name, *, reach=None):
         carry_handle(b, side, "side", looks, long=0.150)
         feet(b, spec, looks)
         cx, cy = spec.castor
-        for k, (sx, sy) in enumerate(((1, 1), (1, -1), (-1, 1), (-1, -1))):
+        for k, (sx, sy) in enumerate(CASTOR_SIDES):
             castor(b, spec, k, (sx * cx, sy * cy), looks)
     if name == "trunk28":
         bag_strip(b, spec, 0.045, looks)
@@ -1106,5 +1111,5 @@ def build(name, *, reach=None):
     if spec.kind == "zipped":
         number_lock(b, spec, 0.0, spec.bottom + 0.70 * spec.body[2], looks)
     if spec.rails:
-        trolley(b, spec, looks, reach=reach)
+        trolley(b, spec, looks)
     return b

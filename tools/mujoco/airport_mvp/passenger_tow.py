@@ -3,9 +3,11 @@
     B="blender -b --factory-startup --python-exit-code 1"
     $B F-phone.blend --python passenger_tow.py -- kit KIT.blend
     $B --python passenger_tow.py -- clips ROCKETBOX CLIPS.npz
-    $B --python passenger_tow.py -- check ACTOR TAKE
+    $B --python passenger_tow.py -- check ACTOR TAKE [--case trunk28]
     $B F-phone.blend --python passenger_tow.py -- render ACTOR TAKE --out FRAMES \
-        [--view side | --trace robot-trace.csv --since 35]
+        [--case hard20-ivory+backpack] [--view side | --trace CSV --since 35]
+
+CASE is one of passenger_luggage.py's, or the F passenger's own case without it.
 
 `check` needs no hall and takes seconds. Characters and motion are Microsoft
 Rocketbox (MIT). A repaint replaces their looks, so they only have to move well.
@@ -17,12 +19,14 @@ import math
 import os
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 import clip_camera
 import passenger_index
+import passenger_luggage
 import tow_motion as tow
 from camera_track import trace_poses
 from passenger_queue import CARPET_Z
@@ -342,7 +346,31 @@ class Actor:
         return np.array([points[k] for k in OPENPOSE])
 
 
-def plan(actor, name, take, clips):
+class Brought(NamedTuple):
+    """The case a passenger brings, before anything is loaded."""
+
+    text: str | None
+    reach: float
+    case: tow.Case
+
+    def load(self):
+        if self.text is None:
+            return Tow(WORK / "tow-kit.blend")
+        return passenger_luggage.Rolling(self.text, self.reach)
+
+
+def bring(actor, text):
+    """Pull the handle out to suit this passenger's arm."""
+    if text is None:
+        return Brought(None, 0.0, BAR)
+    at = {n: actor.body.head[i] for i, n in enumerate(actor.body.names)}
+    upper = np.linalg.norm(at["R Forearm"] - at["R UpperArm"])
+    name = passenger_luggage.parse(text)[0][0]
+    reach = passenger_luggage.handle_for(name, at["R UpperArm"][2] - upper)
+    return Brought(text, reach, passenger_luggage.handling(name, reach))
+
+
+def plan(actor, name, take, clips, case=BAR):
     """Solve one take. Film frames are every third step."""
     gender = name[0]
     start, walk, stop = (actor.clip(clips, f"{gender}_{c}") for c in CLIPS)
@@ -354,7 +382,7 @@ def plan(actor, name, take, clips):
         turn, walks, stops = tow.join(start, walk, stop, loops=4, hold_s=6)
     heading = math.radians(spec["heading"]) + tow.headings(len(turn), spec["turns"])
     solved = tow.solve(
-        actor.body, turn, heading, BAR, origin=spec["start"], stops=stops
+        actor.body, turn, heading, case, origin=spec["start"], stops=stops
     )
     if stops is None:
         return solved
@@ -390,8 +418,13 @@ class Tow:
         for obj in self.parts:
             obj.pass_index = 2
         self.tyres = [o for o in self.parts if o.name.startswith("Tyre")]
+        self.case, self.castors = BAR, []
         if len(self.tyres) != 8:
             raise ValueError(f"Expected 4 twin wheels, found {len(self.tyres)} tyres")
+
+    def number(self, index):
+        for part in self.parts:
+            part.pass_index = index
 
     def pose(self, take, i):
         from mathutils import Matrix
@@ -400,90 +433,221 @@ class Tow:
         world = Matrix(frame.tolist()).to_4x4()
         world.translation = take["axle"][i]
         self.root.matrix_world = world
-        self.wheels.matrix_basis = Matrix.Rotation(
-            take["rolled"][i] / tow.WHEEL_R, 4, "Y"
-        )
-
-    def wheel_lows(self):
-        """Height of the lowest point of each tyre."""
-        return [
-            min((o.matrix_world @ v.co).z for v in o.data.vertices) for o in self.tyres
-        ]
+        self.wheels.rotation_euler.y = take["rolled"][i] / self.case.wheel
 
 
-def surface(obj):
-    """World-space BVH of an object with its modifiers applied."""
+class Solid:
+    """The meshes of a case for contact tests.
+
+    A tree of a 100,000 face shell takes a second to build, so parts that keep
+    their place get one tree in the frame of the case and the body comes to them.
+    """
+
+    HELD = ("Handle", "Rail")
+
+    def __init__(self, luggage):
+        import bpy
+        from mathutils.bvhtree import BVHTree
+
+        bpy.context.view_layer.update()
+        self.root = luggage.root
+        moving = {luggage.wheels} if hasattr(luggage.wheels, "name") else set()
+        moving = moving or {*luggage.wheels, *luggage.castors}
+        back = self.root.matrix_world.inverted()
+        graph = bpy.context.evaluated_depsgraph_get()
+        self.fixed, self.moving, self.points = {}, [], {}
+        for part in luggage.parts:
+            mesh = part.evaluated_get(graph).to_mesh()
+            points = np.empty(len(mesh.vertices) * 3, np.float32)
+            mesh.vertices.foreach_get("co", points)
+            points = points.reshape(-1, 3)
+            faces = [tuple(p.vertices) for p in mesh.polygons]
+            part.evaluated_get(graph).to_mesh_clear()
+            self.points[part] = points
+            if part.parent in moving:
+                self.moving.append((part, faces))
+            else:
+                local = moved(points, back @ part.matrix_world)
+                self.fixed[part] = BVHTree.FromPolygons(local.tolist(), faces)
+
+    def lowest(self, parts):
+        out = []
+        for part in parts:
+            row = np.array(part.matrix_world)[2]
+            out.append(float((self.points[part] @ row[:3]).min() + row[3]))
+        return out
+
+    def hits(self, skin, faces, arm):
+        """Names of the parts that a body cuts.
+
+        The arm rests on the handle, so its faces are tried against the rest.
+        """
+        from mathutils.bvhtree import BVHTree
+
+        local = moved(skin, self.root.matrix_world.inverted()).tolist()
+        body = BVHTree.FromPolygons(local, faces)
+        limb = BVHTree.FromPolygons(local, arm)
+        out = []
+        for part, tree in self.fixed.items():
+            held = any(n.startswith(self.HELD) for n in part.name.split("."))
+            if body.overlap(tree) or (not held and limb.overlap(tree)):
+                out.append(part.name)
+        for part, quads in self.moving:
+            world = moved(self.points[part], part.matrix_world)
+            low, high = world.min(0) - 0.005, world.max(0) + 0.005
+            if ((skin > low) & (skin < high)).all(1).any():
+                tree = BVHTree.FromPolygons(world.tolist(), quads)
+                everything = BVHTree.FromPolygons(skin.tolist(), [*faces, *arm])
+                if everything.overlap(tree):
+                    out.append(part.name)
+        return out
+
+
+def moved(points, matrix):
+    matrix = np.array(matrix)
+    return points @ matrix[:3, :3].T + matrix[:3, 3]
+
+
+def wheel_state(luggage, solid):
+    """Per wheel axle: where it is, where it rolls to, its turn and its radius."""
+    several = not hasattr(luggage.wheels, "name")
+    out = []
+    for wheel in luggage.wheels if several else [luggage.wheels]:
+        tyre = next(t for t in luggage.tyres if t.parent == wheel)
+        around = moved(solid.points[tyre], tyre.matrix_basis)
+        radius = float(np.hypot(around[:, 0], around[:, 2]).max())
+        ahead = np.array(wheel.parent.matrix_world)[:2, 0]
+        ahead /= np.linalg.norm(ahead)
+        place = np.array(wheel.matrix_world.translation)[:2]
+        out.append((*place, *ahead, wheel.rotation_euler.y, radius))
+    return out
+
+
+def rolling(states):
+    """Slip in mm per film frame, and how far wheels point off their course.
+
+    states is (T, wheels, 6) from `wheel_state`. A wheel that turns too slowly or
+    too fast for the way it goes slides, even if it slides straight ahead.
+    """
+    states = np.asarray(states, float)
+    step = np.diff(states[..., :2], axis=0)
+    way = states[1:, :, 2:4] + states[:-1, :, 2:4]
+    way /= np.linalg.norm(way, axis=-1, keepdims=True)
+    turned = np.diff(states[..., 4], axis=0) * states[1:, :, 5]
+    slip = np.abs((step * way).sum(-1) - turned)
+    speed = np.linalg.norm(step, axis=-1)
+    cross = way[..., 0] * step[..., 1] - way[..., 1] * step[..., 0]
+    off = np.degrees(np.abs(np.arctan2(cross, (step * way).sum(-1))))
+    off = np.where(speed * FPS > 0.2, off, 0)
+    return {"wheel_slip": 1000 * slip.max(), "wheel_off_deg": off.max()}
+
+
+def arm_strain(take, body):
+    """Degrees by which a pushing arm leaves the range it is comfortable in."""
+    at = [body.names.index(f"R {n}") for n in ("UpperArm", "Forearm", "Hand")]
+    shoulder, elbow, wrist = (take["head"][:, i] for i in at)
+    upper, fore = tow.unit(shoulder - elbow), tow.unit(wrist - elbow)
+    bent = np.degrees(np.arccos(np.clip((upper * fore).sum(1), -1, 1)))
+    knuckle = body.names.index("R Finger2")
+    along = tow.unit(take["head"][:, knuckle] - wrist)
+    wrung = np.degrees(np.arccos(np.clip((along * fore).sum(1), -1, 1)))
+    low, high, most = ARM_DEG
+    strain = max(low - bent.min(), bent.max() - high, wrung.max() - most, 0)
+    return strain, dict(elbow=(bent.min(), bent.max()), wrist=wrung.max())
+
+
+def measure(actor, luggage, take, *, every=1):
+    """Contact figures of the actual meshes, in millimetres.
+
+    The case is looked at in every `every`-th film frame.
+    """
     import bpy
-    from mathutils.bvhtree import BVHTree
 
-    graph = bpy.context.evaluated_depsgraph_get()
-    done = obj.evaluated_get(graph)
-    mesh = done.to_mesh()
-    points = [obj.matrix_world @ v.co for v in mesh.vertices]
-    faces = [tuple(p.vertices) for p in mesh.polygons]
-    done.to_mesh_clear()
-    return BVHTree.FromPolygons(points, faces)
-
-
-def measure(actor, luggage, take):
-    """Contact figures of the actual meshes, in millimetres."""
-    import bpy
-    from mathutils import Vector
-    from mathutils.bvhtree import BVHTree
-
-    steps = len(take["turn"])
+    case = luggage.case
+    luggage.pose(take, 0)
+    solid = Solid(luggage)
+    steps, film = len(take["turn"]), tow.RATE // FPS
     soles = {s: [] for s in "LR"}
-    lowest, reach, deepest, crossing, wheels = [], [], [], [], []
+    lowest, reach, deepest, crossing, wheels, states, under = ([] for _ in range(7))
     hand = np.flatnonzero([o.startswith(("R Hand", "R Finger")) for o in actor.owner])
     grip_side = np.array(
         [o.startswith(("R Hand", "R Finger", "R Forearm")) for o in actor.owner]
     )
-    faces = [
-        tuple(p.vertices)
-        for p in actor.mesh.data.polygons
-        if not grip_side[list(p.vertices)].any()
-    ]
+    faces, arm = [], []
+    for polygon in actor.mesh.data.polygons:
+        corners = tuple(polygon.vertices)
+        (arm if grip_side[list(corners)].any() else faces).append(corners)
+    others = [p for p in luggage.parts if p not in luggage.tyres]
     for i in range(steps):
         actor.pose(take["turn"][i], take["head"][i])
-        film = i % (tow.RATE // FPS) == 0
-        if film:
+        now = i % film == 0
+        if now:
             luggage.pose(take, i)
         bpy.context.view_layer.update()
         skin = actor.skin()
         for s, index in actor.sole.items():
             soles[s].append(skin[index])
         lowest.append(min(skin[j, 2].min() for j in actor.sole.values()))
-        if not film:
+        if not now:
             continue
         frame = tow.case_turn(take["case_yaw"][i], take["tilt"][i])
-        gap = tow.bar_gap(skin[hand], frame, take["axle"][i], BAR)
+        gap = tow.bar_gap(skin[hand], frame, take["axle"][i], case)
         reach.append(max(gap.min(), 0))
         deepest.append(max(-gap.min(), 0))
-        body = BVHTree.FromPolygons([Vector(p) for p in skin], faces)
-        hits = [o.name for o in luggage.parts if body.overlap(surface(o))]
-        crossing += [(i // (tow.RATE // FPS), h) for h in hits]
-        wheels.append(luggage.wheel_lows())
+        wheels.append(solid.lowest(luggage.tyres))
+        states.append(wheel_state(luggage, solid))
+        if i // film % every == 0:
+            crossing += [(i // film, h) for h in solid.hits(skin, faces, arm)]
+            under.append(min(solid.lowest(others)))
+    down = [n for n, t in enumerate(luggage.tyres) if t.parent in rolls(luggage)]
+    strain, bends = arm_strain(take, actor.body) if case.upright else (0.0, {})
     out = {
         "foot_drift": 1000 * max(slide(np.array(t)) for t in soles.values()),
         "sole_above": 1000 * max(lowest),
         "sole_below": -1000 * min(lowest),
         "hand_to_bar": 1000 * max(reach),
         "hand_in_bar": 1000 * max(deepest),
-        "wheel_skid_mm_s": 1000 * tow.skid(take["axle"], take["case_yaw"]),
+        "wheel_skid_mm_s": 1000 * wheel_skid(take, case),
+        "wheel_gap": 1000 * np.abs(np.array(wheels)[:, down]).max(),
+        "case_in_floor": max(0.0, -1000 * min(under)),
+        **rolling(states),
+        "arm_strain_deg": strain,
         "joint_drift": 1000
         * max(tow.drift(f["toe"][:, :2], flat_steps(f)) for f in take["feet"].values()),
     }
+    if bends:
+        print("ARM", {k: np.round(v, 0).tolist() for k, v in bends.items()})
     if take.get("stops") is not None:
         falls = tow.footfalls(take["feet"])
         out |= tow.braking(take["path"], falls, take["walks"], take["stops"])
         films = slice(-round(HOLD_S * FPS) - 1, None)
-        every = slice(None, None, tow.RATE // FPS)
+        each = slice(None, None, film)
         out |= tow.standing(
-            take["tilt"][every][films],
+            take["tilt"][each][films],
             np.array(wheels)[films],
-            take["axle"][every][films],
+            take["axle"][each][films],
         )
     return {k: round(float(v), 2) for k, v in out.items()}, crossing
+
+
+def rolls(luggage):
+    """The wheel empties. The first kit's hold only the pair it leans on."""
+    several = not hasattr(luggage.wheels, "name")
+    return luggage.wheels if several else [luggage.wheels]
+
+
+def wheel_skid(take, case):
+    """Largest sideways speed of any wheel in m/s, from the solver's own steps."""
+    if not case.upright:
+        return tow.skid(take["axle"], take["case_yaw"])
+    frame = tow.case_turn(take["case_yaw"], take["tilt"])
+    worst = 0.0
+    for k, (x, y) in enumerate(case.upright.castors):
+        pivot = (take["axle"] + frame @ np.array([x, y, 0]))[:, :2]
+        yaw = take["castor"][:, k]
+        contact = pivot - case.upright.trail * tow.ahead_of(yaw)
+        worst = max(worst, tow.skid(contact, yaw))
+    return worst
 
 
 def flat_steps(foot):
@@ -517,7 +681,14 @@ LIMITS = dict(
     hand_to_bar=10,
     hand_in_bar=8,
     wheel_skid_mm_s=5,
+    wheel_gap=1,
+    wheel_slip=1,
+    wheel_off_deg=5,
+    case_in_floor=0,
+    arm_strain_deg=0,
 )
+# Elbow from and to, and the most the wrist may bend, for a pushing arm.
+ARM_DEG = (75, 150, 45)
 
 
 # For a take that ends in a stop. Percentages are of the walk before it.
@@ -541,18 +712,21 @@ def verdict(figures, crossing, *, stops=False):
     return bad
 
 
-def check(name, take):
+def check(name, take, case=None):
     import bpy
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     actor = Actor(name)
-    luggage = Tow(WORK / "tow-kit.blend")
-    solved = plan(actor, name, take, np.load(WORK / "clips.npz"))
+    brought = bring(actor, case)
+    luggage = brought.load()
+    solved = plan(actor, name, take, np.load(WORK / "clips.npz"), brought.case)
     figures, crossing = measure(actor, luggage, solved)
     print(
         "TAKE",
         name,
         take,
+        case or "own case",
+        f"handle {brought.reach or BAR.along + BAR.wheel:.2f} m",
         len(solved["turn"]) // 3 + 1,
         "frames",
         f"{solved['speed'].max():.2f} m/s",
@@ -568,9 +742,11 @@ def check(name, take):
 class Towed:
     """One passenger with a case, posed by film frame."""
 
-    def __init__(self, name, take, number):
+    def __init__(self, name, take, number, case=None):
         self.actor = Actor(name)
-        self.solved = plan(self.actor, name, take, np.load(WORK / "clips.npz"))
+        self.brought = bring(self.actor, case)
+        clips = np.load(WORK / "clips.npz")
+        self.solved = plan(self.actor, name, take, clips, self.brought.case)
         self.take = TAKES[take]
         for part in ("head", "axle"):
             self.solved[part][..., 2] += self.take.get("floor", 0)
@@ -588,9 +764,8 @@ class Towed:
 
     def pose(self, i):
         if not self.luggage:
-            self.luggage = Tow(WORK / "tow-kit.blend")
-            for part in self.luggage.parts:
-                part.pass_index = self.case
+            self.luggage = self.brought.load()
+            self.luggage.number(self.case)
         self.actor.pose(*self.at(i))
         self.luggage.pose(self.solved, i * tow.RATE // FPS)
 
@@ -609,11 +784,13 @@ def meet(trace, since, passenger):
     return [clip_camera.mounted(*pose, *lens) for pose in zip(*poses, strict=True)]
 
 
-def render(name, take, out, view, samples, scale, frames, joints_only, trace, since):
+def render(
+    name, take, case, out, view, samples, scale, frames, joints_only, trace, since
+):
     import bpy
     from passenger_queue import setup_gpu
 
-    walker = Towed(name, take, 1)
+    walker = Towed(name, take, 1, case)
     if trace:
         cameras = meet(trace, since, walker)
     else:
@@ -648,6 +825,7 @@ def main():
         command = commands.add_parser(name)
         command.add_argument("name", choices=ACTORS)
         command.add_argument("take", choices=TAKES)
+        command.add_argument("--case", metavar="CASE", help="as in passenger_luggage")
         if name == "render":
             command.add_argument("--out", type=Path, required=True)
             command.add_argument("--view", choices=VIEWS, default="front")
