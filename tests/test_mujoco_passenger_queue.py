@@ -148,9 +148,7 @@ def test_swinging_foot_does_not_dim_the_body():
     swinging = body.copy()
     swinging[136:] = 3.4
     still, moved = (repaint["near_depth"](z, mask) for z in (body, swinging))
-    # Relief looks at its surroundings, so only the shin beside the foot may shift.
-    shin = 136 - 3 * repaint["RELIEF_PX"]
-    np.testing.assert_allclose(still[:shin], moved[:shin], atol=1e-9)
+    np.testing.assert_allclose(still[:136], moved[:136])
     assert moved[138, 5] > moved[10, 5]
 
 

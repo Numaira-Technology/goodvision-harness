@@ -27,7 +27,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 
 # Crop sizes the video models know, by height. The large one shows a face better
-# but holds 2.25 times the pixels, which 8 GB cannot.
+# but holds 2.25 times the pixels: in 8 GB it needs --longest 33.
 CROPS = {832: (480, 832), 1248: (720, 1248)}
 ASPECT = 480 / 832
 PERSON = 1
@@ -35,14 +35,14 @@ PERSON = 1
 # halo of wool. The seam must fade out inside this band, or the old passenger
 # shows through.
 SPREAD, FEATHER = 6, 5
-# Extra brightness per metre above the mean of this many crop pixels around.
-RELIEF, RELIEF_PX = 4.0, 14
+# Extra brightness on the face per metre above its surroundings.
+RELIEF = 1.5
 PROMPT = (
     "Documentary video from a low camera in a bright modern airport departure "
-    "hall. {look}, walks towards the camera at an easy pace, pulling a light "
-    "blue suitcase with the right hand. Natural skin, soft daylight from the "
-    "glass roof, real fabric folds that shift with every step, sharp photographic "
-    "detail."
+    "hall. {look}, walks at an easy pace with the head up, looking straight ahead "
+    "in the direction of travel, pulling a light blue suitcase with the right "
+    "hand. Natural skin, soft daylight from the glass roof, real fabric folds that "
+    "shift with every step, sharp photographic detail."
 )
 NEGATIVE = (
     "3D render, CGI, video game character, plastic skin, mannequin, doll, "
@@ -150,7 +150,7 @@ def local_mean(image, radius):
     return out
 
 
-def near_depth(depth, mask, radius=RELIEF_PX):
+def near_depth(depth, mask, head=None, relief=0.0, radius=14):
     """Closer is brighter, as in the depth maps VACE was trained with.
 
     Brightness is metres from the body's middle. Stretching each frame to its
@@ -158,15 +158,31 @@ def near_depth(depth, mask, radius=RELIEF_PX):
     stands for the far background, so the body stays well above it.
 
     On that scale a nose is worth four grey levels, and the model turned the head
-    to look aside. Relief against the surroundings brings the face back.
+    to look aside. Relief against the surroundings, weighted by head, brings the
+    face back. On the whole body it printed the rendered sweater's folds on a
+    T-shirt.
     """
     depth = np.asarray(depth)
-    weight = local_mean(mask, radius)
-    around = local_mean(np.where(mask, depth, 0), radius)
-    around = around / np.maximum(weight, 1e-6)
-    relief = np.clip(RELIEF * (around - depth), -0.18, 0.18) * mask
-    level = 0.55 * (depth - np.median(depth[mask]))
-    return np.clip(0.72 - level + relief, 0.4, 1)
+    out = 0.72 - 0.55 * (depth - np.median(depth[mask]))
+    if head is not None:
+        inside = np.where(mask, depth, 0)
+        # Radius one, because single strands of hair are noise at this size.
+        smooth, around = (
+            local_mean(inside, r) / np.maximum(local_mean(mask, r), 1e-6)
+            for r in (1, radius)
+        )
+        out = out + np.clip(relief * (around - smooth), -0.15, 0.15) * head
+    return np.clip(out, 0.4, 1)
+
+
+def head_weight(points, size):
+    """One on the head, fading out over the neck and the hair below it."""
+    ears = (np.array(points["l_ear"][:2]) + points["r_ear"][:2]) / 2
+    neck = np.array(points["neck"][:2])
+    reach = 1.3 * np.linalg.norm(neck - ears)
+    grid = np.stack(np.meshgrid(np.arange(size[0]), np.arange(size[1])), axis=-1)
+    away = np.linalg.norm(grid - (ears + 0.1 * (ears - neck)), axis=-1) / reach
+    return np.clip(3 - 3 * away, 0, 1)
 
 
 # OpenPose's limbs and colours, which the pose control was trained on.
@@ -236,7 +252,7 @@ def save_png(path, image):
         raise OSError(out.geterror())
 
 
-def prepare(frames, work, spread, height):
+def prepare(frames, work, spread, height, relief):
     size = CROPS[height]
     zoom = height / 832
     count = len(list(frames.glob("*.exr")))
@@ -263,17 +279,16 @@ def prepare(frames, work, spread, height):
         mask.append(grow(body, round(spread * zoom)))
         far = float(z[index == PERSON].max())
         z = resample(np.where(index == PERSON, z, far), window, size)
-        depth.append(
-            (near_depth(z, body, round(RELIEF_PX * zoom)) * body * 255)
-            .round()
-            .astype("u1")
-        )
+        head = None
         if joints:
             at = np.array(joints["frames"][f"{i:04d}"])
             at[:, 0] = (at[:, 0] - window[0]) * size[0] / (window[2] - window[0])
             at[:, 1] = (at[:, 1] - window[1]) * size[1] / (window[3] - window[1])
             points = dict(zip(joints["names"], at, strict=True))
+            head = head_weight(points, size)
             pose.append(stick_figure(points, size))
+        near = near_depth(z, body, head, relief, round(14 * zoom))
+        depth.append((near * body * 255).round().astype("u1"))
     work.mkdir(parents=True, exist_ok=True)
     extra = {"pose": pose} if joints else {}
     np.savez_compressed(
@@ -428,6 +443,9 @@ def load_painter(model, weights, config, lora, shift, device):
         pipe.vae.to(device)
         for block in [*pipe.transformer.blocks, *pipe.transformer.vace_blocks]:
             block.ffn.forward = in_pieces(block.ffn.forward)
+        # Eight copies of the control features otherwise wait on the GPU all along.
+        for block in pipe.transformer.vace_blocks:
+            block.register_forward_hook(lambda _, __, out: (out[0].cpu(), out[1]))
         pipe.transformer.enable_group_offload(
             onload_device=torch.device(device),
             offload_device=torch.device("cpu"),
@@ -560,6 +578,7 @@ def main():
         if name == "prepare":
             command.add_argument("--spread", type=int, default=SPREAD)
             command.add_argument("--height", type=int, choices=CROPS, default=832)
+            command.add_argument("--relief", type=float, default=RELIEF)
         if name == "paint":
             command.add_argument(
                 "--control", choices=("mask", "depth", "pose"), default="depth"
