@@ -84,7 +84,7 @@ def walked():
     walk = stride(body)
     # Standing still, then the first eighth of a stride, and the way back.
     start = tow.blend(np.repeat(walk[:1], 20, 0), walk[:20], np.linspace(0, 1, 20))
-    take = tow.join(start, walk, np.repeat(walk[:1], 20, 0), loops=3)
+    take, _, _ = tow.join(start, walk, np.repeat(walk[:1], 20, 0), loops=3)
     heading = tow.headings(len(take), ((1.0, 3.0, 60),))
     return body, tow.solve(body, take, heading, CASE)
 
@@ -146,6 +146,120 @@ def test_wheels_roll_and_never_skid(walked):
     assert take["case_yaw"][middle] < take["heading"][middle]
 
 
+def hurried_stop(body, walk):
+    """A stop clip that arrives with longer, faster steps, as Rocketbox's male
+    one does: a step with each foot, then feet together."""
+    rush = stride(body, frames=24, swing=0.55)
+    stand = np.broadcast_to(np.eye(3), walk[0].shape)
+    rush = np.concatenate([rush[:-1], rush])
+    still = np.repeat(stand[None], 12, 0)
+    close = tow.blend(rush[21:33], still, tow.ease(np.arange(12) / 11))
+    return np.concatenate([rush[:21], close, still])
+
+
+def stopped(body, walk, stop):
+    start = tow.blend(np.repeat(walk[:1], 20, 0), walk[:20], np.linspace(0, 1, 20))
+    turn, walks, stops = tow.join(start, walk, stop, loops=4, hold_s=4)
+    take = tow.solve(body, turn, np.zeros(len(turn)), CASE, stops=stops)
+    falls = tow.footfalls(take["feet"])
+    return take, tow.braking(take["path"], falls, walks, stops)
+
+
+def test_a_hurried_stop_clip_is_caught_and_slowed():
+    body = stick_figure()
+    walk = stride(body)
+    stop = hurried_stop(body, walk)
+    slowed = tow.slow_down(body, walk, stop)
+    limit = passenger_tow.STOP_LIMITS["stop_faster_pct"]
+    assert stopped(body, walk, stop)[1]["stop_faster_pct"] > limit
+    assert stopped(body, walk, slowed)[1]["stop_faster_pct"] < limit
+
+    def spread(clip):
+        points, _ = tow.soles(body, clip)
+        return np.linalg.norm((points[:, 0] - points[:, 2])[:, :2], axis=1).max()
+
+    assert spread(stop) > 1.1 * spread(walk)
+    assert spread(slowed) < 1.05 * spread(walk)
+
+
+@pytest.mark.parametrize(
+    ("speeds", "strides", "failing"),
+    [
+        ((1.0, 0.6, 0.2), (0.6, 0.6, 0.4), None),
+        # What the male take did: 1.07 m/s, then 1.39 m/s and longer steps.
+        ((1.37, 0.8, 0.2), (0.6, 0.78, 0.4), "stop_faster_pct"),
+        ((1.0, 0.6, 0.2), (0.6, 0.78, 0.4), "stop_stride_pct"),
+        # Never too fast, but it surges again after slowing down.
+        ((0.5, 0.95, 0.2), (0.6, 0.6, 0.4), "stop_regain_pct"),
+    ],
+    ids=["brakes", "speeds up", "lunges", "surges"],
+)
+def test_braking_names_what_is_wrong(speeds, strides, failing):
+    walks, stops, step = 0, 4 * tow.RATE, round(0.6 * tow.RATE)
+    speed = np.concatenate(
+        [np.full(stops, 1.0), *[np.full(step, v) for v in speeds], np.zeros(48)]
+    )
+    path = np.column_stack([0 * speed, -np.cumsum(speed) / tow.RATE])
+    steps = np.cumsum([0, *[0.6] * 6, *strides])
+    falls = [(i * step + 1, (0, -d, 0)) for i, d in enumerate(steps)]
+    figures = tow.braking(path, falls, walks, stops)
+    good = dict.fromkeys(passenger_tow.LIMITS | passenger_tow.STOP_LIMITS, 0.0)
+    bad = passenger_tow.verdict(good | figures, [], stops=True)
+    if failing is None:
+        assert bad == []
+    else:
+        assert any(failing in reason for reason in bad), (figures, bad)
+
+
+def test_the_case_stands_up_beside_the_traveller():
+    body = stick_figure()
+    walk = stride(body)
+    take, _ = stopped(body, walk, tow.slow_down(body, walk, hurried_stop(body, walk)))
+    end = take["stood"]
+    assert take["tilt"][0] > math.radians(15)
+    np.testing.assert_allclose(take["tilt"][end:], 0, atol=1e-9)
+    # Still rolling straight, and still in the hand, all the way up.
+    assert tow.skid(take["axle"], take["case_yaw"]) < 1e-6
+    frame = tow.case_turn(take["case_yaw"], take["tilt"])
+    bar = take["axle"] + np.einsum("tij,j->ti", frame, (CASE.ahead, 0, CASE.along))
+    np.testing.assert_allclose(bar, take["grip"], atol=1e-6)
+    wrist = take["head"][:, body.names.index("R Hand")]
+    np.testing.assert_allclose(wrist, take["wrist"], atol=1e-6)
+
+
+def test_a_take_too_short_to_stand_the_case_up_is_rejected():
+    body = stick_figure()
+    walk = stride(body)
+    turn = tow.looped(walk, 3)
+    with pytest.raises(ValueError, match="before the case can stand"):
+        tow.solve(body, turn, np.zeros(len(turn)), CASE, stops=48)
+
+
+@pytest.mark.parametrize(
+    ("spoil", "failing"),
+    [
+        (lambda t, w, a: (t, w, a), None),
+        # Left leaning on two wheels, which is how the first version ended.
+        (lambda t, w, a: (t + 0.5, w + np.array([0, 0.11]), a), "stand_tilt_deg"),
+        (lambda t, w, a: (t, w + 0.01, a), "stand_wheel_gap"),
+        (lambda t, w, a: (t, w - 0.01, a), "stand_wheel_gap"),
+        (lambda t, w, a: (t, w, a + np.linspace(0, 0.05, 17)[:, None]), "stand_creep"),
+    ],
+    ids=["stands", "leans", "floats", "sinks", "rolls on"],
+)
+def test_standing_names_what_is_wrong(spoil, failing):
+    figures = tow.standing(*spoil(np.zeros(17), np.zeros((17, 2)), np.zeros((17, 3))))
+    good = dict.fromkeys(passenger_tow.LIMITS | passenger_tow.STOP_LIMITS, 0.0)
+    bad = passenger_tow.verdict(good | figures, [], stops=True)
+    assert [reason.split()[0] for reason in bad][:1] == ([failing] if failing else [])
+
+
+def test_a_stop_cannot_skip_its_checks():
+    contact = dict.fromkeys(passenger_tow.LIMITS, 0.0)
+    with pytest.raises(KeyError):
+        passenger_tow.verdict(contact, [], stops=True)
+
+
 def test_a_dragged_case_is_reported_as_skidding():
     t = np.arange(0, 2, 1 / tow.RATE)
     axle = np.column_stack([0.5 * t, -t, 0 * t])
@@ -194,7 +308,7 @@ def test_seams_between_clips_do_not_jump():
     # Start and stop clips that meet the walk half a stride in, as Rocketbox's
     # male clips do, and that differ slightly at the seam.
     half = tow.about("x", 0.05) @ walk[18]
-    take = tow.join(np.repeat(half[None], 15, 0), walk, walk[18:30], loops=2)
+    take, _, _ = tow.join(np.repeat(half[None], 15, 0), walk, walk[18:30], loops=2)
     step = np.linalg.norm(np.diff(take, axis=0), axis=(2, 3)).max(1)
     usual = np.linalg.norm(np.diff(tow.looped(walk, 2), axis=0), axis=(2, 3)).max()
     assert step.max() < 1.5 * usual

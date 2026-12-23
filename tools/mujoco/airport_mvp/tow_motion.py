@@ -17,10 +17,15 @@ import numpy as np
 RATE = 48  # Solver steps per second, three per film frame.
 CLIP_FPS = 30
 SEAM_S = 0.3
+BRAKE = 0.35  # Share of the walking speed given up per second while stopping.
 G = 9.81
 # Rocketbox hangs both legs from the spine, so chains come from `parents`.
 LEG = ("Thigh", "Calf", "Foot", "Toe0")
 WHEEL_R = 0.032
+# Seconds to stand the case up. The grip then rests this far beside and ahead of
+# the shoulder, with the hand rolled this far over the bar.
+STAND_S, ASIDE_M, REST_M = 1.65, 0.15, 0.10
+REST_ROLL = math.radians(45)
 # From the hand bones to the middle of the bar they close around.
 PALM_M, KNUCKLE_M = 0.050, 0.012
 
@@ -155,6 +160,18 @@ def smooth(x, sigma):
     return out.reshape(x.shape)
 
 
+def nearest(clip, pose):
+    """The frame of a clip that looks most like a pose."""
+    return int(((clip - pose) ** 2).sum((1, 2, 3)).argmin())
+
+
+def carry(before, part):
+    """Start a clip in the pose `before` and fade the difference out."""
+    fade = 1 - ease(np.arange(len(part)) / (SEAM_S * CLIP_FPS))
+    gap = np.broadcast_to(before @ np.swapaxes(part[0], -1, -2), part.shape)
+    return blend(np.broadcast_to(np.eye(3), part.shape), gap, fade) @ part
+
+
 def join(start, walk, stop, *, loops, idle_s=0.25, hold_s=0.75):
     """One take from three clips, sampled at RATE.
 
@@ -163,29 +180,76 @@ def join(start, walk, stop, *, loops, idle_s=0.25, hold_s=0.75):
     Rocketbox cuts its start and stop clips to meet the walk at one phase: the
     first frame for women, half a stride later for men. The small difference
     left at each seam fades out instead of popping.
+
+    Returns the take and the steps at which the walk and the stop begin.
     """
     loop = walk[:-1]
-    meet = int(((loop - start[-1]) ** 2).sum((1, 2, 3)).argmin())
+    meet = nearest(loop, start[-1])
     walk = np.concatenate([loop[meet:], loop[: meet + 1]])
     parts = [start[:-1], *[walk[:-1]] * loops, stop]
     arrive = [None, start[-1], *[None] * (loops - 1), walk[-1]]
-    fade = np.maximum(0, 1 - np.arange(1000) / (SEAM_S * CLIP_FPS))
-    fade = fade * fade * (3 - 2 * fade)
-    out = []
-    for part, before in zip(parts, arrive, strict=True):
-        if before is not None:
-            gap = before @ np.swapaxes(part[0], -1, -2)
-            still = np.broadcast_to(np.eye(3), (len(part), *gap.shape))
-            wide = np.broadcast_to(gap, (len(part), *gap.shape))
-            part = blend(still, wide, fade[: len(part)]) @ part
-        out.append(part)
+    out = [
+        part if before is None else carry(before, part)
+        for part, before in zip(parts, arrive, strict=True)
+    ]
     take = np.concatenate(out)
     idle, hold = round(idle_s * CLIP_FPS), round(hold_s * CLIP_FPS)
     take = np.concatenate([take[:1]] * idle + [take] + [take[-1:]] * hold)
     count = int((len(take) - 1) / CLIP_FPS * RATE) + 1
     at = np.arange(count) * CLIP_FPS / RATE
     low = np.minimum(at.astype(int), len(take) - 2)
-    return blend(take[low], take[low + 1], at - low)
+    walks = idle + len(start) - 1
+    stops = walks + loops * (len(walk) - 1)
+    seams = [round(k / CLIP_FPS * RATE) for k in (walks, stops)]
+    return blend(take[low], take[low + 1], at - low), *seams
+
+
+def soles(body, turn):
+    """Toe joint and heel of both feet relative to the root, and their rest
+    heights: (T, 4, 3) and (4,), in the order left toe, left heel, right toe."""
+    at = {n: i for i, n in enumerate(body.names)}
+    head = forward(body, turn, np.zeros(3))
+    tracks, floor = [], []
+    for s in "LR":
+        foot, toe = at[f"{s} Foot"], at[f"{s} Toe0"]
+        heel = np.asarray(body.marks[s]["heel"]) - body.head[foot]
+        heel = turn[:, foot] @ (body.turn[foot].T @ heel)
+        tracks += [head[:, toe], head[:, foot] + heel]
+        floor += [body.head[toe][2], body.marks[s]["heel"][2]]
+    return np.stack(tracks, 1), np.array(floor)
+
+
+def slow_down(body, walk, stop):
+    """Make a stop clip take over the walk's stride and pace, then only brake.
+
+    Rocketbox's male stop was captured at 1.5 m/s with 0.8 m steps and his walk
+    at 1.0 m/s with 0.6 m steps, so played as it is he speeds up to stop.
+    """
+
+    def stride(clip):
+        points, _ = soles(body, clip)
+        return np.linalg.norm((points[:, 0] - points[:, 2])[:, :2], axis=1).max()
+
+    def pace(clip):
+        path = travel(*soles(body, clip))
+        return np.linalg.norm(np.gradient(path, 1 / CLIP_FPS, axis=0), axis=1)
+
+    # Before scaling: Rocketbox cut this frame to meet the walk.
+    before = walk[nearest(walk[:-1], stop[0])]
+    share = min(1.0, stride(walk) / stride(stop))
+    still = np.broadcast_to(stop[-1], stop.shape)
+    stop = blend(still, stop, np.full(len(stop), share))
+    # Closing the gap at the seam moves the feet too, so it counts as speed.
+    stop = carry(before, stop)
+    cruise = pace(walk)[1:-1].mean()
+    own = np.maximum(smooth(pace(stop), 4), 0.05)
+    # Ask for a little less speed with every step, but never hurry the clip.
+    allowed = cruise * (1 - BRAKE * np.arange(len(stop)) / CLIP_FPS)
+    rate = smooth(np.clip(allowed / own, 0.4, 1), 2)
+    when = np.concatenate([[0], np.cumsum(2 / (rate[1:] + rate[:-1]))])
+    at = np.interp(np.arange(int(when[-1]) + 1), when, np.arange(len(stop)))
+    low = np.minimum(at.astype(int), len(stop) - 2)
+    return blend(stop[low], stop[low + 1], at - low)
 
 
 def looped(walk, seconds, phase=0.0):
@@ -389,6 +453,32 @@ def tow(grip, heading, case):
     return np.column_stack([axle, height]), yaw, tilt, rolled
 
 
+def stand_up(track, grip, extra, case, begin, end):
+    """Let the case coast forward and stand up from step `begin` to `end`.
+
+    A trailer this short would swing round at the slightest sideways move of the
+    hand, so from here on the case leads: it keeps its direction, rolls straight
+    and the grip follows from its tilt. `extra` is how far the hand moves forward
+    past where it would tow. Returns the new track and grip.
+    """
+    axle, yaw, tilt, rolled = (v.copy() for v in track)
+    steps = np.arange(len(yaw))
+    late = steps > begin
+    u = ease((steps - begin) / (end - begin))
+    way = np.array([math.sin(yaw[begin]), -math.cos(yaw[begin])])
+    tilt[late] = (tilt[begin] * (1 - u))[late]
+    yaw[late] = yaw[begin]
+    trail = case.along * np.sin(tilt) + case.ahead * np.cos(tilt)
+    gone = (grip[:, :2] - axle[begin, :2]) @ way + extra * u - trail
+    axle[late, :2] = axle[begin, :2] + gone[late, None] * way
+    rolled[late] = rolled[begin] + gone[late]
+    grip = grip.copy()
+    grip[late, :2] = axle[late, :2] + trail[late, None] * way
+    high = case.along * np.cos(tilt) - case.ahead * np.sin(tilt)
+    grip[late, 2] = WHEEL_R + high[late]
+    return (axle, yaw, tilt, rolled), grip
+
+
 def case_turn(yaw, tilt):
     """Case frame in the world: X ahead, Y left, Z along the rails."""
     ahead = np.stack([np.sin(yaw), -np.cos(yaw), np.zeros_like(yaw)], -1)
@@ -406,8 +496,12 @@ def skid(axle, yaw):
     return float(np.abs((move * side).sum(1)).max())
 
 
-def solve(body, take, heading, case, *, origin=(0.0, 0.0)):
-    """Everything needed to pose the character and the case at every step."""
+def solve(body, take, heading, case, *, origin=(0.0, 0.0), stops=None):
+    """Everything needed to pose the character and the case at every step.
+
+    stops is the step at which the stop clip begins. The case is then stood
+    upright beside the character while they slow down.
+    """
     at = {n: i for i, n in enumerate(body.names)}
     count = len(take)
     heading = np.asarray(heading, float)
@@ -434,9 +528,8 @@ def solve(body, take, heading, case, *, origin=(0.0, 0.0)):
             continue
         turn[:, i] = about("z", lead * share) @ turn[:, i]
 
-    # Sole points relative to the root.
-    head = forward(body, turn, np.zeros(3))
-    local, floor, tracks = {}, [], []
+    points, floor = soles(body, turn)
+    local = {}
     for s in "LR":
         foot, toe = at[f"{s} Foot"], at[f"{s} Toe0"]
         ankle = body.head[foot]
@@ -445,9 +538,6 @@ def solve(body, take, heading, case, *, origin=(0.0, 0.0)):
             heel=body.turn[foot].T @ (np.asarray(body.marks[s]["heel"]) - ankle),
             tip=body.turn[toe].T @ (np.asarray(body.marks[s]["tip"]) - body.head[toe]),
         )
-        tracks += [head[:, toe], head[:, foot] + turn[:, foot] @ local[s]["heel"]]
-        floor += [body.head[toe][2], body.marks[s]["heel"][2]]
-    points, floor = np.stack(tracks, 1), np.array(floor)
     path = travel(points, floor)
     drop = -(points[..., 2] - floor).min(1)
     speed = np.linalg.norm(np.gradient(smooth(path, 12), 1 / RATE, axis=0), axis=1)
@@ -551,17 +641,35 @@ def solve(body, take, heading, case, *, origin=(0.0, 0.0)):
     # The arm hangs a third of the way back from vertical.
     fall = 0.78 * sum(sizes)
     grip_z = calm[:, 2].mean() - fall - palm * 0.9 - KNUCKLE_M
+    steps, aside, rise = np.arange(count), np.full(count, 0.05), np.zeros(count)
+    begin = end = None
+    if stops is not None:
+        slow = speed < 0.75 * speed[: stops + 1].max()
+        begin = stops + int(np.argmax(slow[stops:]))
+        end = begin + round(STAND_S * RATE)
+        if not slow[stops:].any() or end >= count:
+            raise ValueError("The take ends before the case can stand up")
+        # Swing the case out first, or it would roll into the leg.
+        lane = ease((steps - begin) / RATE / 1.4 + 1.3)
+        aside += (ASIDE_M - 0.05) * lane
+        rise = ease((steps - begin) / (end - begin))
     # Trail the arm as far as the bouncing shoulder allows without locking it.
     for reach in np.arange(0.94, 0.79, -0.02):
         span = reach * sum(sizes)
-        behind = math.sqrt(span**2 - fall**2 - 0.05**2)
-        target = calm + back * (behind + PALM_M) + right * 0.05
+        behind = np.sqrt(np.maximum(span**2 - fall**2 - aside**2, 0))
+        target = calm + back * (behind + PALM_M)[:, None] + right * aside[:, None]
         grip = np.column_stack([target[:, :2], np.full(count, grip_z)])
-        axle, yaw, tilt, rolled = tow(grip, heading, case)
+        track = tow(grip, heading, case)
+        if begin is not None:
+            extra = behind[-1] + PALM_M + REST_M
+            track, grip = stand_up(track, grip, extra, case, begin, end)
+        axle, yaw, tilt, rolled = track
         frame = case_turn(yaw, tilt)
-        # The bar lies in the bent fingers: palm to the back, thumb inwards.
+        # The bar lies in the bent fingers: palm to the back, thumb inwards. On
+        # an upright case the hand rolls over the bar and rests on it.
         bar = frame[..., 1]
-        down = unit(np.array([0, 0, -1.0]) + 0.22 * back)
+        roll = (math.radians(-12.4) * (1 - rise) + REST_ROLL * rise)[:, None]
+        down = -np.sin(roll) * back - np.cos(roll) * np.array([0, 0, 1.0])
         down = unit(down - bar * (down * bar).sum(1, keepdims=True))
         hand = np.stack([down, -bar, np.cross(down, -bar)], -1)
         wrist = grip - down * (palm * 0.9 + KNUCKLE_M) - hand[..., 2] * PALM_M
@@ -594,6 +702,8 @@ def solve(body, take, heading, case, *, origin=(0.0, 0.0)):
         rolled=rolled,
         heading=heading,
         speed=speed,
+        path=path,
+        stood=end,
     )
 
 
@@ -632,6 +742,58 @@ def curl(body, turn, at, hand, palm_turn):
         else:
             now = turn[i][:, 0]
         turn[i] = between(now, hand @ np.asarray(way)) @ turn[i]
+
+
+def braking(path, landings, walks, stops):
+    """How far the stop departs from plain braking, in percent of the walk.
+
+    path is the root track and landings the (step, place) of every footfall in
+    order. walks and stops are the steps at which the walk and the stop begin.
+    Speeds are means over one step's time, which hides the bounce of a gait.
+    """
+    path = np.asarray(path, float)[:, :2]
+    along = np.concatenate([[0], np.linalg.norm(np.diff(path, axis=0), axis=1)])
+    along = np.cumsum(along)
+    cruise = (along[stops] - along[walks]) / (stops - walks)
+    half = round(0.3 * RATE)
+    steps = np.arange(stops, len(path) - half)
+    pace = (along[steps + half] - along[steps - half]) / (2 * half)
+    regain = pace - np.minimum.accumulate(pace)
+    when = np.array([k for k, _ in landings])
+    where = np.array([p for _, p in landings], float)[:, :2]
+    stride = np.linalg.norm(np.diff(where, axis=0), axis=1)
+    walked = stride[(when[1:] > walks) & (when[1:] <= stops)]
+    last = stride[when[1:] > stops]
+    return {
+        "stop_faster_pct": 100 * (pace.max() / cruise - 1),
+        "stop_regain_pct": 100 * regain.max() / cruise,
+        "stop_stride_pct": 100 * (last.max() / walked.max() - 1),
+    }
+
+
+def footfalls(feet):
+    """(step, place) of every footfall of both feet, in order."""
+    falls = [
+        (a, foot["toe"][(a + b) // 2])
+        for foot in feet.values()
+        for a, b in runs(foot["down"])
+    ]
+    return sorted(falls, key=lambda fall: fall[0])
+
+
+def standing(tilt, wheels, axle):
+    """How badly a case stands: worst values over the given steps.
+
+    tilt is in radians, wheels (T, W) is the lowest point of every wheel and axle
+    (T, 3) the case's place. A case that leans on two wheels, floats or still
+    rolls does not stand.
+    """
+    axle = np.asarray(axle, float)
+    return {
+        "stand_tilt_deg": float(np.degrees(np.abs(tilt).max())),
+        "stand_wheel_gap": 1000 * float(np.abs(wheels).max()),
+        "stand_creep": 1000 * float(np.linalg.norm(axle - axle[-1], axis=1).max()),
+    }
 
 
 def bar_gap(points, frame, axle, case):

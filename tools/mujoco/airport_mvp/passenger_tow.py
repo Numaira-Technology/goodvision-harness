@@ -49,6 +49,7 @@ LIFT_M = 0.27
 # The wheel pair under the rails, in the parked passenger's frame.
 AXLE = (-0.2918, -0.0816, tow.WHEEL_R)
 BAR = tow.Case(ahead=0.029, along=0.7056 + LIFT_M)
+HOLD_S = 1.0  # How long the case must stand at the end.
 # Start point, heading in degrees, then turns (from s, to s, degrees).
 TAKES = {
     "straight": dict(start=(-75.65, 48.0), heading=HEADING, turns=()),
@@ -321,17 +322,34 @@ def plan(actor, name, take, clips):
     """Solve one take. Film frames are every third step."""
     gender = name[0]
     start, walk, stop = (actor.clip(clips, f"{gender}_{c}") for c in CLIPS)
-    spec = TAKES[take]
+    spec, stops = TAKES[take], None
     if take == "straight":
         turn = tow.looped(walk, (FRAMES - 1) / FPS, phase=0.1)
     else:
-        turn = tow.join(start, walk, stop, loops=4)
-        count = 128 * tow.RATE // FPS + 1
-        if len(turn) < count:
-            turn = np.concatenate([turn, *[turn[-1:]] * (count - len(turn))])
-        turn = turn[:count]
+        stop = tow.slow_down(actor.body, walk, stop)
+        turn, walks, stops = tow.join(start, walk, stop, loops=4, hold_s=6)
     heading = math.radians(spec["heading"]) + tow.headings(len(turn), spec["turns"])
-    return tow.solve(actor.body, turn, heading, BAR, origin=spec["start"])
+    solved = tow.solve(
+        actor.body, turn, heading, BAR, origin=spec["start"], stops=stops
+    )
+    if stops is None:
+        return solved
+    # Hold the end for a second, in the lengths video models take: 16 n + 1.
+    films = math.ceil((solved["stood"] / tow.RATE + HOLD_S) * FPS / 16) * 16 + 1
+    count = (films - 1) * tow.RATE // FPS + 1
+    return cut(solved, count) | dict(walks=walks, stops=stops)
+
+
+def cut(solved, count):
+    """The first `count` steps of everything that has a value per step."""
+    return {
+        k: cut(v, count)
+        if isinstance(v, dict)
+        else v[:count]
+        if isinstance(v, np.ndarray)
+        else v
+        for k, v in solved.items()
+    }
 
 
 class Tow:
@@ -347,6 +365,9 @@ class Tow:
         self.parts = [o for o in col.objects if o.type == "MESH"]
         for obj in self.parts:
             obj.pass_index = 2
+        self.tyres = [o for o in self.parts if o.name.startswith("Tyre")]
+        if len(self.tyres) != 8:
+            raise ValueError(f"Expected 4 twin wheels, found {len(self.tyres)} tyres")
 
     def pose(self, take, i):
         from mathutils import Matrix
@@ -358,6 +379,12 @@ class Tow:
         self.wheels.matrix_basis = Matrix.Rotation(
             take["rolled"][i] / tow.WHEEL_R, 4, "Y"
         )
+
+    def wheel_lows(self):
+        """Height of the lowest point of each tyre."""
+        return [
+            min((o.matrix_world @ v.co).z for v in o.data.vertices) for o in self.tyres
+        ]
 
 
 def surface(obj):
@@ -382,7 +409,7 @@ def measure(actor, luggage, take):
 
     steps = len(take["turn"])
     soles = {s: [] for s in "LR"}
-    lowest, reach, deepest, crossing = [], [], [], []
+    lowest, reach, deepest, crossing, wheels = [], [], [], [], []
     hand = np.flatnonzero([o.startswith(("R Hand", "R Finger")) for o in actor.owner])
     grip_side = np.array(
         [o.startswith(("R Hand", "R Finger", "R Forearm")) for o in actor.owner]
@@ -411,6 +438,7 @@ def measure(actor, luggage, take):
         body = BVHTree.FromPolygons([Vector(p) for p in skin], faces)
         hits = [o.name for o in luggage.parts if body.overlap(surface(o))]
         crossing += [(i // (tow.RATE // FPS), h) for h in hits]
+        wheels.append(luggage.wheel_lows())
     out = {
         "foot_drift": 1000 * max(slide(np.array(t)) for t in soles.values()),
         "sole_above": 1000 * max(lowest),
@@ -421,6 +449,16 @@ def measure(actor, luggage, take):
         "joint_drift": 1000
         * max(tow.drift(f["toe"][:, :2], flat_steps(f)) for f in take["feet"].values()),
     }
+    if take.get("stops") is not None:
+        falls = tow.footfalls(take["feet"])
+        out |= tow.braking(take["path"], falls, take["walks"], take["stops"])
+        films = slice(-round(HOLD_S * FPS) - 1, None)
+        every = slice(None, None, tow.RATE // FPS)
+        out |= tow.standing(
+            take["tilt"][every][films],
+            np.array(wheels)[films],
+            take["axle"][every][films],
+        )
     return {k: round(float(v), 2) for k, v in out.items()}, crossing
 
 
@@ -458,9 +496,21 @@ LIMITS = dict(
 )
 
 
-def verdict(figures, crossing):
+# For a take that ends in a stop. Percentages are of the walk before it.
+STOP_LIMITS = dict(
+    stop_faster_pct=5,
+    stop_regain_pct=5,
+    stop_stride_pct=5,
+    stand_tilt_deg=0.5,
+    stand_wheel_gap=1,
+    stand_creep=1,
+)
+
+
+def verdict(figures, crossing, *, stops=False):
     """Reasons to reject a take. An empty list means it passes."""
-    bad = [f"{k} {figures[k]} > {v}" for k, v in LIMITS.items() if figures[k] > v]
+    limits = LIMITS | STOP_LIMITS if stops else LIMITS
+    bad = [f"{k} {figures[k]} > {v}" for k, v in limits.items() if figures[k] > v]
     if crossing:
         parts = sorted({name for _, name in crossing})
         bad.append(f"body crosses the case in {len(crossing)} places: {parts}")
@@ -486,7 +536,7 @@ def check(name, take):
         np.degrees(solved["tilt"]).round(1)[[0, -1]],
     )
     print("CHECK", json.dumps(figures))
-    bad = verdict(figures, crossing)
+    bad = verdict(figures, crossing, stops=take != "straight")
     print("PASS" if not bad else f"FAIL {bad}")
     return actor, luggage, solved, bad
 
