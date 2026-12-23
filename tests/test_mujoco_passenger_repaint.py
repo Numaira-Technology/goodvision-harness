@@ -179,19 +179,6 @@ def test_reflectance_is_measured_from_the_render():
     assert strength == pytest.approx(0.25, abs=0.02)
 
 
-def test_depth_control_shows_which_way_the_face_points():
-    """A nose of 3 cm must stand out on the head, and a fold on the body must not."""
-    mask = np.zeros((300, 100), bool)
-    mask[10:290, 20:80] = True
-    depth = np.where(mask, 5.0, 0)
-    depth[50:58, 46:54] = depth[250:258, 46:54] = 4.97
-    points = {"l_ear": (60, 54), "r_ear": (40, 54), "neck": (50, 90)}
-    head = repaint["head_weight"](points, (100, 300))
-    grey = 255 * repaint["near_depth"](depth, mask, head, repaint["RELIEF"])
-    assert grey[54, 50] - grey[54, 40] > 10
-    assert grey[254, 50] - grey[254, 40] < 6
-
-
 def test_crop_follows_a_passenger_who_starts_turns_and_stops():
     """One curve for the whole clip left her out of the first frames."""
     t = np.arange(145)

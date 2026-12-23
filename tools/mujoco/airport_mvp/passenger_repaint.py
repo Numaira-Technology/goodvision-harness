@@ -35,8 +35,6 @@ PERSON = 1
 # halo of wool. The seam must fade out inside this band, or the old passenger
 # shows through.
 SPREAD, FEATHER = 6, 5
-# Extra brightness on the face per metre above its surroundings.
-RELIEF = 1.5
 PROMPT = (
     "Documentary video from a low camera in a bright modern airport departure "
     "hall. {look}, walks at an easy pace with the head up, looking straight ahead "
@@ -150,53 +148,19 @@ def soft_edge(mask, radius):
     return weight / radius
 
 
-def local_mean(image, radius):
-    """Two box blurs in a row, which cost the same at any radius."""
-    out = np.asarray(image, np.float64)
-    for _ in range(2):
-        for axis in (0, 1):
-            n = out.shape[axis]
-            pad = [(0, 0), (0, 0)]
-            pad[axis] = (radius + 1, radius)
-            total = np.cumsum(np.pad(out, pad), axis=axis)
-            high = np.take(total, np.arange(n) + 2 * radius + 1, axis=axis)
-            out = (high - np.take(total, np.arange(n), axis=axis)) / (2 * radius + 1)
-    return out
-
-
-def near_depth(depth, mask, head=None, relief=0.0, radius=14):
+def near_depth(depth, mask):
     """Closer is brighter, as in the depth maps VACE was trained with.
 
     Brightness is metres from the body's middle. Stretching each frame to its
     own range makes the whole body flicker as a foot swings forward. Black
     stands for the far background, so the body stays well above it.
 
-    On that scale a nose is worth four grey levels, and the model turned the head
-    to look aside. Relief against the surroundings, weighted by head, brings the
-    face back. On the whole body it printed the rendered sweater's folds on a
-    T-shirt.
+    A nose is worth four grey levels here, so the prompt has to say where the
+    passenger looks. Raising the local relief instead turned the head further
+    and printed the rendered folds on the new clothes.
     """
     depth = np.asarray(depth)
-    out = 0.72 - 0.55 * (depth - np.median(depth[mask]))
-    if head is not None:
-        inside = np.where(mask, depth, 0)
-        # Radius one, because single strands of hair are noise at this size.
-        smooth, around = (
-            local_mean(inside, r) / np.maximum(local_mean(mask, r), 1e-6)
-            for r in (1, radius)
-        )
-        out = out + np.clip(relief * (around - smooth), -0.15, 0.15) * head
-    return np.clip(out, 0.4, 1)
-
-
-def head_weight(points, size):
-    """One on the head, fading out over the neck and the hair below it."""
-    ears = (np.array(points["l_ear"][:2]) + points["r_ear"][:2]) / 2
-    neck = np.array(points["neck"][:2])
-    reach = 1.3 * np.linalg.norm(neck - ears)
-    grid = np.stack(np.meshgrid(np.arange(size[0]), np.arange(size[1])), axis=-1)
-    away = np.linalg.norm(grid - (ears + 0.1 * (ears - neck)), axis=-1) / reach
-    return np.clip(3 - 3 * away, 0, 1)
+    return np.clip(0.72 - 0.55 * (depth - np.median(depth[mask])), 0.4, 1)
 
 
 # OpenPose's limbs and colours, which the pose control was trained on.
@@ -266,7 +230,7 @@ def save_png(path, image):
         raise OSError(out.geterror())
 
 
-def prepare(frames, work, spread, height, relief):
+def prepare(frames, work, spread, height):
     size = CROPS[height]
     zoom = height / 832
     count = len(list(frames.glob("*.exr")))
@@ -293,16 +257,13 @@ def prepare(frames, work, spread, height, relief):
         mask.append(grow(body, round(spread * zoom)))
         far = float(z[index == PERSON].max())
         z = resample(np.where(index == PERSON, z, far), window, size)
-        head = None
+        depth.append((near_depth(z, body) * body * 255).round().astype("u1"))
         if joints:
             at = np.array(joints["frames"][f"{i:04d}"])
             at[:, 0] = (at[:, 0] - window[0]) * size[0] / (window[2] - window[0])
             at[:, 1] = (at[:, 1] - window[1]) * size[1] / (window[3] - window[1])
             points = dict(zip(joints["names"], at, strict=True))
-            head = head_weight(points, size)
             pose.append(stick_figure(points, size))
-        near = near_depth(z, body, head, relief, round(14 * zoom))
-        depth.append((near * body * 255).round().astype("u1"))
     work.mkdir(parents=True, exist_ok=True)
     extra = {"pose": pose} if joints else {}
     np.savez_compressed(
@@ -592,7 +553,6 @@ def main():
         if name == "prepare":
             command.add_argument("--spread", type=int, default=SPREAD)
             command.add_argument("--height", type=int, choices=CROPS, default=832)
-            command.add_argument("--relief", type=float, default=RELIEF)
         if name == "paint":
             command.add_argument(
                 "--control", choices=("mask", "depth", "pose"), default="depth"
