@@ -199,7 +199,11 @@ def page(people, told):
     return (
         '<!doctype html><html lang="zh"><meta charset="utf-8"><title>核对旅客</title>'
         '<meta name="viewport" content="width=device-width">'
-        f'<style>{STYLE}</style><main><span id="at"></span>'
+        f"<style>{STYLE}</style><main><details open><summary>这一页要做什么</summary>"
+        "<p>这些人 Astra 已经贴过标签。请按你自己看到的再点一遍，"
+        "用来算出它错了多少，再改正统计比例。看不清就点“看不清”。"
+        "点“下一个”就存好了，随时可以停，做一部分也有用。</p></details>"
+        '<span id="at"></span>'
         '<div id="person"><img id="strip" alt="同一个人的一到三个画面">'
         '<div id="rows"></div><button type="button" id="back">上一个</button> '
         '<button type="button" id="next">下一个</button>'
