@@ -10,14 +10,15 @@ them walking through a named airport would show something they never did.
     python passenger_repaint.py paint MODEL WORK OUT     # 8 GB GPU
     python passenger_repaint.py restore FRAMES WORK OUT  # Blender's Python
 
-MODEL is Wan-AI/Wan2.1-VACE-1.3B-diffusers (Apache-2.0). It also lends its VAE
-and scheduler to the 14B model: --weights QuantStack/Wan2.1_14B_VACE-GGUF with
---config from Wan-AI/Wan2.1-VACE-14B-diffusers, and --lora from
-lightx2v/Wan2.1-Distill-Loras, which cuts 30 guided steps to 4 plain ones. Wan 2.2
-splits the work between two 14B models, one for the coarse steps and one for the
-fine ones: give --weights and --lora both files, high noise first, from
-QuantStack/Wan2.2-VACE-Fun-A14B-GGUF and lightx2v/Wan2.2-Distill-Loras. All are
-Apache-2.0.
+The standard is Wan 2.2, which splits the work between two 14B models, one for the
+coarse steps and one for the fine ones. Give --weights and --lora both files, high
+noise first, from QuantStack/Wan2.2-VACE-Fun-A14B-GGUF and
+lightx2v/Wan2.2-Distill-Loras, which cut 30 guided steps to 4 plain ones, and
+--config from Wan-AI/Wan2.1-VACE-14B-diffusers. MODEL is
+Wan-AI/Wan2.1-VACE-1.3B-diffusers: it lends its VAE, text encoder and scheduler, and
+paints by itself without --weights. One file each, from
+QuantStack/Wan2.1_14B_VACE-GGUF and lightx2v/Wan2.1-Distill-Loras, still works; its
+cloth looks flatter. All are Apache-2.0.
 """
 
 import argparse
@@ -28,6 +29,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
+from passenger_people import ACTIONS, TRAVELLERS
 
 # Crop sizes the video models know, by height. The large one shows a face better
 # but holds 2.25 times the pixels: in 8 GB it needs --longest 33.
@@ -36,16 +38,16 @@ HANDOVER = 0.875
 CROPS = {832: (480, 832), 1248: (720, 1248)}
 ASPECT = 480 / 832
 PERSON, CASE = 1, 2
+# Cycles' passes, and the sum of both in a clip from passenger_index.py.
+LIGHT = ("Diffuse Direct", "Diffuse Indirect", "Light")
 # Crop pixels generated beyond the old silhouette. With 10 the sweater grew a
 # halo of wool. The seam must fade out inside this band, or the old passenger
 # shows through.
 SPREAD, FEATHER = 6, 5
 PROMPT = (
-    "Documentary video from a low camera in a bright modern airport departure "
-    "hall. {look}, walks at an easy pace with the head up, looking straight ahead "
-    "in the direction of travel, pulling a light blue suitcase with the right "
-    "hand. Natural skin, soft daylight from the glass roof, real fabric folds that "
-    "shift with every step, sharp photographic detail."
+    "Documentary video from a low camera in a modern airport departure hall. "
+    "{look}, {action}. Natural skin, flat even light, muted colours, worn fabric "
+    "with real folds that shift with every step, sharp photographic detail."
 )
 NEGATIVE = (
     "3D render, CGI, video game character, plastic skin, mannequin, doll, "
@@ -313,6 +315,21 @@ def layers(folder, i):
     return colour[..., :3], np.round(found["Object Index"]), found["Depth"]
 
 
+def light_on(folder, i):
+    """The diffuse light that Cycles found on everything, or None in old clips."""
+    import OpenImageIO as oiio
+
+    path, total = str(folder / f"{i:04d}.exr"), None
+    for part in range(oiio.ImageBuf(path).nsubimages):
+        image = oiio.ImageBuf(path, part, 0)
+        names = image.spec().channelnames
+        own = [k for k, n in enumerate(names) if n.split(".")[-2] in LIGHT]
+        if own:
+            found = image.get_pixels(oiio.FLOAT)[..., own]
+            total = found if total is None else total + found
+    return total
+
+
 def save_png(path, image):
     import OpenImageIO as oiio
 
@@ -338,13 +355,16 @@ def prepare(frames, work, spread, height):
         dict(zip(joints["names"], np.array(joints["frames"][f"{i:04d}"]), strict=True))
         for i in range(count)
     ]
+    lights = [light_on(frames, i) for i in range(count)]
     boxes = []
-    for _, index, _ in shots:
+    for i, (_, index, _) in enumerate(shots):
         ys, xs = np.nonzero(index == PERSON)
+        if not len(ys):
+            raise ValueError(f"Nobody in frame {i}: take a shorter part of the clip")
         boxes.append((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
     heads = [(at["l_ear"][:2] + at["r_ear"][:2]) / 2 for at in named]
     windows = follow_windows(boxes, heads)
-    video, mask, depth, pose = [], [], [], []
+    video, mask, depth, pose, shine = [], [], [], [], []
     for i, ((colour, index, z), window) in enumerate(zip(shots, windows, strict=True)):
         person = resample((index == PERSON).astype(np.float32), window, size)
         body = person > 0.5
@@ -354,6 +374,14 @@ def prepare(frames, work, spread, height):
         far = float(z[index == PERSON].max())
         z = resample(np.where(index == PERSON, z, far), window, size)
         depth.append((near_depth(z, body) * body * 255).round().astype("u1"))
+        if lights[i] is not None:
+            # Half the crop's size is plenty for light, and only her own counts.
+            half = size[0] // 2, size[1] // 2
+            hers = (index == PERSON).astype(np.float32)
+            share = resample(hers, window, half)[..., None]
+            own = resample(lights[i] * hers[..., None], window, half)
+            own = np.where(share > 0.02, own / np.maximum(share, 0.02), 0)
+            shine.append(own.astype(np.float16))
         scale = np.array(
             [size[0] / (window[2] - window[0]), size[1] / (window[3] - window[1])]
         )
@@ -369,18 +397,26 @@ def prepare(frames, work, spread, height):
         depth=depth,
         windows=windows,
         pose=pose,
+        light=shine,
     )
     print("PREPARED", count, "frames, mask", f"{np.mean(mask):.3f}")
 
 
-def describe(model, work):
-    """Encode the prompt of every invented traveller."""
+def prompt(who):
+    """The words for a traveller and an action, `mei:away`, or with a case, `mei`."""
+    name, _, action = who.partition(":")
+    look = TRAVELLERS[name]
+    action = ACTIONS[action or "case"]
+    return PROMPT.format(look=look[0].upper() + look[1:], action=action)
+
+
+def describe(model, work, who):
+    """Encode the prompt of invented travellers."""
     import os
 
     os.environ.setdefault("USE_HUB_KERNELS", "0")
     import ftfy
     import torch
-    from passenger_people import TRAVELLERS
     from safetensors.torch import save_file
     from transformers import AutoTokenizer, UMT5EncoderModel
 
@@ -393,10 +429,7 @@ def describe(model, work):
         model / "text_encoder", dtype=torch.bfloat16, **split
     ).eval()
     out = {}
-    said = {
-        who: PROMPT.format(look=look[0].upper() + look[1:])
-        for who, look in TRAVELLERS.items()
-    }
+    said = {name: prompt(name) for name in who}
     for name, text in (said | {"negative": NEGATIVE}).items():
         text = " ".join(ftfy.fix_text(text).split())
         batch = tokens(
@@ -687,17 +720,23 @@ def main():
         if name == "prepare":
             command.add_argument("--spread", type=int, default=SPREAD)
             command.add_argument("--height", type=int, choices=CROPS, default=832)
+        if name == "describe":
+            command.add_argument(
+                "--who", nargs="+", default=[*TRAVELLERS], metavar="NAME[:ACTION]"
+            )
         if name == "paint":
             command.add_argument(
                 "--control", choices=("mask", "depth", "pose"), default="depth"
             )
-            command.add_argument("--steps", type=int, default=30)
+            # For Wan 2.2 with its 4-step LoRAs. Undistilled models want 30 steps, a
+            # guidance of 5 and a shift of 3.
+            command.add_argument("--steps", type=int, default=4)
             command.add_argument("--count", type=int, help="Stop early, to preview")
             command.add_argument("--longest", type=int, default=65)
             command.add_argument("--seed", type=int, default=7)
             command.add_argument("--strength", type=float, default=1.0)
-            command.add_argument("--guidance", type=float, default=5.0)
-            command.add_argument("--shift", type=float, default=3.0)
+            command.add_argument("--guidance", type=float, default=1.0)
+            command.add_argument("--shift", type=float, default=5.0)
             command.add_argument("--who", default="lin")
             command.add_argument(
                 "--weights", type=Path, nargs="*", default=[], help="14B weights, GGUF"

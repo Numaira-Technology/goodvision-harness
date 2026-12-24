@@ -400,6 +400,9 @@ def set_camera(scene, view):
     camera.matrix_world = world
     layer = scene.view_layers[0]
     layer.use_pass_z = layer.use_pass_object_index = True
+    # The light that falls on everything, without its colour. A video model paints
+    # clothes in the light of the reference photo, so passenger_light.py needs it.
+    layer.use_pass_diffuse_direct = layer.use_pass_diffuse_indirect = True
     scene.render.resolution_x, scene.render.resolution_y = view.size
 
 

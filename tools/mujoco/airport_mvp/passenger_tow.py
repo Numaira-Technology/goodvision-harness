@@ -53,6 +53,8 @@ ACTORS = {
     "m01": ("Male_Adult_01", "m002"),
 }
 CLIPS = ("walk_start", "walk_neutral_01", "walk_stop")
+# Only passenger_scene.py uses these.
+MORE_CLIPS = ("walk_neutral_02", "idle_neutral_01", "idle_look_around_01")
 # Rails pulled fully out, as people do to tow. The grip then sits 1.0 m up.
 LIFT_M = 0.27
 # The wheel pair under the rails, in the parked passenger's frame.
@@ -155,7 +157,7 @@ def make_clips(folder, dest):
 
     out = {}
     for gender in "fm":
-        for clip in CLIPS:
+        for clip in CLIPS + MORE_CLIPS:
             bpy.ops.wm.read_factory_settings(use_empty=True)
             rig, _ = load_fbx(folder / f"{gender}_{clip}.max.fbx")
             first, last = map(int, rig.animation_data.action.frame_range)
@@ -205,10 +207,11 @@ def material(slot, prefix):
 
 
 class Actor:
-    def __init__(self, name):
+    def __init__(self, name, model=None, prefix=None):
         import bpy
 
-        model, prefix = ACTORS[name]
+        if model is None:
+            model, prefix = ACTORS[name]
         self.rig, new = load_fbx(ASSETS / f"{model}.fbx")
         self.rig.animation_data_clear()
         self.mesh = next(o for o in new if o.type == "MESH")
@@ -637,9 +640,7 @@ def measure(actor, luggage, take, *, every=1):
         at = [actor.body.names.index(f"R {n}") for n in names]
         strain, bends = arm_strain(*(take["head"][:, i] for i in at))
     out = {
-        "foot_drift": 1000 * max(slide(np.array(t)) for t in soles.values()),
-        "sole_above": 1000 * max(lowest),
-        "sole_below": -1000 * min(lowest),
+        **tread(soles, lowest),
         **contacts.figures(),
         "arm_strain_deg": strain,
         "joint_drift": 1000
@@ -658,6 +659,15 @@ def measure(actor, luggage, take, *, every=1):
             take["axle"][each][films],
         )
     return {k: round(float(v), 2) for k, v in out.items()}, contacts.crossing
+
+
+def tread(soles, lowest):
+    """How the drawn soles meet the floor, in millimetres."""
+    return {
+        "foot_drift": 1000 * max(slide(np.array(t)) for t in soles.values()),
+        "sole_above": 1000 * max(lowest),
+        "sole_below": -1000 * min(lowest),
+    }
 
 
 def rolls(luggage):

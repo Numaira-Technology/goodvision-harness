@@ -199,7 +199,12 @@ def test_band_around_the_body_shows_the_hall_without_her_old_edge():
 def test_photo_and_video_describe_the_same_clothes():
     for who, look in people["TRAVELLERS"].items():
         assert look in people["photo_prompt"](who)
-        assert look[1:] in repaint["PROMPT"].format(look=look[0].upper() + look[1:])
+        for action, words in people["ACTIONS"].items():
+            said = repaint["prompt"](f"{who}:{action}")
+            assert look[1:] in said
+            assert words in said
+    assert "suitcase" in repaint["prompt"]("mei")
+    assert "suitcase" not in repaint["prompt"]("mei:away")
 
 
 def standing_board():

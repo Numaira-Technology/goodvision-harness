@@ -1,4 +1,4 @@
-"""Solve a traveller who starts, walks, turns and stops with a rolling case.
+"""Solve a traveller who starts, walks, turns and stops, with a rolling case or none.
 
 A case on two wheels is towed, leaning. A case on four castors stands upright and
 is pushed ahead of the right leg.
@@ -24,6 +24,7 @@ BRAKE = 0.35  # Share of the walking speed given up per second while stopping.
 G = 9.81
 # Rocketbox hangs both legs from the spine, so chains come from `parents`.
 LEG = ("Thigh", "Calf", "Foot", "Toe0")
+LEGS = ("L Thigh", "R Thigh")
 WHEEL_R = 0.032
 # Seconds to stand the case up. The grip then rests this far beside and ahead of
 # the shoulder, with the hand rolled this far over the bar.
@@ -67,6 +68,15 @@ class Case(NamedTuple):
     bar: tuple = (0.036, 0.022, 0.163)  # Its oval section, ahead and up, and length.
     half: float = NARROW_M  # Half its width.
     upright: Upright | None = None
+
+
+def lineage(body, i):
+    """A bone's name and those of all its parents."""
+    chain = []
+    while i >= 0:
+        chain.append(body.names[i])
+        i = body.parents[i]
+    return chain
 
 
 def unit(v):
@@ -274,12 +284,45 @@ def slow_down(body, walk, stop):
     return blend(stop[low], stop[low + 1], at - low)
 
 
-def looped(walk, seconds, phase=0.0):
-    """An endless stride, for clips that must start and end in mid-walk."""
+def looped(walk, seconds, phase=0.0, pace=1.0):
+    """An endless stride, for clips that must start and end in mid-walk.
+
+    pace scales the tempo. The planted foot drives the travel, so the speed over
+    the ground follows without sliding.
+    """
     turn = walk[:-1]
-    at = phase * len(turn) + np.arange(round(seconds * RATE) + 1) * CLIP_FPS / RATE
+    step = pace * CLIP_FPS / RATE
+    at = phase * len(turn) + np.arange(round(seconds * RATE) + 1) * step
     low = at.astype(int)
     return blend(turn[low % len(turn)], turn[(low + 1) % len(turn)], at - low)
+
+
+def settle(body, walk, stop, idle, *, walk_s, seconds, pace=1.0):
+    """Walk for walk_s, brake, then stand with the small movements of an idle clip.
+
+    Only what hangs above the hips takes them. Rocketbox's idle stands with the feet
+    elsewhere, and stepping over to them would be a slide.
+    """
+    loop, stop = walk[:-1], slow_down(body, walk, stop)
+    meet, frames = nearest(loop, stop[0]), round(walk_s * CLIP_FPS * pace)
+    into = loop[(meet - frames + np.arange(frames)) % len(loop)]
+    stop = carry(loop[meet], stop)
+    need = math.ceil(seconds * CLIP_FPS * pace) + 2 - len(into) - len(stop)
+    if need < 1:
+        raise ValueError(f"No time to stand after {walk_s} s of walking")
+    # There and back again, or the pose would jump where the clip starts over.
+    round_trip = np.concatenate([idle, idle[-2:0:-1]])
+    calm = round_trip[np.arange(1, need + 1) % len(round_trip)]
+    legs = [
+        any(leg in lineage(body, i) for leg in LEGS) for i in range(len(body.names))
+    ]
+    held = np.array([n == "Pelvis" for n in body.names]) | legs
+    stand = calm @ np.swapaxes(idle[0], -1, -2) @ stop[-1]
+    stand[:, held] = stop[-1][held]
+    take = np.concatenate([into, stop, stand])
+    at = np.arange(round(seconds * RATE) + 1) * pace * CLIP_FPS / RATE
+    low = at.astype(int)
+    return blend(take[low], take[low + 1], at - low)
 
 
 def headings(count, turns):
@@ -741,11 +784,12 @@ def push(path, legs, case, *, shoulder, heading, sizes, palm):
     )
 
 
-def solve(body, take, heading, case, *, origin=(0.0, 0.0), stops=None):
+def solve(body, take, heading, case, *, origin=(0.0, 0.0), stops=None, gaze=0.0):
     """Everything needed to pose the character and the case at every step.
 
     stops is the step at which the stop clip begins. The case is then stood
-    upright beside the character while they slow down.
+    upright beside the character while they slow down. Without a case both arms
+    swing as in the take. gaze turns the head to the left, in radians per step.
     """
     at = {n: i for i, n in enumerate(body.names)}
     count = len(take)
@@ -757,13 +801,7 @@ def solve(body, take, heading, case, *, origin=(0.0, 0.0), stops=None):
         np.arange(count) + 0.35 * RATE, np.arange(count), heading, right=heading[-1]
     )
     lead = smooth(np.clip(ahead - heading, -0.5, 0.5), 5)
-    depth = {}
-    for i, name in enumerate(body.names):
-        chain, j = [name], body.parents[i]
-        while j >= 0:
-            chain.append(body.names[j])
-            j = body.parents[j]
-        depth[name] = chain
+    depth = {name: lineage(body, i) for i, name in enumerate(body.names)}
     for i, name in enumerate(body.names):
         if "Neck" in depth[name] and "L Clavicle" not in depth[name]:
             share = 0.45 if "R Clavicle" in depth[name] else 1.0
@@ -771,7 +809,9 @@ def solve(body, take, heading, case, *, origin=(0.0, 0.0), stops=None):
             share = 0.45
         else:
             continue
-        turn[:, i] = about("z", lead * share) @ turn[:, i]
+        look = 0.0 if "L Clavicle" in depth[name] else (1 - 0.5 * (name == "Neck"))
+        look *= "Neck" in depth[name] and "R Clavicle" not in depth[name]
+        turn[:, i] = about("z", lead * share + look * gaze) @ turn[:, i]
 
     points, floor = soles(body, turn)
     local = {}
@@ -796,7 +836,7 @@ def solve(body, take, heading, case, *, origin=(0.0, 0.0), stops=None):
     fore = about("z", heading)
     tip_over = fore @ about("y", lean) @ np.swapaxes(fore, -1, -2)
     for i, name in enumerate(body.names):
-        if not any(j in depth[name] for j in ("L Thigh", "R Thigh")):
+        if not any(leg in depth[name] for leg in LEGS):
             turn[:, i] = tip_over @ turn[:, i]
 
     feet = {}
@@ -866,6 +906,9 @@ def solve(body, take, heading, case, *, origin=(0.0, 0.0), stops=None):
             point(t, chain[0], chain[1], knee - hip)
             point(t, chain[1], chain[2], ankle - knee)
     head = forward(body, turn, root)
+    solved = dict(turn=turn, feet=feet, heading=heading, speed=speed, path=path)
+    if case is None:
+        return solved | dict(head=head)
 
     # The case is heavy, so its handle follows the shoulder without the bounce
     # of each step. The hand then follows the handle.
@@ -910,15 +953,8 @@ def solve(body, take, heading, case, *, origin=(0.0, 0.0), stops=None):
         ways = THUMB_ASKEW if case.upright else THUMB
         curl(body, turn[t], at, hand[t], palm_turn, ways)
     head = forward(body, turn, root)
-    return dict(
-        turn=turn,
-        head=head,
-        feet=feet,
-        heading=heading,
-        speed=speed,
-        path=path,
-        **{k: v for k, v in held.items() if k != "hand"},
-    )
+    held = {k: v for k, v in held.items() if k != "hand"}
+    return solved | dict(head=head) | held
 
 
 # Bend of the finger joints in degrees from the palm's direction, base to tip.
