@@ -102,6 +102,20 @@ def test_everybody_is_covered_and_nothing_pokes_through(shapes, size):
 
 
 @needs_shapes
+@pytest.mark.parametrize("size", SIZES)
+def test_a_shirt_has_a_round_neck_that_the_body_holds(shapes, size):
+    points = shapes.mesh(*SIZES[size])
+    suit = wardrobe.Suit(shapes, points, BONES)
+    piece = wardrobe.shirt(suit)
+    held = piece.points[piece.pin > 0.95]
+    neck = suit.joint["neck"]
+    assert len(held) > 15
+    assert abs(held[:, 0]).max() < 0.12  # Not a boat neck.
+    assert abs(held[:, 2] - neck[2]).max() < 0.1
+    assert (piece.pin[piece.points[:, 2] < neck[2] - 0.2] == 0).all()
+
+
+@needs_shapes
 def test_shorts_and_skirts_end_where_they_should(shapes):
     points = shapes.mesh("f", 30, (0.6, 0.6, 0, 0, 0, 0))
     suit = wardrobe.Suit(shapes, points, BONES)

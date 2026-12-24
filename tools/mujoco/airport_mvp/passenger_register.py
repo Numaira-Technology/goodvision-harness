@@ -354,6 +354,39 @@ def dress(rng, seen, person):
     return person
 
 
+# Not counted yet, so a guess: MakeHuman's hair and shoes, and how often.
+HAIR = {
+    ("f", "young"): {
+        "long01": 5,
+        "ponytail01": 4,
+        "bob01": 2,
+        "bob02": 2,
+        "braid01": 1,
+    },
+    ("f", "old"): {"bob02": 4, "short02": 3, "bob01": 2, "ponytail01": 1},
+    ("m", "young"): {"short01": 3, "short02": 3, "short03": 2, "short04": 3},
+    ("m", "old"): {"short04": 5, "short03": 2, "short01": 2},
+}
+SHOES = {"shoes02": 4, "shoes05": 4, "shoes06": 2, "shoes01": 2, "shoes04": 1}
+
+
+def looks(rng, person):
+    """Names of MakeHuman's skin, hair and shoes."""
+    sex, age = person["sex"], person["age"]
+
+    def one(odds):
+        share = np.array(list(odds.values()), float)
+        return str(rng.choice(list(odds), p=share / share.sum()))
+
+    skin = "young" if age < 36 else "middleage" if age < 62 else "old"
+    return {
+        "skin": f"{skin}_asian_{'male' if sex == 'm' else 'female'}",
+        "hair": one(HAIR[sex, "young" if age < 58 else "old"]),
+        "shoes": one(SHOES),
+        "brows": f"eyebrow{rng.integers(1, 13):03d}",
+    }
+
+
 def register(labels, hems=None, people=3000, seed=0):
     rng = np.random.default_rng(seed)
     groups = pool(rng, max(4000, 6 * people))
@@ -382,6 +415,7 @@ def register(labels, hems=None, people=3000, seed=0):
             if person["bottom"] == "trousers" and cuts[person["sex"]]:
                 hem = rng.choice(cuts[person["sex"]]) + rng.normal(0, 0.015)
                 person["hem"] = round(float(np.clip(hem, 0.26, 0.66)), 2)
+            person |= looks(rng, person)
             rows.append(person)
     return rows
 

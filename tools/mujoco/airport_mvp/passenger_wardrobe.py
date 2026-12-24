@@ -15,6 +15,8 @@ import numpy as np
 
 KNEE_LEAST = 0.8  # Of the thigh. Below this ratio trousers count as slim.
 SLIM = 0.35
+BAND = 0.035  # Metres of waistband or collar that stay where the body is.
+COLLAR = 0.012  # Metres between the neck and a crew neck.
 UP = np.array([0.0, 0.0, 1.0])
 
 
@@ -24,10 +26,19 @@ class Garment:
     points: np.ndarray
     faces: list
     weights: np.ndarray  # Of the bones on every point, for `passenger_rig.skin`.
+    pin: np.ndarray | None = None  # Where the body holds it, for the cloth solver.
+
+    def held(self, reach):
+        """How firmly the body holds each point: 1 at `reach` 0, nothing from 1 on."""
+        self.pin = np.clip(1.5 * (1 - reach), 0, 1)
+        return self
 
     def cut(self, at, off, near=None):
         """Drop what lies beyond the plane at `at` towards `off`, among `near`."""
-        side = (self.points - at) @ np.asarray(off, float)
+        return self.trim((self.points - at) @ np.asarray(off, float), near)
+
+    def trim(self, side, near=None):
+        """Drop what has a positive `side`, among `near`, with a clean edge."""
         near = np.ones(len(side), bool) if near is None else near(self.points)
         points, weights = list(self.points), list(self.weights)
         faces, made = [], {}
@@ -70,6 +81,7 @@ class Suit:
         self.points, self.weights = points, weights
         inside = np.zeros(len(points), bool)
         inside[shapes.layers[layer]] = True
+        self.inside = inside
         self.faces = shapes.faces[inside[shapes.faces].all(1)]
         self.joint = {k: points[rows].mean(0) for k, rows in shapes.joints.items()}
 
@@ -129,15 +141,23 @@ def trousers(suit, hem, length=1.0, ease=0.012, rise=0.03):
     keep = (v[:, 2] < waist + 0.06) & (v[:, 2] > low - 0.06)
     keep &= abs(v[:, 0]) < 0.2 * np.ptp(v[:, 2])
     piece = suit.piece("trousers" if length > 0.5 else "shorts", moved, keep)
-    return piece.cut(waist * UP, UP).cut(low * UP, -UP)
+    return belted(piece.cut(waist * UP, UP).cut(low * UP, -UP))
 
 
-def shirt(suit, sleeve=0.6, loose=1.05, ease=0.016, hem=-0.05, neck=0.0):
-    """`sleeve` 1 ends at the elbow; `hem` is metres from the hip joint."""
+def belted(piece):
+    z = piece.points[:, 2]
+    return piece.held((z.max() - z) / BAND)
+
+
+def shirt(suit, sleeve=0.6, loose=1.05, ease=0.016, hem=-0.05, scoop=0.0):
+    """`sleeve` 1 ends at the elbow; `hem` is metres from the hip joint.
+
+    `scoop` widens the round neckline by as many metres, twice that at the front.
+    """
     v, joint = suit.points, suit.joint
     middle = joint["spine-2"][1] * np.array([0.0, 1.0, 0.0])
     low = joint["l-upper-leg"][2] + hem
-    top = joint["neck"] + [0, 0, -neck]
+    top = joint["neck"]
     chest = joint["spine-1"][2]
     moved, arms, keep = v.copy(), np.zeros(len(v), bool), np.ones(len(v), bool)
     cuts = []
@@ -184,7 +204,20 @@ def shirt(suit, sleeve=0.6, loose=1.05, ease=0.016, hem=-0.05, neck=0.0):
     for at, off, around in cuts:
         piece.cut(at, off, around)
     piece.cut(low * UP, -UP, lambda p: p[:, 2] < low + 0.2)
-    return piece.cut(top, (0, -0.42, 0.9), lambda p: p[:, 2] > top[2] - 0.3)
+    # At the joint itself the shoulders have begun; the neck is a little higher.
+    above = (v[:, 2] - top[2]) / (joint["head"][2] - top[2])
+    ring = v[suit.inside & (above > 0.15) & (above < 0.4)]
+    middle = (ring[:, :2].max(0) + ring[:, :2].min(0)) / 2 - [0, 0.4 * scoop]
+    size = np.ptp(ring[:, :2], axis=0) / 2 + COLLAR + [scoop, 1.4 * scoop]
+
+    def beyond(p):
+        """Metres outside the neckline, seen from above."""
+        out = np.linalg.norm((p[:, :2] - middle) / size, axis=1) - 1
+        return out * size.mean()
+
+    piece.trim(-beyond(piece.points), lambda p: p[:, 2] > top[2] - 0.14)
+    high = piece.points[:, 2] > top[2] - 0.09 - 2 * scoop
+    return piece.held(np.where(high, beyond(piece.points) / BAND, 1))
 
 
 def skirt(shapes, points, weights, length=0.55, flare=1.1, rise=0.03):
@@ -198,7 +231,7 @@ def skirt(shapes, points, weights, length=0.55, flare=1.1, rise=0.03):
     t = np.clip((hip - v[:, 2]) / down, 0, 1)
     moved = v + way * (far * (0.03 + (flare - 1) * t))[:, None]
     piece = suit.piece("skirt", moved, v[:, 2] < waist + 0.05)
-    return piece.cut(waist * UP, UP).cut((hip - length * down) * UP, -UP)
+    return belted(piece.cut(waist * UP, UP).cut((hip - length * down) * UP, -UP))
 
 
 def wear(shapes, points, weights, person):
@@ -206,7 +239,7 @@ def wear(shapes, points, weights, person):
     suit = Suit(shapes, points, weights)
     woman = person["sex"] == "f"
     sleeve = {"none": 0.12, "short": 0.45 if woman else 0.62}.get(person["sleeve"], 1.0)
-    top = {"loose": 1.0, "ease": 0.012, "hem": 0.0} if woman else {}
+    top = {"loose": 1.0, "ease": 0.012, "hem": 0.0, "scoop": 0.015} if woman else {}
     out = [shirt(suit, sleeve=sleeve, **top)]
     if person["bottom"] in ("skirt", "dress"):
         length = 0.6 if person["bottom"] == "dress" else 0.5

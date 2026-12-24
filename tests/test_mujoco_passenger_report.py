@@ -1,0 +1,33 @@
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).parents[1] / "tools/mujoco/airport_mvp"
+sys.path.insert(0, str(ROOT))
+import passenger_report as report  # noqa: E402
+
+
+def told(video, count):
+    return [
+        {
+            **{"id": f"{video}-0m00/{i}", "clip": f"{video}-0m00", "same_as": None},
+            **{"who": "adult", "sex": "fm"[i % 2], "age": "adult", "sleeve": "short"},
+            **{"top_tone": "dark", "bottom": "trousers", "bottom_tone": "dark"},
+            **{"hat": False, "bags": ["backpack"], "party": 1},
+        }
+        for i in range(count)
+    ]
+
+
+def test_a_dropped_video_is_named_and_not_counted():
+    seen = {"date": "2025", "basis": "", "url": "u", "seconds": 60, "near": 1}
+    videos = {
+        "01": seen | {"place": "A", "tracks": 30},
+        "02": seen | {"place": "B", "tracks": 30},
+        "03": seen | {"place": "C", "tracks": 777, "dropped": "winter"},
+    }
+    rows = told("01", 20) + told("02", 20) + told("03", 20)
+    hems = {r["id"]: 0.4 for r in rows}
+    page = report.page(rows, videos, [], hems)
+    assert "<b>40 位成年旅客</b>" in page
+    assert "60 个编号" in page and "winter" in page and "777" not in page
+    assert page.count("0.40") == 10
