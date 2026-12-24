@@ -19,7 +19,7 @@
 python tools/mujoco/airport_mvp/checkpoint_review.py outputs/mujoco/reports/f-daylight/states/lanes/world.usdc --start-y 126.3
 ```
 
-完整对照页在本机用 `bash outputs/mujoco/reports/f-daylight/lanes/reproduce.sh` 重建，需要原始参考和本地基线。下一轮优先固定机位、曝光和材质，比较天窗、二层顶棚和日照投影。
+上面的 `world.usdc` 和对照页是生成物，已于 2026-12-24 删除。先按 README 的 `scenario.py`、`record_world.py` 重新导出一份，再换成新路径。下一轮优先固定机位、曝光和材质，比较天窗、二层顶棚和日照投影。
 
 ## 初版发现与影响
 
@@ -45,4 +45,4 @@ python tools/mujoco/airport_mvp/checkpoint_review.py outputs/mujoco/reports/f-da
 - Go1 回放 361.25 秒，18,063 帧。与原轨迹逐字节一致，无障碍物接触。仅验证已有路线。
 - 近、中、远三个视点用于检查构件和遮挡。H03 参与过建模，不是独立留出样本。当前仍有闸机占位、穹顶采光、地面反射和桥头布置差距。下一次用独立来源检查跨视点遮挡和日光，不以单张重合为目标。
 
-如需复现初版实验，可运行 `bash outputs/mujoco/reports/f-daylight/portal/reproduce.sh` 重新生成本轮对照。脚本需要已有 glaze 世界、屏幕素材、Blender、Chrome 和本地 Python 环境。历史素材与生成结果不随代码发布。
+初版实验的对照页和生成脚本已随渲染报告删除，结论以本文为准。
