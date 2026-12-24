@@ -436,3 +436,8 @@ def test_softening_takes_fine_contrast_and_leaves_the_rest():
     )
     assert np.allclose(repaint["soften"](ramp)[1:-1], ramp[1:-1], atol=0.01)
     assert np.allclose(repaint["soften"](np.full((9, 9), 70.0)), 70)
+
+
+def test_peak_memory_is_in_bytes_on_every_system():
+    held = np.ones(200_000_000, np.uint8)
+    assert held.nbytes < repaint["peak_memory"]() < 64e9

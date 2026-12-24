@@ -585,6 +585,18 @@ def relay(total, longest):
     return [(a, min(a + longest, total)) for a in starts]
 
 
+def peak_memory():
+    """The most memory that this process has held, in bytes."""
+    if sys.platform == "win32":
+        import psutil
+
+        return psutil.Process().memory_info().peak_wset
+    import resource
+
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return peak if sys.platform == "darwin" else peak * 1024
+
+
 def mapped_gguf(path):
     """GGUF tensors that stay in the file until a block needs them.
 
@@ -701,7 +713,6 @@ def paint(
     longest,
 ):
     import os
-    import resource
     import time
 
     # 65 frames fit in 8 GB only without fragmentation, and torch reads this once.
@@ -757,8 +768,7 @@ def paint(
         note["vram_gb"] = round(torch.cuda.max_memory_allocated() / 1e9, 2)
     else:
         note["mps_gb"] = round(torch.mps.driver_allocated_memory() / 1e9, 2)
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    note["ram_gb"] = round(peak / (1e9 if sys.platform == "darwin" else 1e6), 2)
+    note["ram_gb"] = round(peak_memory() / 1e9, 2)
     (out / "run.json").write_text(json.dumps(note, indent=2), encoding="utf-8")
     print("PAINTED", note)
 
