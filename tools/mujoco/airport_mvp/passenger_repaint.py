@@ -741,7 +741,7 @@ def restore(frames, work, out, feather=FEATHER):
             (right - x0) * sx,
             (low - y0) * sy,
         )
-        weight = soft_edge(data["mask"][i], round(feather * tall / 832))
+        weight = soft_edge(data["mask"][i], max(1, round(feather * tall / 832)))
         weight = np.pad(weight, 1)
         shifted = tuple(v + 1 for v in back)
         alpha = np.zeros((h, w, 1), np.float32)
