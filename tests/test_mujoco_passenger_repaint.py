@@ -344,6 +344,29 @@ def test_head_stays_calm_in_the_crop():
     assert still > 0.013
 
 
+def test_the_crop_holds_someone_who_brushes_past_the_camera():
+    """Their distance falls to a fifth of a metre while they leave the picture."""
+    away = np.maximum(12 - 0.075 * np.arange(157), 0.2)
+    tall, x = 650 / away, 640 - 330 / away
+    boxes = np.stack([x - tall / 5, 360 - tall / 2, x + tall / 5, 360 + tall / 2], 1)
+    heads = np.stack([x, 360 - tall * 0.45], axis=1)
+    windows = repaint["follow_windows"](boxes, heads)
+    assert np.all(windows[:, :2] <= boxes[:, :2])
+    assert np.all(windows[:, 2:] >= boxes[:, 2:])
+    # Far away the crop stays as close as in any other clip.
+    size = windows[:, 3] - windows[:, 1]
+    assert np.all(size[:100] < 1.35 * tall[:100])
+    assert size[-1] < 1.6 * tall[-1]
+
+
+def test_someone_who_has_left_the_picture_has_no_extent():
+    index = np.zeros((720, 1280), int)
+    behind = np.tile([-21000.0, 900.0, 0.02], (13, 1))
+    assert repaint["extent"](index, behind) is None
+    hidden = np.tile([600.0, 300.0, 9.0], (13, 1)) + np.arange(13)[:, None]
+    assert repaint["extent"](index, hidden) == (600, 300, 612, 312)
+
+
 def test_case_in_front_of_the_body_stays_rendered(tmp_path, monkeypatch):
     """The generated band around the body used to cover the handle and the shell."""
     index = np.zeros((64, 64), int)

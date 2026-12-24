@@ -74,6 +74,50 @@ def glide(values, reach=32):
     return out
 
 
+def eased(need, reach=3):
+    """A curve that is never below `need` or 1, and turns within `reach` frames."""
+    wide = np.pad(np.maximum(need, 1), 2 * reach, mode="edge")
+    top = np.lib.stride_tricks.sliding_window_view(wide, 2 * reach + 1).max(axis=-1)
+    share = np.hanning(2 * reach + 3)[1:-1]
+    return np.convolve(top, share / share.sum(), mode="valid")
+
+
+def chase(values, slack):
+    """glide(), with a shorter reach around the frames that it misses by `slack`."""
+    out = glide(values)
+    for reach in (16, 8, 4):
+        late = eased(1 + (np.abs(out - values) > slack)) - 1
+        out = out * (1 - late) + glide(values, reach) * late
+    return out
+
+
+def chase_windows(boxes, heads, margin):
+    """follow_windows() for someone who brushes past the camera.
+
+    They grow fourfold in half a second, which no smooth curve follows, and their
+    ears project to nowhere once they are beside the lens.
+    """
+    size = np.maximum(boxes[:, 3] - boxes[:, 1], (boxes[:, 2] - boxes[:, 0]) / ASPECT)
+    middle = (boxes[:, :2] + boxes[:, 2:]) / 2
+    before, after = middle[:-2], middle[2:]
+    low, high = np.minimum(before, after), np.maximum(before, after)
+    spike = np.maximum(low - middle[1:-1], middle[1:-1] - high).max(axis=1)
+    spike /= np.minimum(size[:-2], size[2:])
+    if spike.max() > 0.2:
+        raise ValueError(f"Frame {spike.argmax() + 1} breaks the track")
+    x, y = (
+        chase(middle[:, i], 0.08 * size)
+        + np.clip(heads[:, i] - glide(heads[:, i], 12), -0.05 * size, 0.05 * size)
+        for i in (0, 1)
+    )
+    wide = 2 * np.maximum(boxes[:, 2] - x, x - boxes[:, 0]) / ASPECT
+    need = np.maximum(wide, 2 * np.maximum(boxes[:, 3] - y, y - boxes[:, 1]))
+    fit = np.exp(chase(np.log(need * margin), 0.08))
+    fit *= eased(need * 1.04 / fit)
+    half_w, half_h = fit * ASPECT / 2, fit / 2
+    return np.stack([x - half_w, y - half_h, x + half_w, y + half_h], axis=1)
+
+
 def follow_windows(boxes, heads, *, margin=1.18):
     """Crop windows that hold the passenger at one steady size and centre.
 
@@ -97,7 +141,7 @@ def follow_windows(boxes, heads, *, margin=1.18):
     fit = glide(need * margin)
     tight = need * 1.04 / fit
     if tight.max() > 1.25:
-        raise ValueError(f"Frame {tight.argmax()} leaves the crop window")
+        return chase_windows(boxes, heads, margin)
     fit *= max(1, tight.max())
     half_w, half_h = fit * ASPECT / 2, fit / 2
     windows = np.stack([x - half_w, y - half_h, x + half_w, y + half_h], axis=1)
@@ -324,16 +368,17 @@ def extent(index, points):
     """Box around someone, also where a post or the picture's edge hides them.
 
     Around the visible pixels alone, the crop would zoom in on the last hand to leave
-    the picture. Joints beside or behind the camera project to nowhere.
+    the picture. Joints beside or behind the camera project to nowhere. None once
+    the passenger is gone.
     """
     h, w = index.shape
     ys, xs = np.nonzero(index == PERSON)
     sure = points[points[:, 2] > 0.3, :2]
     beyond = 0.5 * np.array([w, h])
     sure = np.clip(sure, -beyond, np.array([w, h]) + beyond)
+    if not len(xs) and len(sure) < len(points) / 2:
+        return None
     corners = np.concatenate([sure, np.stack([xs, ys], 1), np.stack([xs, ys], 1) + 1])
-    if not len(corners):
-        raise ValueError("Neither a joint nor a pixel of this passenger is in view")
     return (*corners.min(0), *corners.max(0))
 
 
@@ -397,6 +442,10 @@ def prepare(frames, work, spread, height):
         extent(index, np.array([*at.values()]))
         for (_, index, _), at in zip(shots, named, strict=True)
     ]
+    here = [i for i, box in enumerate(boxes) if box is not None]
+    if not here:
+        raise ValueError("This passenger is never in view")
+    boxes = [boxes[min(here, key=lambda k: abs(k - i))] for i in range(count)]
     heads = [(at["l_ear"][:2] + at["r_ear"][:2]) / 2 for at in named]
     windows = follow_windows(boxes, heads)
 
