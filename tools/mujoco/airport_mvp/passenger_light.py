@@ -56,6 +56,11 @@ TONE = 0.83
 # The renderer's light carries the noise of a few samples, and the folds of a body
 # that nobody sees any more. In pixels of the light's own size, half the crop's.
 SOFT = 4.5
+# From one pixel of the picture to the next that noise is as large as the light. A
+# distant passenger's crop is enlarged up to 16 times, and without this many pixels of
+# the picture and this many frames together, the noise shows as shiny leather.
+GRAIN = 2.5
+STEADY = 1.5
 
 
 def develop(light, view):
@@ -100,14 +105,46 @@ def save_view(folder):
     (folder / VIEW).write_text(json.dumps(note, indent=2), encoding="utf-8")
 
 
-def spread_out(light, body, soft):
+def gather(light, body, soft):
+    """Sums of light and of body around each pixel, nearby and far around."""
+    body = body.astype(np.float32)[..., None]
+    both = np.concatenate([light * body, body], axis=-1)
+    return blur(both, soft), blur(both, 4 * soft)
+
+
+def spread_out(near, far):
     """The light on the body, smooth, and carried a little beyond its outline."""
-    weight = blur(body.astype(np.float32), soft)
-    near = blur(light * body[..., None], soft) / np.maximum(weight, 1e-3)[..., None]
-    wide = blur(body.astype(np.float32), 4 * soft)
-    far = blur(light * body[..., None], 4 * soft) / np.maximum(wide, 1e-3)[..., None]
-    sure = np.clip(weight / 0.05, 0, 1)[..., None]
+    sure = np.clip(near[..., 3:] / 0.05, 0, 1)
+    near = near[..., :3] / np.maximum(near[..., 3:], 1e-3)
+    far = far[..., :3] / np.maximum(far[..., 3:], 1e-3)
     return near * sure + far * (1 - sure)
+
+
+def steadied(lights, bodies, windows):
+    """The smooth light of each frame, helped by the frames around it.
+
+    A crop follows its passenger, so the same place is nearly the same part of them.
+    """
+    scale = 2 * lights.shape[1] / (windows[:, 3] - windows[:, 1])
+    softs = np.maximum(SOFT, GRAIN * scale / 2)
+    reach = round(2 * STEADY)
+
+    def sums(i):
+        return gather(lights[i].astype(np.float32), bodies[i], softs[i])
+
+    with ThreadPoolExecutor(8) as pool:
+        found = list(pool.map(sums, range(len(lights))))
+
+        def smooth(i):
+            around = range(max(i - reach, 0), min(i + reach + 1, len(lights)))
+            share = np.exp(-((np.array(around) - i) ** 2) / (2 * STEADY**2))
+            share = (share / share.sum()).astype(np.float32)
+            pairs = [found[k] for k in around]
+            near = sum(w * a for w, (a, _) in zip(share, pairs, strict=True))
+            far = sum(w * b for w, (_, b) in zip(share, pairs, strict=True))
+            return spread_out(near, far)
+
+        return list(pool.map(smooth, range(len(lights))))
 
 
 def person(painted, plate, body):
@@ -163,13 +200,13 @@ def relight(frames, work, out, target, who, strength):
         with np.load(out / "matte.npz") as found:
             cut, sharp = found["matte"], set(found["frames"].tolist())
     reflects = REFLECTS[who.partition(":")[0]]
+    falls = steadied(lights, bodies[:, ::2, ::2], data["windows"])
 
     def lit(i):
         body = bodies[i]
         if not body.any():
             return painted[i]
-        light = spread_out(lights[i].astype(np.float32), body[::2, ::2], SOFT)
-        light = np.repeat(np.repeat(light, 2, 0), 2, 1)
+        light = np.repeat(np.repeat(falls[i], 2, 0), 2, 1)
         share = reflects / level[i]
         shown = develop(shade(cloth_in(painted[i]), light, body, share, strength), view)
         if i in sharp:

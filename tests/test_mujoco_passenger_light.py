@@ -41,9 +41,33 @@ def test_folds_and_weave_survive_the_light():
 def test_light_is_carried_past_the_outline_and_not_darkened_there():
     body = standing()
     fall = np.where(body[..., None], 3.0, 0.0) * np.ones(3)
-    out = light.spread_out(fall, body, 4)
+    out = light.spread_out(*light.gather(fall, body, 4))
     beyond = repaint.grow(body, 6)
     assert np.allclose(out[beyond], 3.0, atol=0.02)
+
+
+def test_a_distant_passenger_gets_no_blotches_from_the_renderers_noise():
+    """One sample per pixel of the picture, enlarged with a passenger 80 pixels tall."""
+    rng, frames, scale = np.random.default_rng(0), 9, 8
+    body = np.zeros((416, 240), bool)
+    body[60:380, 80:160] = True
+    grid = rng.gamma(1.0, 1.0, (frames, 104, 60, 1))
+    noise = grid.repeat(scale // 2, 1).repeat(scale // 2, 2) * np.ones(3)
+    bodies = np.repeat(body[None], frames, axis=0)
+    windows = np.tile([0.0, 0.0, 480 / scale, 832 / scale], (frames, 1))
+    out = np.array(light.steadied(noise, bodies, windows))[:, body]
+    assert out.mean() == pytest.approx(1, abs=0.1)
+    assert out.std() < 0.12
+
+
+def test_the_side_that_faces_the_window_stays_brighter():
+    body = np.zeros((416, 240), bool)
+    body[60:380, 80:160] = True
+    fall = np.where(np.arange(240)[None, :, None] < 120, 3.0, 1.0)
+    lights = np.repeat((fall * np.ones((416, 1, 3)))[None], 3, axis=0)
+    windows = np.tile([0.0, 0.0, 60.0, 104.0], (3, 1))
+    out = light.steadied(lights, np.repeat(body[None], 3, axis=0), windows)[1]
+    assert out[200, 85].mean() > 2.2 * out[200, 155].mean()
 
 
 def test_new_cloth_beyond_the_old_outline_is_lit_and_the_hall_is_not():
