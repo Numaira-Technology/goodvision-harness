@@ -12,6 +12,7 @@ a scene in which people walk in file, touch each other or walk into the hall.
 Bodies and motion are Microsoft Rocketbox (MIT); the repaint replaces the looks.
 """
 
+# ruff: noqa: RUF001 - Chinese words for the map.
 import argparse
 import json
 import math
@@ -42,6 +43,7 @@ WORK = Path(os.environ.get("F_TOW", "outputs/mujoco/assets/passenger-route/work"
 class Part(NamedTuple):
     """What one passenger does for ten seconds, whatever they wear."""
 
+    tells: tuple  # (from s, words) for passenger_map.py.
     start: tuple
     heading: float  # Degrees; 0 walks towards -Y, 90 towards +X.
     speeds: tuple  # (at s, metres per second), eased in between. 0 stands.
@@ -70,6 +72,7 @@ class Look(NamedTuple):
 CAST = {
     # Comes towards the robot in a bit of a hurry, on the phone, looks up in time.
     "ada": Part(
+        tells=((0, "边走边看手机"), (2.8, "抬头，加快"), (5.4, "放慢，走过")),
         start=(-76.6, 47.3),
         heading=-4,
         speeds=((0, 1.2), (1.6, 1.28), (3.4, 1.5), (4.8, 1.42), (6.4, 1.2)),
@@ -80,6 +83,7 @@ CAST = {
     ),
     # Crosses from the right, lets ada pass, goes on.
     "ben": Part(
+        tells=((0, "横穿"), (2.2, "看见有人，放慢让路"), (4.6, "继续走")),
         start=(-69.8, 42.0),
         heading=-93,
         speeds=((0, 1.3), (1.9, 1.35), (3.5, 0.72), (4.3, 0.75), (5.9, 1.4), (9, 1.25)),
@@ -89,6 +93,7 @@ CAST = {
     ),
     # Ahead on the same way as the robot, slows down to read the machines.
     "cleo": Part(
+        tells=((0, "往前走"), (1.8, "转头看机器，慢下来"), (5, "加快")),
         start=(-74.2, 35.6),
         heading=176,
         speeds=((0, 1.15), (1.6, 1.1), (3.2, 0.62), (4.6, 0.7), (6.4, 1.3), (9, 1.1)),
@@ -98,6 +103,7 @@ CAST = {
     ),
     # Walks up to a check-in machine, looks round for someone, then uses it.
     "dan": Part(
+        tells=((0, "走向机器"), (3.2, "停下"), (4.4, "回头找人"), (7.2, "按屏幕")),
         start=(-75.9, 49.1),
         heading=46,
         speeds=((0, 1.2), (1.6, 1.1), (3.4, 0)),
@@ -108,6 +114,7 @@ CAST = {
     ),
     # Two who belong together. She sets off first and looks back for him.
     "eve": Part(
+        tells=((0, "站着等"), (4.3, "先走"), (5.6, "回头看同伴")),
         start=(-78.9, 47.5),
         heading=30,
         speeds=((0, 0), (4.1, 0), (5.6, 1.05), (7.4, 1.15), (9.0, 1.35)),
@@ -126,6 +133,7 @@ CAST = {
     ),
     # Still on his phone, notices, catches up.
     "finn": Part(
+        tells=((0, "站着看手机"), (5, "抬头，跟上"), (6.6, "快走追上")),
         start=(-78.0, 47.2),
         heading=-28,
         speeds=((0, 0), (4.9, 0), (6.3, 1.25), (7.8, 1.55), (9.2, 1.3)),
@@ -415,6 +423,7 @@ def plan(walkers, cameras, out):
     tall = seen(walkers, cameras, range(0, FRAMES, 16))
     data = dict(names=[*CAST], paths=paths.round(3).tolist())
     data |= dict(speeds=speeds.round(2).tolist())
+    data |= dict(tells=[CAST[name].tells for name in CAST])
     data |= dict(eyes=eyes.round(3).tolist(), boxes=boxes.round(2).tolist())
     out.write_text(json.dumps(data | dict(tall=tall, bad=bad)), encoding="utf-8")
     for name, row in zip(CAST, tall, strict=True):
