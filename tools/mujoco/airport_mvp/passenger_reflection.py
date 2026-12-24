@@ -163,8 +163,12 @@ def leftover(shots):
     Each shot has the rendered, repainted and finished frame in linear light, the
     object index, depth, floor and camera. It looks only where the old tint should
     vanish and measures along the part of it that the new clothes do not have.
-    None means that the old clothes were too grey to tell.
+    None means that the old clothes were too grey to tell. Frames in which something
+    hides the whole person say nothing.
     """
+    shots = [shot for shot in shots if (shot[3] == 1).any()]
+    if not shots:
+        return None
     tops = []
     for light, painted, _, index, *_ in shots:
         rows = np.nonzero((index == 1).any(axis=1))[0]

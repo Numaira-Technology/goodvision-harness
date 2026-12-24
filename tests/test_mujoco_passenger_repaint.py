@@ -269,6 +269,11 @@ def test_old_clothes_leave_the_floor():
     assert left(done) < mirrors["LEFTOVER"] / 2
     assert left(painted) == pytest.approx(1, abs=0.01)
     assert left(hall(new, share=0.5)) > mirrors["LEFTOVER"]
+    # Someone else walks in front and hides the whole person for a frame.
+    seen = (light, painted, done, index, depth, where, camera)
+    hidden = (light, painted, done, np.where(index == 1, 0, index), *seen[4:])
+    assert mirrors["leftover"]([hidden, seen]) == left(done)
+    assert mirrors["leftover"]([hidden]) is None
 
 
 def test_drifting_shirt_follows_the_render_and_skin_stays(tmp_path):
