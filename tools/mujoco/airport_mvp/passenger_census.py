@@ -278,7 +278,7 @@ def choose(people, each, seed=0):
     return sorted(picked, key=lambda p: (video(p["clip"]), p["id"]))
 
 
-def lay_out(people, folder, out, wide=1500, tall=1300):
+def lay_out(people, folder, out, wide=1500, tall=1330):
     """Sheets of strips under their ids, one video to a sheet or more."""
     from PIL import Image, ImageDraw
 
