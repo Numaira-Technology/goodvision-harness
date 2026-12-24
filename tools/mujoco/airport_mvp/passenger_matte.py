@@ -25,11 +25,18 @@ MEAN, SPREAD = np.array([0.485, 0.456, 0.406]), np.array([0.229, 0.224, 0.225])
 SMALL = 150
 
 
+def inset(h, w):
+    """Where a crop of this size lies in its square."""
+    side = max(h, w)
+    top, left = (side - h) // 2, (side - w) // 2
+    return slice(top, top + h), slice(left, left + w)
+
+
 def squared(image):
-    """The tall crop between two grey bars, so that nobody gets fat."""
-    h, w = image.shape[:2]
-    out = np.full((h, h, 3), 128, np.uint8)
-    out[:, (h - w) // 2 : (h - w) // 2 + w] = image
+    """The crop between two grey bars, so that nobody gets fat."""
+    side = max(image.shape[:2])
+    out = np.full((side, side, 3), 128, np.uint8)
+    out[inset(*image.shape[:2])] = image
     return out
 
 
@@ -42,8 +49,8 @@ def cut(session, image):
     x = x.transpose(2, 0, 1)[None].astype(np.float32)
     seen = session.run(None, {session.get_inputs()[0].name: x})[-1][0, 0]
     seen = Image.fromarray((np.clip(seen, 0, 1) * 255).astype("u1"))
-    seen = np.asarray(seen.resize((h, h), Image.BILINEAR))
-    return seen[:, (h - w) // 2 : (h - w) // 2 + w]
+    seen = np.asarray(seen.resize((max(h, w),) * 2, Image.BILINEAR))
+    return seen[inset(h, w)]
 
 
 def matte(work, out, model, cpu):
