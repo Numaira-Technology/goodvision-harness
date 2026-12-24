@@ -54,7 +54,18 @@ ACTORS = {
 }
 CLIPS = ("walk_start", "walk_neutral_01", "walk_stop")
 # Only passenger_scene.py uses these.
-MORE_CLIPS = ("walk_neutral_02", "idle_neutral_01", "idle_look_around_01")
+MORE_CLIPS = (
+    "walk_slow_01",
+    "walk_neutral_02",
+    "walk_neutral_03",
+    "walk_fast_01",
+    "idle_neutral_01",
+    "idle_look_around_01",
+    "idle_look_around_02",
+    "idle_waiting_01",
+    "cell_phone_textmessage",
+)
+LONGEST = 480  # Frames kept of a clip. Some idle for 47 seconds.
 # Rails pulled fully out, as people do to tow. The grip then sits 1.0 m up.
 LIFT_M = 0.27
 # The wheel pair under the rails, in the parked passenger's frame.
@@ -162,7 +173,7 @@ def make_clips(folder, dest):
             rig, _ = load_fbx(folder / f"{gender}_{clip}.max.fbx")
             first, last = map(int, rig.animation_data.action.frame_range)
             poses = []
-            for frame in range(first, last + 1):
+            for frame in range(first, min(last, first + LONGEST - 1) + 1):
                 bpy.context.scene.frame_set(frame)
                 poses.append(bone_table(rig))
             names = sorted(poses[0])
@@ -256,6 +267,12 @@ class Actor:
                     ("tip", low[:, 1] < low[:, 1].min() + 0.012),
                 )
             }
+            toes = rest[self.owner == f"{s} Toe0"] - (0, 0, floor)
+            dips = np.radians(np.arange(0, 91, 15))
+            down = np.outer(np.cos(dips), toes[:, 2]) + np.outer(
+                np.sin(dips), toes[:, 1]
+            )
+            marks[s]["edge"] = toes[down.argmin(1)]
         lift = np.array([0, 0, -floor])
         self.body = tow.Body(
             names,

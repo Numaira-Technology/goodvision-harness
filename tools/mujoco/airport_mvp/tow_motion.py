@@ -20,6 +20,7 @@ import numpy as np
 RATE = 48  # Solver steps per second, three per film frame.
 CLIP_FPS = 30
 SEAM_S = 0.3
+LEAVE_M = 0.013  # Height of a sole one step after it has left the floor.
 BRAKE = 0.35  # Share of the walking speed given up per second while stopping.
 G = 9.81
 # Rocketbox hangs both legs from the spine, so chains come from `parents`.
@@ -41,7 +42,9 @@ class Body(NamedTuple):
     parents: list  # Index of each bone's parent, -1 for the root.
     turn: np.ndarray  # (B, 3, 3) rest rotations.
     head: np.ndarray  # (B, 3) rest joint positions.
-    marks: dict  # {"L": {"heel": xyz, "tip": xyz}, "R": ...} on the soles.
+    # {"L": {"heel": xyz, "tip": xyz, "edge": (N, 3)}, "R": ...} on the soles. edge,
+    # if there, is what touches first as the toes point down: toecaps curve up.
+    marks: dict
 
 
 NARROW_M = 0.111  # Half the width of the first case, which ASIDE_M was found for.
@@ -818,10 +821,12 @@ def solve(body, take, heading, case, *, origin=(0.0, 0.0), stops=None, gaze=0.0)
     for s in "LR":
         foot, toe = at[f"{s} Foot"], at[f"{s} Toe0"]
         ankle = body.head[foot]
+        edge = body.marks[s].get("edge", body.marks[s]["tip"])
         local[s] = dict(
             toe=body.turn[foot].T @ (body.head[toe] - ankle),
             heel=body.turn[foot].T @ (np.asarray(body.marks[s]["heel"]) - ankle),
             tip=body.turn[toe].T @ (np.asarray(body.marks[s]["tip"]) - body.head[toe]),
+            edge=(np.atleast_2d(edge) - body.head[toe]) @ body.turn[toe],
         )
     path = travel(points, floor)
     drop = -(points[..., 2] - floor).min(1)
@@ -858,10 +863,14 @@ def solve(body, take, heading, case, *, origin=(0.0, 0.0), stops=None, gaze=0.0)
         # Lift a swinging foot that would brush the floor. It has to come down
         # steeply: a sole that skims the last steps would visibly skate.
         heel = (turn[:, foot] @ (local[s]["heel"] - local[s]["toe"]))[:, 2]
-        low = np.minimum(np.minimum(heel, (turn[:, toe] @ local[s]["tip"])[:, 2]), 0)
+        edge = np.einsum("tj,pj->tp", turn[:, toe, 2], local[s]["edge"]).min(1)
+        low = np.minimum(np.minimum(heel, edge), 0)
         steps = np.arange(count)
         wait = np.abs(steps[:, None] - steps[down]).min(1)
         clear = 0.007 + 0.008 * np.minimum(wait / 5, 1)
+        # It leaves faster than it lands, already on its way forward.
+        left = np.concatenate([[False], down[:-1]])
+        clear[left] = np.maximum(clear[left], LEAVE_M)
         need = np.maximum(0, clear - (low + spot[:, 2])) * ~down
         spot[:, 2] += np.maximum(need, smooth(need, 1.5)) * ~down
         ankle = spot - turn[:, foot] @ local[s]["toe"]

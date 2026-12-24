@@ -101,29 +101,52 @@ def test_review_names_each_fault_of_a_scene(monkeypatch):
     frames = 40
     way = np.stack([np.zeros(frames), -np.linspace(0, 3, frames)], axis=1)
     paths = np.stack([way + np.array([0, k]) for k in (10.0, 12.0, 14.0)])
-    turned, moving = np.zeros((3, frames)), np.ones((3, frames), bool)
+    turned, pace = np.zeros((3, frames)), np.tile(np.linspace(0.8, 1.6, frames), (3, 1))
     eyes, boxes = np.tile([3.0, 0.0], (frames, 1)), np.array([[5.0, 5, 6, 6]])
-    bad = scene.review(paths, turned, eyes, boxes, moving)
+    bad = scene.review(paths, turned, eyes, boxes, pace)
     assert bad == ["three or more walk in file for 2.5 s"]
     paths[1, :, 0] += 2
-    assert scene.review(paths, turned, eyes, boxes, moving) == []
+    assert scene.review(paths, turned, eyes, boxes, pace) == []
     beside = way + np.array([0.5, 10])
-    bad = scene.review(paths, turned, beside, np.array([[50.0, 5, 51, 6]]), moving)
+    bad = scene.review(paths, turned, beside, np.array([[50.0, 5, 51, 6]]), pace)
     assert [b.split()[0] for b in bad] == ["a"]
     boxes = np.array([[0.2, 8, 0.4, 9]])
-    assert (
-        "something in the hall" in scene.review(paths, turned, eyes, boxes, moving)[0]
-    )
+    assert "something in the hall" in scene.review(paths, turned, eyes, boxes, pace)[0]
 
 
-def test_everyone_differs_and_has_a_look():
-    cast = [*scene.CAST.values()]
-    for part in cast:
-        assert part.look in people.TRAVELLERS
-        assert part.look in light.REFLECTS
-    for one in ("look", "model", "start", "phase"):
-        values = [getattr(p, one) for p in cast]
-        assert len(set(values)) >= len(cast) - (one == "phase"), one
+def test_review_rejects_someone_who_never_changes_pace(monkeypatch):
+    monkeypatch.setattr(scene, "CAST", dict.fromkeys("ab"))
+    paths = np.stack([np.tile([k, 20.0], (40, 1)) for k in (0.0, 9.0)])
+    pace = np.stack([np.full(40, 1.2), np.linspace(0.8, 1.6, 40)])
+    eyes, boxes = np.zeros((40, 2)), np.array([[50.0, 50, 51, 51]])
+    bad = scene.review(paths, np.zeros((2, 40)), eyes, boxes, pace)
+    assert bad == ["a walks at one steady speed"]
+
+
+@pytest.mark.parametrize("season", scene.WEAR)
+def test_everyone_differs_and_has_a_look(season):
+    worn = scene.WEAR[season]
+    assert [*worn] == [*scene.CAST]
+    for look in worn.values():
+        assert look.look in people.TRAVELLERS
+        assert look.look in light.REFLECTS
+    for one in ("look", "model"):
+        assert len({getattr(look, one) for look in worn.values()}) == len(worn), one
+
+
+def test_a_change_of_clothes_keeps_the_same_kind_of_body():
+    kinds = [[w.model.split("_")[0] for w in s.values()] for s in scene.WEAR.values()]
+    assert kinds[0] == kinds[1]
+
+
+def test_a_phone_lies_in_the_hand_and_faces_the_eyes(body):
+    turn = np.tile(np.eye(3), (len(body.names), 1, 1))
+    axes, offset = scene.hold(body, turn, body.head)
+    at = {n: body.head[body.names.index(n)] for n in ("R Hand", "Head")}
+    middle = at["R Hand"] + offset
+    assert np.linalg.norm(offset) < 0.2
+    assert np.allclose(axes.T @ axes, np.eye(3))
+    assert axes[:, 2] @ tow.unit(at["Head"] - middle) > 0.98
 
 
 BLENDER, CLIPS = os.environ.get("BLENDER"), os.environ.get("F_TOW")
@@ -142,4 +165,4 @@ def test_the_drawn_soles_of_the_cast_hold_the_floor(name):
     )
     figures = json.loads(re.search(r"^FEET \w+ (.*)$", done.stdout, re.M)[1])
     assert done.returncode == 0, figures
-    assert figures["foot_drift"] < 5
+    assert all(figures[k] <= limit for k, limit in scene.FEET_MM.items())

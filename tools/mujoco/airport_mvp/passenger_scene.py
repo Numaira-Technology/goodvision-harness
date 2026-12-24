@@ -18,7 +18,7 @@ import math
 import os
 import sys
 import tempfile
-from itertools import combinations, pairwise
+from itertools import combinations
 from pathlib import Path
 from typing import NamedTuple
 
@@ -26,6 +26,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 import clip_camera
+import passenger_gait as gait
 import passenger_index
 import tow_motion as tow
 from camera_track import trace_poses
@@ -39,113 +40,140 @@ WORK = Path(os.environ.get("F_TOW", "outputs/mujoco/assets/passenger-route/work"
 
 
 class Part(NamedTuple):
-    """One passenger: who they are and what they do for ten seconds."""
+    """What one passenger does for ten seconds, whatever they wear."""
 
-    look: str  # The traveller in passenger_people.py they are painted as.
-    model: str
-    texture: str  # Prefix of the model's texture files.
     start: tuple
     heading: float  # Degrees; 0 walks towards -Y, 90 towards +X.
-    gait: str = "walk_neutral_01"
-    pace: float = 1.0
-    phase: float = 0.0
+    speeds: tuple  # (at s, metres per second), eased in between. 0 stands.
+    phase: float = 0.0  # Share of a stride already done.
+    # Rocketbox's long legs take 0.79 m steps at 1.3 m/s, 100 a minute. The people
+    # filmed in Chinese airports take 105 to 120, so theirs are shorter.
+    brisk: float = 1.1
     bends: tuple = ()  # (from s, to s, degrees to the left)
     glances: tuple = ()  # (at s, degrees to the left), held in between.
-    walks_s: float | None = None  # Then stops and stands.
-    idle: str = "idle_look_around_01"
+    phone: tuple = ()  # (at s, 0 or 1): both hands and the eyes on a phone.
+    touch: tuple = ()  # (x, y, z) in the hall, then (at s, 0 or 1).
+    idle: str = "idle_neutral_01"
 
 
+class Look(NamedTuple):
+    """The body a passenger has, and the traveller they are painted as."""
+
+    look: str  # In passenger_people.py.
+    model: str
+    texture: str  # Prefix of the model's texture files.
+
+
+# Real passengers change their pace by about a third on the way and do something
+# besides walking. A cast at one steady speed each was the first thing people saw.
 # The robot walks north along x = -75 with the check-in machines on its right.
-# Not every body fits: of the 24 adults, 8 sink or slide by more than 5 mm in all or
-# most of the clips (f002, f003, f004, f008, f012, m003, m017, m024). `walk` tells.
 CAST = {
-    # Comes towards the robot and passes on its left.
+    # Comes towards the robot in a bit of a hurry, on the phone, looks up in time.
     "ada": Part(
-        look="qiu",
-        model="Female_Adult_01",
-        texture="f001",
-        start=(-77.35, 45.4),
-        heading=3,
-        pace=0.96,
+        start=(-76.85, 47.2),
+        heading=0,
+        speeds=((0, 1.2), (1.6, 1.28), (3.4, 1.5), (4.8, 1.42), (6.4, 1.2)),
         phase=0.15,
-        bends=((1.0, 4.5, 7),),
-        glances=((1.0, 0), (2.0, -22), (3.4, -18), (4.4, 4)),
+        bends=((1.0, 4.5, 4),),
+        glances=((2.6, 0), (3.2, 24), (4.0, 18), (4.8, -4)),
+        phone=((0, 1), (2.4, 1), (3.3, 0)),
     ),
-    # Crosses in front from the right.
+    # Crosses from the right, lets ada pass, goes on.
     "ben": Part(
-        look="wen",
-        model="Male_Adult_12",
-        texture="m007",
         start=(-69.8, 42.0),
         heading=-93,
-        gait="walk_neutral_02",
-        pace=0.93,
+        speeds=((0, 1.3), (1.9, 1.35), (3.5, 0.72), (4.3, 0.75), (5.9, 1.4), (9, 1.25)),
         phase=0.55,
-        bends=((3.0, 7.5, -16),),
-        glances=((2.2, 0), (3.2, 26), (4.6, 24), (5.6, 0)),
+        bends=((2.6, 4.2, 9), (4.4, 7.5, -12)),
+        glances=((1.4, 0), (2.2, -26), (3.9, -30), (5.0, 0)),
     ),
-    # Ahead on the same way as the robot, a little slower.
+    # Ahead on the same way as the robot, slows down to read the machines.
     "cleo": Part(
-        look="mei",
-        model="Female_Adult_09",
-        texture="f009",
-        start=(-74.1, 35.7),
+        start=(-74.2, 35.6),
         heading=176,
-        gait="walk_neutral_02",
-        pace=0.84,
+        speeds=((0, 1.15), (1.6, 1.1), (3.2, 0.62), (4.6, 0.7), (6.4, 1.3), (9, 1.1)),
         phase=0.8,
-        bends=((2.5, 6.0, 9),),
-        glances=((4.0, 0), (5.0, -30), (6.4, -26), (7.4, 0)),
+        bends=((2.2, 3.8, -12), (4.8, 6.6, 19)),
+        glances=((1.2, 0), (2.2, -34), (4.4, -38), (5.4, 0)),
     ),
-    # Walks up to a check-in machine and stands in front of it.
+    # Walks up to a check-in machine, looks round for someone, then uses it.
     "dan": Part(
-        look="han",
-        model="Male_Adult_03",
-        texture="m004",
-        start=(-77.2, 50.6),
-        heading=48,
-        bends=((1.2, 3.4, 38),),
-        walks_s=2.6,
+        start=(-75.9, 49.1),
+        heading=46,
+        speeds=((0, 1.2), (1.6, 1.1), (3.4, 0)),
+        bends=((0.8, 3.0, 40),),
+        glances=((4.2, 0), (5.0, -40), (6.2, -34), (7.0, 0)),
+        touch=((-73.27, 47.32, 1.22), ((7.2, 0), (8.1, 1), (9.2, 1), (9.9, 0.55))),
+        idle="idle_look_around_02",
     ),
-    # Two who belong together, side by side but out of step.
+    # Two who belong together. She sets off first and looks back for him.
     "eve": Part(
-        look="tang",
-        model="Female_Adult_05",
-        texture="f005",
-        start=(-78.6, 55.4),
-        heading=-4,
-        pace=1.02,
+        start=(-78.9, 47.5),
+        heading=30,
+        speeds=((0, 0), (4.1, 0), (5.6, 1.05), (7.4, 1.15), (9.0, 1.35)),
         phase=0.4,
-        bends=((3.5, 7.0, 13),),
-        glances=((2.0, 0), (2.8, 28), (4.8, 25), (5.6, 0)),
+        bends=((4.1, 5.6, -30), (6.6, 8.6, 7)),
+        glances=(
+            (1.0, 26),
+            (2.0, 4),
+            (3.0, 30),
+            (4.4, 0),
+            (5.9, 34),
+            (6.9, 26),
+            (7.6, 0),
+        ),
+        idle="idle_waiting_01",
     ),
+    # Still on his phone, notices, catches up.
     "finn": Part(
-        look="gao",
-        model="Male_Adult_06",
-        texture="m011",
-        start=(-77.85, 55.7),
-        heading=-4,
-        pace=1.22,
+        start=(-78.0, 47.2),
+        heading=-28,
+        speeds=((0, 0), (4.9, 0), (6.3, 1.25), (7.8, 1.55), (9.2, 1.3)),
         phase=0.95,
-        bends=((3.5, 7.0, 13),),
-        glances=((1.5, 0), (2.2, -30), (3.9, -28), (4.6, 0), (7.0, 0), (7.8, -20)),
+        bends=((4.8, 6.2, 26), (7.0, 9.0, 7)),
+        glances=((4.7, 0), (5.3, -26), (6.6, -20), (7.4, 0)),
+        phone=((0, 1), (4.8, 1), (5.7, 0)),
     ),
 }
+# Whoever wears short sleeves needs a body with short sleeves, because the repaint
+# keeps every hem of the render. Same people and moves in both seasons.
+WEAR = {
+    "summer": {
+        "ada": Look("qiu", "Female_Adult_05", "f005"),
+        "ben": Look("wen", "Male_Adult_09", "m017"),
+        "cleo": Look("mei", "Female_Adult_01", "f001"),
+        "dan": Look("han", "Male_Adult_11", "m001"),
+        "eve": Look("tang", "Female_Adult_08", "f008"),
+        "finn": Look("gao", "Male_Adult_01", "m002"),
+    },
+    "winter": {
+        "ada": Look("qiu", "Female_Adult_01", "f001"),
+        "ben": Look("wen", "Male_Adult_12", "m007"),
+        "cleo": Look("mei", "Female_Adult_09", "f009"),
+        "dan": Look("han", "Male_Adult_03", "m004"),
+        "eve": Look("tang", "Female_Adult_05", "f005"),
+        "finn": Look("gao", "Male_Adult_06", "m011"),
+    },
+}
+SEASON = os.environ.get("F_SEASON", "summer")
+GAITS = ("walk_slow_01", "walk_neutral_02", "walk_fast_01")
 # Where the robot starts, how it is headed and from which second of the recorded
 # walk its bob and speed come.
 ROBOT = dict(end=(-75.25, 43.4), course=88.5, since=35.0)
 # Metres: between people, from the camera to anyone's middle, to the hall's things.
 APART_M, LENS_M, HALL_M = 0.12, 0.75, 0.38
+PHONE_M = (0.074, 0.155, 0.009)
+# A pixel is 11 mm of floor at 4 m. Sliding shows sooner than a gap below a sole.
+FEET_MM = dict(foot_drift=5, sole_above=10, sole_below=10)
+# Of 28 real walkers, 80 % of the speeds of one person span a third of their median.
+STEADY = 0.2
 # Farther apart than this, no two people can touch.
 ARMS_M = 1.4
 
 
 def bearings(count, marks):
     """Radians per step through (at s, degrees) marks, eased, held at both ends."""
-    out, t = np.zeros(count), np.arange(count) / tow.RATE
-    for (a, here), (b, there) in pairwise(marks):
-        out += math.radians(there - here) * tow.ease((t - a) / (b - a))
-    return out
+    return np.radians(gait.ramp(count, marks)) if marks else np.zeros(count)
 
 
 def in_file(at, heading, *, width=0.45, turn=25, reach=9):
@@ -171,41 +199,94 @@ def in_file(at, heading, *, width=0.45, turn=25, reach=9):
     return best
 
 
-def solve(actor, part, clips):
+def solve(actor, part, clips, gender):
     """The take of one passenger, tow.RATE steps per second."""
-    gender = part.model[0].lower()
 
     def clip(name):
         return actor.clip(clips, f"{gender}_{name}")
 
-    seconds = (FRAMES - 1) / FPS
-    walk = clip(part.gait)
-    if part.walks_s is None:
-        take = tow.looped(walk, seconds, part.phase, part.pace)
-    else:
-        rest = clip("walk_stop"), clip(part.idle)
-        times = dict(walk_s=part.walks_s, seconds=seconds, pace=part.pace)
-        take = tow.settle(actor.body, walk, *rest, **times)
-    heading = math.radians(part.heading) + tow.headings(len(take), part.bends)
-    gaze = bearings(len(take), part.glances)
+    count = round((FRAMES - 1) / FPS * tow.RATE) + 1
+    gaits = [gait.gait(actor.body, clip(name)) for name in GAITS]
+    speed = gait.ramp(count, part.speeds)
+    take = gait.stroll(gaits, clip(part.idle), speed, part.phase, part.brisk)
+    if part.phone:
+        held = gait.ramp(count, part.phone)
+        take = gait.overlay(actor.body, take, clip("cell_phone_textmessage"), held)
+    heading = math.radians(part.heading) + tow.headings(count, part.bends)
+    gaze = bearings(count, part.glances)
     solved = tow.solve(actor.body, take, heading, None, origin=part.start, gaze=gaze)
+    if part.touch:
+        spot, marks = part.touch
+        solved = gait.reach(actor.body, solved, spot, gait.ramp(count, marks))
     return solved | dict(heading=heading)
+
+
+def hold(body, turn, head):
+    """How a phone lies in the right hand: its turn and place in the hand's axes.
+
+    Taken from a moment at which the eyes are on it, so the screen faces them.
+    """
+    at = {n: head[body.names.index(n)] for n in ("R Hand", "R Finger1", "Head")}
+    ahead = tow.unit(at["R Finger1"] - at["R Hand"])
+    middle = at["R Finger1"] + 0.035 * ahead
+    screen = tow.unit(at["Head"] - middle)
+    along = tow.unit(ahead - screen * (ahead @ screen))
+    axes = np.stack([np.cross(along, screen), along, screen], 1)
+    back = turn[body.names.index("R Hand")].T
+    return back @ axes, back @ (middle + 0.02 * screen - at["R Hand"])
+
+
+def slab(size, index):
+    """A black box with one person's number, to be placed by `place`."""
+    import bpy
+
+    bpy.ops.mesh.primitive_cube_add(size=1)
+    phone = bpy.context.object
+    phone.data.transform(np.diag([*size, 1]).tolist())
+    phone.pass_index = index
+    skin = bpy.data.materials.new("Phone")
+    shader = next(n for n in skin.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    shader.inputs["Base Color"].default_value = (0.01, 0.01, 0.012, 1)
+    shader.inputs["Roughness"].default_value = 0.2
+    phone.data.materials.append(skin)
+    return phone
+
+
+def place(thing, axes, middle):
+    from mathutils import Matrix
+
+    world = np.eye(4)
+    world[:3, :3], world[:3, 3] = axes, middle
+    thing.matrix_world = Matrix(world.tolist())
 
 
 class Walker:
     """One passenger of the cast, posed by film frame."""
 
     def __init__(self, name, number, clips):
-        self.name, self.part = name, CAST[name]
-        self.actor = Actor(name, self.part.model, self.part.texture)
-        self.solved = solve(self.actor, self.part, clips)
+        self.name, self.look = name, WEAR[SEASON][name]
+        self.actor = Actor(name, self.look.model, self.look.texture)
+        gender = self.look.model[0].lower()
+        self.solved = solve(self.actor, CAST[name], clips, gender)
         self.actor.mesh.pass_index, _ = passenger_index.numbers(number)
+        self.phone = None
+        if CAST[name].phone:
+            self.phone = slab(PHONE_M, self.actor.mesh.pass_index)
+            self.grip = hold(self.actor.body, *self.at(0))
 
     def at(self, i):
         return self.solved["turn"][i * STEP], self.solved["head"][i * STEP]
 
     def pose(self, i):
-        self.actor.pose(*self.at(i))
+        turn, head = self.at(i)
+        self.actor.pose(turn, head)
+        if self.phone:
+            hand = self.actor.body.names.index("R Hand")
+            place(
+                self.phone,
+                turn[hand] @ self.grip[0],
+                head[hand] + turn[hand] @ self.grip[1],
+            )
 
     def marks(self, i):
         return self.actor.keypoints(*self.at(i))
@@ -240,7 +321,8 @@ def feet(walker):
         lowest.append(min(skin[j, 2].min() for j in actor.sole.values()))
     figures = {k: round(float(v), 2) for k, v in tread(soles, lowest).items()}
     speed = np.linalg.norm(np.diff(solved["path"][::STEP], axis=0), axis=1) * FPS
-    return figures | {"speed": np.round(speed[[4, 60, -4]], 2).tolist()}
+    figures["speed"] = np.round(speed[::16], 2).tolist()
+    return figures | {"variety": round(gait.variety(solved["speed"]), 2)}
 
 
 def things():
@@ -268,9 +350,10 @@ def nearest(points, boxes):
     return float(np.linalg.norm(gap, axis=2).min())
 
 
-def review(paths, headings, eyes, boxes, moving):
+def review(paths, headings, eyes, boxes, speeds):
     """Reasons to reject the scene. paths is (people, frames, 2), by film frame."""
     bad = []
+    moving = speeds > 0.3
     names = [*CAST]
     for name, path in zip(names, paths, strict=True):
         gap = nearest(path, boxes)
@@ -279,6 +362,9 @@ def review(paths, headings, eyes, boxes, moving):
         gap = np.linalg.norm(path - eyes, axis=1).min()
         if gap < LENS_M:
             bad.append(f"{name} comes within {gap:.2f} m of the camera")
+    for name, speed in zip(names, speeds, strict=True):
+        if gait.variety(speed, rate=FPS) < STEADY:
+            bad.append(f"{name} walks at one steady speed")
     rows = [
         in_file(paths[go, i], headings[go, i])
         for i in range(paths.shape[1])
@@ -311,10 +397,10 @@ def plan(walkers, cameras, out):
     step = slice(None, None, STEP)
     paths = np.array([w.solved["path"][step] for w in walkers])
     headings = np.array([w.solved["heading"][step] for w in walkers])
-    moving = np.array([w.solved["speed"][step] > 0.3 for w in walkers])
+    speeds = np.array([w.solved["speed"][step] for w in walkers])
     boxes = things()
     eyes = np.array([c.eye[:2] for c in cameras])
-    bad = review(paths, headings, eyes, boxes, moving)
+    bad = review(paths, headings, eyes, boxes, speeds)
     gaps = [ARMS_M]
     for i in range(0, FRAMES, 4):
         spread = np.linalg.norm(paths[:, None, i] - paths[None, :, i], axis=2)
@@ -328,6 +414,7 @@ def plan(walkers, cameras, out):
         bad.append(f"people come within {min(gaps):.2f} m of each other")
     tall = seen(walkers, cameras, range(0, FRAMES, 16))
     data = dict(names=[*CAST], paths=paths.round(3).tolist())
+    data |= dict(speeds=speeds.round(2).tolist())
     data |= dict(eyes=eyes.round(3).tolist(), boxes=boxes.round(2).tolist())
     out.write_text(json.dumps(data | dict(tall=tall, bad=bad)), encoding="utf-8")
     for name, row in zip(CAST, tall, strict=True):
@@ -410,7 +497,7 @@ def main():
         bpy.ops.wm.read_factory_settings(use_empty=True)
         figures = feet(Walker(args.name, 1, clips))
         print("FEET", args.name, json.dumps(figures))
-        if max(figures[k] for k in ("foot_drift", "sole_above", "sole_below")) > 5:
+        if any(figures[k] > limit for k, limit in FEET_MM.items()):
             raise SystemExit(1)
         return
     if "Traveller" in bpy.context.scene.objects:
