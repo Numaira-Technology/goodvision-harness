@@ -23,12 +23,14 @@ class Garment:
     name: str
     points: np.ndarray
     faces: list
+    weights: np.ndarray  # Of the bones on every point, for `passenger_rig.skin`.
 
     def cut(self, at, off, near=None):
         """Drop what lies beyond the plane at `at` towards `off`, among `near`."""
         side = (self.points - at) @ np.asarray(off, float)
         near = np.ones(len(side), bool) if near is None else near(self.points)
-        points, faces, made = list(self.points), [], {}
+        points, weights = list(self.points), list(self.weights)
+        faces, made = [], {}
 
         def edge(a, b):
             key = (min(a, b), max(a, b))
@@ -37,6 +39,8 @@ class Garment:
                 p, q = self.points[key[0]], self.points[key[1]]
                 made[key] = len(points)
                 points.append(p + t * (q - p))
+                p, q = self.weights[key[0]], self.weights[key[1]]
+                weights.append(p + t * (q - p))
             return made[key]
 
         for face in self.faces:
@@ -54,6 +58,7 @@ class Garment:
         used = sorted({i for f in faces for i in f})
         at_new = {old: new for new, old in enumerate(used)}
         self.points = np.array(points)[used]
+        self.weights = np.array(weights)[used]
         self.faces = [tuple(at_new[i] for i in f) for f in faces]
         return self
 
@@ -61,8 +66,8 @@ class Garment:
 class Suit:
     """One body's layer with its joints."""
 
-    def __init__(self, shapes, points, layer="tights"):
-        self.points = points
+    def __init__(self, shapes, points, weights, layer="tights"):
+        self.points, self.weights = points, weights
         inside = np.zeros(len(points), bool)
         inside[shapes.layers[layer]] = True
         self.faces = shapes.faces[inside[shapes.faces].all(1)]
@@ -72,7 +77,7 @@ class Suit:
         faces = self.faces[keep[self.faces].all(1)]
         used, where = np.unique(faces, return_inverse=True)
         rows = where.reshape(faces.shape).tolist()
-        return Garment(name, moved[used], [tuple(f) for f in rows])
+        return Garment(name, moved[used], [tuple(f) for f in rows], self.weights[used])
 
 
 def along(points, a, b):
@@ -182,9 +187,9 @@ def shirt(suit, sleeve=0.6, loose=1.05, ease=0.016, hem=-0.05, neck=0.0):
     return piece.cut(top, (0, -0.42, 0.9), lambda p: p[:, 2] > top[2] - 0.3)
 
 
-def skirt(shapes, points, length=0.55, flare=1.1, rise=0.03):
+def skirt(shapes, points, weights, length=0.55, flare=1.1, rise=0.03):
     """`length` 0 ends at the hip joint, 1 at the ankle."""
-    suit = Suit(shapes, points, "skirt")
+    suit = Suit(shapes, points, weights, "skirt")
     v, joint = suit.points, suit.joint
     waist, hip = joint["spine-4"][2] + rise, joint["l-upper-leg"][2]
     down = hip - joint["l-ankle"][2]
@@ -196,15 +201,16 @@ def skirt(shapes, points, length=0.55, flare=1.1, rise=0.03):
     return piece.cut(waist * UP, UP).cut((hip - length * down) * UP, -UP)
 
 
-def wear(shapes, points, person):
+def wear(shapes, points, weights, person):
     """The garments of one row of the register."""
-    suit = Suit(shapes, points)
+    suit = Suit(shapes, points, weights)
     woman = person["sex"] == "f"
     sleeve = {"none": 0.12, "short": 0.45 if woman else 0.62}.get(person["sleeve"], 1.0)
     top = {"loose": 1.0, "ease": 0.012, "hem": 0.0} if woman else {}
     out = [shirt(suit, sleeve=sleeve, **top)]
     if person["bottom"] in ("skirt", "dress"):
-        out.append(skirt(shapes, points, 0.6 if person["bottom"] == "dress" else 0.5))
+        length = 0.6 if person["bottom"] == "dress" else 0.5
+        out.append(skirt(shapes, points, weights, length))
     elif person["bottom"] == "shorts":
         out.append(trousers(suit, 0.5, length=-0.06))
     else:

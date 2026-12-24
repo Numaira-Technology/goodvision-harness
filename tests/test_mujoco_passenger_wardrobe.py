@@ -10,6 +10,7 @@ import passenger_body as body  # noqa: E402
 import passenger_wardrobe as wardrobe  # noqa: E402
 
 SHAPES = Path(__file__).parents[3] / "outputs/mujoco/assets/passenger-body/shapes.npz"
+BONES = np.ones((19158, 1))
 SIZES = {
     "slight": ("f", 28, (0.62, 0.2, -0.5, -0.5, 0.5, 0.3)),
     "average": ("m", 42, (0.56, 1.0, 0.4, -0.2, 0.7, 0.5)),
@@ -24,7 +25,8 @@ def sheet():
     x, z = np.meshgrid(np.linspace(0, 1, 11), np.linspace(0, 1, 11))
     points = np.column_stack([x.ravel(), np.zeros(121), z.ravel()])
     rows = [11 * j + i for j in range(10) for i in range(10)]
-    return wardrobe.Garment("sheet", points, [(r, r + 1, r + 12, r + 11) for r in rows])
+    faces = [(r, r + 1, r + 12, r + 11) for r in rows]
+    return wardrobe.Garment("sheet", points, faces, points[:, [0, 2]])
 
 
 def area(piece):
@@ -41,6 +43,7 @@ def test_a_cut_is_straight_and_leaves_no_loose_points():
     piece = sheet().cut((0, 0, 0.43), (0, 0, 1))
     assert piece.points[:, 2].max() == pytest.approx(0.43)
     assert area(piece) == pytest.approx(0.43)
+    assert piece.weights == pytest.approx(piece.points[:, [0, 2]])
     assert {i for f in piece.faces for i in f} == set(range(len(piece.points)))
 
 
@@ -64,7 +67,7 @@ def shapes():
 @pytest.mark.parametrize("hem", [0.3, 0.42, 0.56])
 def test_trousers_measure_what_was_asked(shapes, size, hem):
     points = shapes.mesh(*SIZES[size])
-    suit = wardrobe.Suit(shapes, points)
+    suit = wardrobe.Suit(shapes, points, BONES)
     piece = wardrobe.trousers(suit, hem)
     knee, ankle = suit.joint["l-knee"], suit.joint["l-ankle"]
     at = knee + 0.8 * (ankle - knee)
@@ -85,7 +88,7 @@ def test_everybody_is_covered_and_nothing_pokes_through(shapes, size):
     sex, years, x = SIZES[size]
     points = shapes.mesh(sex, years, x)
     person = {"sex": sex, "sleeve": "short", "bottom": "trousers", "hem": 0.42}
-    top, low = wardrobe.wear(shapes, points, person)
+    top, low = wardrobe.wear(shapes, points, BONES, person)
     assert top.points[:, 2].min() < low.points[:, 2].max() - 0.03
     skin = points[shapes.body]
     for piece in (top, low):
@@ -101,7 +104,7 @@ def test_everybody_is_covered_and_nothing_pokes_through(shapes, size):
 @needs_shapes
 def test_shorts_and_skirts_end_where_they_should(shapes):
     points = shapes.mesh("f", 30, (0.6, 0.6, 0, 0, 0, 0))
-    suit = wardrobe.Suit(shapes, points)
+    suit = wardrobe.Suit(shapes, points, BONES)
     knee = suit.joint["l-knee"][2]
     assert wardrobe.trousers(suit, 0.5, length=-0.06).points[:, 2].min() > knee
-    assert wardrobe.skirt(shapes, points, 1.0).points[:, 2].min() < knee - 0.2
+    assert wardrobe.skirt(shapes, points, BONES, 1.0).points[:, 2].min() < knee - 0.2
