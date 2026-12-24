@@ -371,3 +371,20 @@ def test_long_clip_is_painted_as_a_relay():
     assert all((last - first) % 4 == 1 for first, last in parts)
     with pytest.raises(ValueError, match="4n"):
         repaint["relay"](64, 65)
+
+
+def test_words_encoded_before_a_change_of_clothes_are_refused(tmp_path):
+    encoded = tmp_path / "prompt.safetensors"
+
+    def write(said):
+        header = json.dumps({"__metadata__": said}).encode()
+        encoded.write_bytes(len(header).to_bytes(8, "little") + header)
+
+    write({"wen:cross": repaint["prompt"]("wen:cross")})
+    repaint["same_words"](encoded, "wen:cross")
+    write({"wen:cross": repaint["prompt"]("wen:cross").replace("grey", "yellow")})
+    with pytest.raises(SystemExit, match="describe again"):
+        repaint["same_words"](encoded, "wen:cross")
+    write({})
+    with pytest.raises(SystemExit, match="describe again"):
+        repaint["same_words"](encoded, "wen:cross")

@@ -429,6 +429,17 @@ def prompt(who):
     return PROMPT.format(look=look[0].upper() + look[1:], action=action)
 
 
+def same_words(encoded, who):
+    """Refuse a prompt that was encoded before the traveller's looks were changed.
+
+    The clip would show a mix of the old words and the new photo.
+    """
+    with encoded.open("rb") as file:
+        header = json.loads(file.read(int.from_bytes(file.read(8), "little")))
+    if header.get("__metadata__", {}).get(who) != prompt(who):
+        raise SystemExit(f"{encoded} has other words for {who}: run describe again")
+
+
 def describe(model, work, who):
     """Encode the prompt of invented travellers."""
     import os
@@ -467,7 +478,7 @@ def describe(model, work, who):
         state[:, length:] = 0
         out[name] = state.contiguous()
         print("ENCODED", name, length, "tokens")
-    save_file(out, work / "prompt.safetensors")
+    save_file(out, work / "prompt.safetensors", metadata=said)
 
 
 def backdrop(image, body):
@@ -634,6 +645,7 @@ def paint(
     from PIL import Image
     from safetensors.torch import load_file
 
+    same_words(work / "prompt.safetensors", who)
     video, mask = control_image(np.load(work / "control.npz"), control, count)
     parts = relay(len(video), longest)
     device = "cuda" if torch.cuda.is_available() else "mps"
