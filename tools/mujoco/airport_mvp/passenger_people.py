@@ -18,7 +18,8 @@ from pathlib import Path
 # ask for wear because the video copies the photo's cloth: from tidy clothes it
 # painted them fresh from the shop, and neither 20 undistilled steps nor a 720p crop
 # changed that. Mild creases get lost on the way, so ask for more than the clip
-# should show.
+# should show. Not so with dirt: "grimy" and "dirty" made a traveller look as if he
+# came from a building site.
 TRAVELLERS = {
     "lin": (
         "a Chinese woman in her late twenties with long straight black hair, "
@@ -46,10 +47,10 @@ TRAVELLERS = {
     ),
     "wen": (
         "a Chinese man in his mid forties with short black hair and a tired face, "
-        "wearing an old faded dark denim jacket, unevenly bleached at the seams and "
-        "elbows, with grimy cuffs and limp creased sleeves, open over a yellowed "
-        "off-white T-shirt with a stretched collar, washed-out grey-blue jeans with "
-        "baggy knees and dusty hems, and dirty grey running shoes"
+        "wearing an old faded dark denim jacket, paler at the seams and elbows, with "
+        "limp creased sleeves and frayed cuffs, open over a plain light-grey T-shirt "
+        "with a stretched collar, plain washed-out blue jeans with creased baggy "
+        "knees, and worn grey running shoes"
     ),
     "mei": (
         "a Chinese woman in her late forties with black hair in a loose low bun with "

@@ -35,6 +35,7 @@ CLOSE = 0.05  # Of the body height: about 8 cm on a 1.65 m passenger.
 # Nose against the middle of the ears, per body height. The nose is about 0.06
 # from that axis, so this is a turn of the head by roughly 15 degrees.
 HEAD_TURN = 0.015
+WHOLE = 150  # Pixels. A body of fewer is 30 pixels tall, too small for a pose.
 FLICKER = 2.0  # Times the render's own frame-to-frame change.
 
 
@@ -147,6 +148,9 @@ def check(frames, work, out, pose):
         allowed &= ~still | rim(index, still)
         strays += stray(colour, painted, allowed)
         ys, xs = np.nonzero(index == PERSON)
+        # Someone half out of the picture or hidden has no pose to compare.
+        if len(ys) < WHOLE or xs.min() == 0 or xs.max() == w - 1 or ys.max() == h - 1:
+            continue
         boxes.append([xs.min(), ys.min(), xs.max(), ys.max()])
         renders.append(colour)
         results.append(painted)

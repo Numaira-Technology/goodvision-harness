@@ -10,6 +10,7 @@ SOURCE = Path(__file__).parents[1] / "tools/mujoco/airport_mvp"
 sys.path.insert(0, str(SOURCE))
 light = importlib.import_module("passenger_light")
 index = importlib.import_module("passenger_index")
+matte = importlib.import_module("passenger_matte")
 repaint = importlib.import_module("passenger_repaint")
 
 
@@ -58,24 +59,38 @@ def test_new_cloth_beyond_the_old_outline_is_lit_and_the_hall_is_not():
     assert mine[20:40, 57:].max() < 0.1
 
 
-def test_the_view_transform_goes_there_and_back(tmp_path):
-    oiio = pytest.importorskip("OpenImageIO")
-    note = {"config": "ocio://studio-config-latest", "look": "", "exposure": 0.44}
-    note |= {"display": "sRGB - Display", "view": "Un-tone-mapped"}
-    (tmp_path / light.VIEW).write_text(json.dumps(note))
-    view = light.View(tmp_path)
-    grey = np.full((4, 4, 3), 118, np.uint8)
-    probe = oiio.ImageBufAlgo.ociodisplay(
-        oiio.ImageBuf(oiio.ImageSpec(4, 4, 3, oiio.FLOAT)),
-        note["display"],
-        note["view"],
-        "scene_linear",
-        colorconfig=note["config"],
-    )
-    if probe.has_error:
-        pytest.skip(probe.geterror())
-    assert np.allclose(view.picture(view.scene(grey)), 118, atol=1)
-    assert view.scene(grey).mean() < 0.2
+def test_the_view_shows_scene_light_with_its_exposure():
+    pytest.importorskip("OpenImageIO")
+    view = {"config": "ocio://studio-config-latest", "look": "", "exposure": 1.0}
+    view |= {"display": "sRGB - Display", "view": "Un-tone-mapped"}
+    shown = light.develop(np.full((4, 4, 3), 0.09), view)
+    assert np.allclose(shown, 118, atol=1.5)  # 0.18 in sRGB.
+
+
+def test_painted_skin_and_cloth_come_as_far_apart_as_real_ones():
+    """Colours of a face and a navy blouse in a flatly lit photo."""
+    pair = np.array([[[196, 152, 126], [48, 58, 88]]], np.uint8)
+    skin, blouse = light.cloth_in(pair)[0] @ light.LUMA
+    assert skin / blouse * 0.07 == pytest.approx(0.36, abs=0.06)
+
+
+def test_the_matte_lines_up_with_the_crop():
+    """A stand-in model that calls everything bright a person."""
+
+    class Bright:
+        def get_inputs(self):
+            return [type("Input", (), {"name": "x"})]
+
+        def run(self, _, feed):
+            red = feed["x"][:, :1] * matte.SPREAD[0] + matte.MEAN[0]
+            return [(red > 0.75).astype(np.float32)]
+
+    image = np.full((208, 120, 3), 40, np.uint8)
+    image[30:180, 50:90] = 250
+    found = matte.cut(Bright(), image)
+    assert found.shape == (208, 120)
+    assert found[35:175, 53:87].min() > 250
+    assert max(found[:, :46].max(), found[:, 94:].max(), found[:26].max()) == 0
 
 
 def test_part_of_a_clip_counts_from_zero_again(tmp_path):

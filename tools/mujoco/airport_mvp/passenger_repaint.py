@@ -24,6 +24,7 @@ cloth looks flatter. All are Apache-2.0.
 import argparse
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -301,6 +302,23 @@ def stick_figure(points, size, *, thick=4.0):
     return image
 
 
+def extent(index, points):
+    """Box around someone, also where a post or the picture's edge hides them.
+
+    Around the visible pixels alone, the crop would zoom in on the last hand to leave
+    the picture. Joints beside or behind the camera project to nowhere.
+    """
+    h, w = index.shape
+    ys, xs = np.nonzero(index == PERSON)
+    sure = points[points[:, 2] > 0.3, :2]
+    beyond = 0.5 * np.array([w, h])
+    sure = np.clip(sure, -beyond, np.array([w, h]) + beyond)
+    corners = np.concatenate([sure, np.stack([xs, ys], 1), np.stack([xs, ys], 1) + 1])
+    if not len(corners):
+        raise ValueError("Neither a joint nor a pixel of this passenger is in view")
+    return (*corners.min(0), *corners.max(0))
+
+
 def layers(folder, i):
     import OpenImageIO as oiio
 
@@ -346,7 +364,9 @@ def prepare(frames, work, spread, height):
     count = len(list(frames.glob("*.exr")))
     if count % 4 != 1:
         raise ValueError(f"Video diffusion needs 4n + 1 frames, not {count}")
-    shots = [layers(frames, i) for i in range(count)]
+    with ThreadPoolExecutor(8) as pool:
+        shots = list(pool.map(lambda i: layers(frames, i), range(count)))
+        lights = list(pool.map(lambda i: light_on(frames, i), range(count)))
     joints = json.loads((frames / "joints.json").read_text(encoding="utf-8"))
     h, w = shots[0][1].shape
     if joints["size"] != [w, h]:
@@ -355,51 +375,50 @@ def prepare(frames, work, spread, height):
         dict(zip(joints["names"], np.array(joints["frames"][f"{i:04d}"]), strict=True))
         for i in range(count)
     ]
-    lights = [light_on(frames, i) for i in range(count)]
-    boxes = []
-    for i, (_, index, _) in enumerate(shots):
-        ys, xs = np.nonzero(index == PERSON)
-        if not len(ys):
-            raise ValueError(f"Nobody in frame {i}: take a shorter part of the clip")
-        boxes.append((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
+    boxes = [
+        extent(index, np.array([*at.values()]))
+        for (_, index, _), at in zip(shots, named, strict=True)
+    ]
     heads = [(at["l_ear"][:2] + at["r_ear"][:2]) / 2 for at in named]
     windows = follow_windows(boxes, heads)
-    video, mask, depth, pose, shine = [], [], [], [], []
-    for i, ((colour, index, z), window) in enumerate(zip(shots, windows, strict=True)):
-        person = resample((index == PERSON).astype(np.float32), window, size)
-        body = person > 0.5
-        video.append(resample(colour, window, size).round().astype("u1"))
-        # The case stays rendered, but her hand must be free to close on it.
-        mask.append(grow(body, round(spread * zoom)))
-        far = float(z[index == PERSON].max())
-        z = resample(np.where(index == PERSON, z, far), window, size)
-        depth.append((near_depth(z, body) * body * 255).round().astype("u1"))
-        if lights[i] is not None:
-            # Half the crop's size is plenty for light, and only her own counts.
-            half = size[0] // 2, size[1] // 2
-            hers = (index == PERSON).astype(np.float32)
-            share = resample(hers, window, half)[..., None]
-            own = resample(lights[i] * hers[..., None], window, half)
-            own = np.where(share > 0.02, own / np.maximum(share, 0.02), 0)
-            shine.append(own.astype(np.float16))
+
+    def crop(i):
+        (colour, index, z), window = shots[i], windows[i]
+        hers = (index == PERSON).astype(np.float32)
+        body = resample(hers, window, size) > 0.5
+        near = np.zeros(size[::-1])
+        if body.any():
+            far = float(z[index == PERSON].max())
+            z = resample(np.where(index == PERSON, z, far), window, size)
+            near = near_depth(z, body) * body * 255
         scale = np.array(
             [size[0] / (window[2] - window[0]), size[1] / (window[3] - window[1])]
         )
         points = {
             k: (*((v[:2] - window[:2]) * scale), v[2]) for k, v in named[i].items()
         }
-        pose.append(stick_figure(points, size))
+        out = {
+            "video": resample(colour, window, size).round().astype("u1"),
+            # The case stays rendered, but her hand must be free to close on it.
+            "mask": grow(body, round(spread * zoom)),
+            "depth": near.round().astype("u1"),
+            "pose": stick_figure(points, size),
+        }
+        if lights[i] is not None:
+            # Half the crop's size is plenty for light, and only her own counts.
+            half = size[0] // 2, size[1] // 2
+            share = resample(hers, window, half)[..., None]
+            own = resample(lights[i] * hers[..., None], window, half)
+            own = np.where(share > 0.02, own / np.maximum(share, 0.02), 0)
+            out["light"] = own.astype(np.float16)
+        return out
+
+    with ThreadPoolExecutor(8) as pool:
+        crops = list(pool.map(crop, range(count)))
+    found = {k: np.array([c[k] for c in crops]) for k in crops[0]}
     work.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(
-        work / "control.npz",
-        video=video,
-        mask=mask,
-        depth=depth,
-        windows=windows,
-        pose=pose,
-        light=shine,
-    )
-    print("PREPARED", count, "frames, mask", f"{np.mean(mask):.3f}")
+    np.savez_compressed(work / "control.npz", windows=windows, **found)
+    print("PREPARED", count, "frames, mask", f"{found['mask'].mean():.3f}")
 
 
 def prompt(who):
@@ -667,11 +686,14 @@ def paint(
 
 def restore(frames, work, out, feather=FEATHER):
     """Put the generated passenger back into the full rendered frame."""
-    data = np.load(work / "control.npz")
+    with np.load(work / "control.npz") as stored:
+        data = {k: stored[k] for k in ("mask", "windows")}
     painted = np.load(out / "painted.npz")["frames"]
     folder = out / "full"
     folder.mkdir(exist_ok=True)
-    for i, image in enumerate(painted):
+
+    def paste(i):
+        image = painted[i]
         colour, index, depth = layers(frames, i)
         h, w = index.shape
         x0, y0, x1, y1 = data["windows"][i]
@@ -702,6 +724,9 @@ def restore(frames, work, out, feather=FEATHER):
         full[part] += fresh * alpha[part]
         full = unmix(colour.astype(np.float32), full, index, still)
         save_png(folder / f"{i:04d}.png", full)
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(paste, range(len(painted))))
     print("RESTORED", len(painted), "frames")
 
 

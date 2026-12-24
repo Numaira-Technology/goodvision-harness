@@ -9,80 +9,79 @@ body throws on itself. Next to the rendered hall they looked cut out and too bri
 The photos are now flatly lit, so what the model paints is nearly the cloth itself.
 Cycles knows how much light reaches each point of the body (its diffuse light passes,
 kept by passenger_repaint.py prepare). This multiplies the two in scene light and
-goes back through the scene's own view transform, which FRAMES/view.json names. How
-bright the cloth is comes from REFLECTS, so the model can no longer let it drift.
+shows the result through the scene's own view transform, named in FRAMES/view.json. The
+painting itself has a photo's tones: read back through AgX, skin gave off more light
+than fell on it. How
+bright the person is comes from REFLECTS, so the model can no longer let it drift.
 
-LIT gets a painted.npz for passenger_repaint.py restore.
+OUT/matte.npz from passenger_matte.py tells the person from the hall around her. LIT
+gets a painted.npz for passenger_repaint.py restore.
 """
 
 import argparse
 import json
 import shutil
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from passenger_reflection import blur
+from passenger_reflection import blur, linear
 from passenger_repaint import backdrop, glide
-from passenger_tone import LUMA, chest
+from passenger_tone import LUMA
 
 VIEW = "view.json"
-# Share of the light that each traveller's top gives back, as measured on such cloth:
-# black wool 0.03, dark denim 0.05 to 0.08, light grey jersey 0.4, clean white cotton
-# 0.8. Worn cloth is duller than new.
+# Share of the light that each traveller gives back, as the geometric mean over the
+# whole person, cloth, skin and hair. Measured on their reference photo and scaled so
+# that the skin gives back what such skin does (0.30 to 0.36). The chest alone will not
+# do: an open jacket shows a white T-shirt there.
 REFLECTS = {
-    "lin": 0.26,
-    "qiu": 0.07,
-    "zhou": 0.38,
-    "wen": 0.07,
-    "mei": 0.075,
-    "han": 0.05,
-    "tang": 0.32,
-    "gao": 0.075,
+    "lin": 0.15,
+    "qiu": 0.043,
+    "zhou": 0.16,
+    "wen": 0.08,
+    "mei": 0.059,
+    "han": 0.056,
+    "tang": 0.152,
+    "gao": 0.056,
 }
-# Skin of East Asian faces gives back 0.25 to 0.45. Outside this wider range the
-# clothes were set wrongly, since one factor holds for the whole person.
-SKIN = (0.12, 0.60)
+# Outside this range a face shows that REFLECTS is wrong for this clip, since one
+# factor holds for the whole person.
+SKIN = (0.18, 0.60)
+# A photo shows more contrast than the cloth had: skin came out 7 times as bright as
+# navy linen, and really is 5 times.
+TONE = 0.83
 # The renderer's light carries the noise of a few samples, and the folds of a body
-# that nobody sees any more. In crop pixels of 832.
-SOFT = 9
+# that nobody sees any more. In pixels of the light's own size, half the crop's.
+SOFT = 4.5
 
 
-class View:
-    """The scene's view transform, there and back."""
+def develop(light, view):
+    """The 8-bit picture of scene light, as the renderer's view transform shows it."""
+    import OpenImageIO as oiio
 
-    def __init__(self, folder):
-        self.set = json.loads((folder / VIEW).read_text(encoding="utf-8"))
+    light = np.ascontiguousarray(light * 2 ** view["exposure"], np.float32)
+    buffer = oiio.ImageBuf(oiio.ImageSpec(*light.shape[1::-1], 3, oiio.FLOAT))
+    buffer.set_pixels(oiio.ROI(), light)
+    out = oiio.ImageBufAlgo.ociodisplay(
+        buffer,
+        view["display"],
+        view["view"],
+        "scene_linear",
+        looks=view["look"],
+        colorconfig=view["config"],
+    )
+    if out.has_error:
+        raise OSError(out.geterror())
+    return np.clip(out.get_pixels(oiio.FLOAT)[..., :3], 0, 1) * 255
 
-    def turn(self, image, inverse):
-        import OpenImageIO as oiio
 
-        image = np.ascontiguousarray(image, np.float32)
-        buffer = oiio.ImageBuf(oiio.ImageSpec(*image.shape[1::-1], 3, oiio.FLOAT))
-        buffer.set_pixels(oiio.ROI(), image)
-        out = oiio.ImageBufAlgo.ociodisplay(
-            buffer,
-            self.set["display"],
-            self.set["view"],
-            "scene_linear",
-            looks=self.set["look"],
-            inverse=inverse,
-            colorconfig=self.set["config"],
-        )
-        if out.has_error:
-            raise OSError(out.geterror())
-        return out.get_pixels(oiio.FLOAT)[..., :3]
-
-    def scene(self, picture):
-        """Light in the scene from an 8-bit picture."""
-        light = self.turn(np.asarray(picture, np.float32) / 255, inverse=True)
-        return np.maximum(light, 0) / 2 ** self.set["exposure"]
-
-    def picture(self, light):
-        shown = self.turn(light * 2 ** self.set["exposure"], inverse=False)
-        return np.clip(shown, 0, 1) * 255
+def cloth_in(picture):
+    """What the painted surfaces give back, up to one factor for the whole picture."""
+    # Per channel, as film and AgX do it. On the brightness alone, navy went electric.
+    return linear(picture) ** TONE
 
 
 def save_view(folder):
@@ -140,35 +139,49 @@ def relight(frames, work, out, target, who, strength):
     data = np.load(work / "control.npz")
     painted = np.load(out / "painted.npz")["frames"]
     joints = json.loads((frames / "joints.json").read_text(encoding="utf-8"))
-    view, video, bodies = View(frames), data["video"], data["depth"] > 0
+    view = json.loads((frames / VIEW).read_text(encoding="utf-8"))
+    video, bodies, lights = data["video"], data["depth"] > 0, data["light"]
     h, w = bodies.shape[1:]
-    scenes, levels, faces = [], [], []
+    levels, faces = [], []
     for i, image in enumerate(painted):
+        body, luma = bodies[i], np.maximum(cloth_in(image) @ LUMA, 1e-3)
+        # Nobody to measure behind a post; the frames around it decide.
+        seen = body.mean() > 0.02
+        levels.append(np.log(luma[body]).mean() if seen else np.nan)
         points = crop_points(joints, i, data["windows"][i], (w, h))
-        scenes.append(view.scene(image))
-        luma = scenes[-1] @ LUMA
-        patch, body = chest(points, (w, h)), bodies[i]
-        # Behind a post there is no chest, and the frames around it decide.
-        there = body[patch].mean() > 0.9
-        levels.append(np.median(luma[patch]) if there else np.nan)
         x, y = np.round(points["nose"]).astype(int)
-        face = np.s_[max(y - 8, 0) : y + 8, max(x - 8, 0) : x + 8]
-        faces.append(np.median(luma[face]) if body[face].any() else np.nan)
+        face = np.s_[max(y - 8, 0) : max(y + 8, 0), max(x - 8, 0) : max(x + 8, 0)]
+        sure = body[face].any() and seen
+        faces.append(np.median(luma[face]) if sure else np.nan)
     known = np.flatnonzero(np.isfinite(levels))
     if len(known) < 4:
-        raise ValueError("The chest is hardly ever in view")
+        raise ValueError("This passenger is hardly ever in view")
     steps = np.arange(len(levels))
-    level = np.exp(glide(np.interp(steps, known, np.log(np.array(levels)[known])), 12))
-    reflects, fresh = REFLECTS[who.partition(":")[0]], []
-    for i, image in enumerate(painted):
+    level = np.exp(glide(np.interp(steps, known, np.array(levels)[known]), 12))
+    cut, sharp = None, ()
+    if (out / "matte.npz").is_file():
+        with np.load(out / "matte.npz") as found:
+            cut, sharp = found["matte"], set(found["frames"].tolist())
+    reflects = REFLECTS[who.partition(":")[0]]
+
+    def lit(i):
         body = bodies[i]
-        light = np.repeat(np.repeat(data["light"][i], 2, 0), 2, 1).astype(np.float32)
-        light = spread_out(light, body, SOFT)
-        lit = shade(scenes[i], light, body, reflects / level[i], strength)
-        mine = person(image, backdrop(video[i], body), body)[..., None]
-        fresh.append((image * (1 - mine) + view.picture(lit) * mine).round())
+        if not body.any():
+            return painted[i]
+        light = spread_out(lights[i].astype(np.float32), body[::2, ::2], SOFT)
+        light = np.repeat(np.repeat(light, 2, 0), 2, 1)
+        share = reflects / level[i]
+        shown = develop(shade(cloth_in(painted[i]), light, body, share, strength), view)
+        if i in sharp:
+            mine = cut[i][..., None] / 255
+        else:
+            mine = person(painted[i], backdrop(video[i], body), body)[..., None]
+        return (painted[i] * (1 - mine) + shown * mine).round().astype("u1")
+
+    with ThreadPoolExecutor(8) as pool:
+        fresh = list(pool.map(lit, range(len(painted))))
     target.mkdir(exist_ok=True, parents=True)
-    np.savez_compressed(target / "painted.npz", frames=np.array(fresh, "u1"))
+    np.savez_compressed(target / "painted.npz", frames=fresh)
     shutil.copy(out / "run.json", target)
     skin = float(np.nanmedian(np.array(faces) / level)) * reflects
     note = {"reflects": reflects, "level": np.round(level, 4).tolist()}
