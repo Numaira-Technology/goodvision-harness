@@ -48,14 +48,22 @@ def cameras(layout):
     if "floor_apron_link_2" in parts:
         link = parts["floor_apron_link_2"]
         cx, cy, _ = link["pos"]
+        length, rise = link["size"][1], 0.0
+        if "floor_apron_bridge_00" in parts and "floor_apron_link_0" in parts:
+            # The arched deck splits the span into 15 segments, so link_2 is
+            # only the crest piece. Its flat side neighbour still has the full
+            # y extent; the eye stays at the springing, the target rides the crest.
+            side = parts["floor_apron_link_0"]
+            cy, length = side["pos"][1], side["size"][1]
+            rise = link["pos"][2] + link["size"][2] - side["pos"][2] - side["size"][2]
         result[4] = view(
             "gallery",
             "中庭连桥",
             cx,
-            cy + link["size"][1] - 1.4,
+            cy + length - 1.4,
             cx - 12,
             cy - 6,
-            1.75,
+            1.75 + rise,
             17,
         )
     return result
