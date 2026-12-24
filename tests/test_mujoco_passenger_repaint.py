@@ -388,3 +388,15 @@ def test_words_encoded_before_a_change_of_clothes_are_refused(tmp_path):
     write({})
     with pytest.raises(SystemExit, match="describe again"):
         repaint["same_words"](encoded, "wen:cross")
+
+
+def test_softening_takes_fine_contrast_and_leaves_the_rest():
+    stripes = np.zeros((20, 20, 3), np.float32)
+    stripes[:, ::2] = 200
+    out = repaint["soften"](stripes)
+    assert np.ptp(out[5:-5, 5:-5]) == pytest.approx(200 * (1 - 4 * 0.08), abs=0.5)
+    ramp = np.linspace(0, 200, 20, dtype=np.float32)[:, None, None] * np.ones(
+        (1, 20, 3)
+    )
+    assert np.allclose(repaint["soften"](ramp)[1:-1], ramp[1:-1], atol=0.01)
+    assert np.allclose(repaint["soften"](np.full((9, 9), 70.0)), 70)

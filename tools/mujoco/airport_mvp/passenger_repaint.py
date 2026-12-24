@@ -131,6 +131,22 @@ def resample(image, window, size):
     return out[..., 0] if image.ndim == 2 else out
 
 
+def soften(image, share=0.08):
+    """Give each pixel a little of its neighbours, as the renderer's filter does.
+
+    An enlarged crop holds more detail than the hall around it. Pasted back without
+    this, a passenger had twice the render's fine contrast and looked cut out. With
+    more than this, faces ten metres away are gone.
+    """
+    for axis in (0, 1):
+        pad = [(0, 0)] * image.ndim
+        pad[axis] = (1, 1)
+        wide = np.moveaxis(np.pad(image, pad, mode="edge"), axis, 0)
+        mixed = wide[1:-1] * (1 - 2 * share) + (wide[:-2] + wide[2:]) * share
+        image = np.moveaxis(mixed, 0, axis)
+    return image
+
+
 def grow(mask, radius):
     """Square dilation of a boolean mask."""
     out = np.asarray(mask, bool)
@@ -731,7 +747,7 @@ def restore(frames, work, out, feather=FEATHER):
         # The generated band around the body also covers the handle and the shell.
         still = kept(index, depth, data["windows"][i])
         alpha[still] = 0
-        fresh = resample(image, back, size)
+        fresh = soften(resample(image, back, size))
         full = colour * (1 - alpha)
         full[part] += fresh * alpha[part]
         full = unmix(colour.astype(np.float32), full, index, still)
