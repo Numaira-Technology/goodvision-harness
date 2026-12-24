@@ -137,6 +137,32 @@ def test_a_person_checking_a_sample_moves_the_share():
     assert census.corrected(said, audit, bag)["share"] == pytest.approx(0.55)
 
 
+def test_checking_few_people_widens_the_interval():
+    def bag(r):
+        return r["bag"]
+
+    said = [
+        {"id": str(i), "clip": f"{i % 10:02d}-0m00", "bag": i % 3 == 0}
+        for i in range(300)
+    ]
+    audit = [dict(r) for r in said[:40]]
+    before = census.share(said, bag)["half"]
+    assert census.corrected(said, audit, bag)["half"] == pytest.approx(before)
+    for r in audit[:8]:
+        r["bag"] = not r["bag"]
+    assert census.corrected(said, audit, bag)["half"] > before + 0.05
+
+
+def test_a_video_from_another_season_stands_out():
+    rows = [
+        {"clip": f"{v:02d}-0m00", "short": v != 7 and i % 4 > 0}
+        for v in range(10)
+        for i in range(20)
+    ]
+    found = census.odd(rows, {"short sleeves": lambda r: r["short"]})
+    assert [(v, share) for v, _, share, _ in found] == [("07", 0.0)]
+
+
 def test_every_video_gives_the_same_number_and_those_who_came_near_first():
     people = [
         {

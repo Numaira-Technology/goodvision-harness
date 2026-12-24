@@ -19,6 +19,7 @@ followed (`along`) and who left (`away`): if their shares differ, trust `towards
 
 import argparse
 import json
+import math
 import re
 import subprocess
 from collections import defaultdict
@@ -182,8 +183,34 @@ def corrected(rows, audit, yes):
     ]
     if not told or not pairs:
         return told
-    extra = sum(bool(s) - bool(t) for s, t in pairs) / len(pairs)
-    return told | {"share": told["share"] - extra, "checked": len(pairs)}
+    wrong = np.array([bool(s) - bool(t) for s, t in pairs], float)
+    out = told | {"share": told["share"] - wrong.mean(), "checked": len(pairs)}
+    if told["half"] is not None:  # The sample that was checked is a sample as well.
+        out["half"] = math.hypot(told["half"], 1.96 * wrong.std() / len(pairs) ** 0.5)
+    return out
+
+
+def odd(rows, questions, rare=1e-5):
+    """Videos that answer a question unlike all others: (video, question, share, rest).
+
+    Found one filmed in another season: twenty people and no short sleeve.
+    """
+    out = []
+    for name, yes in questions.items():
+        groups = defaultdict(list)
+        for r in rows:
+            if (answer := yes(r)) is not None:
+                groups[video(r["clip"])].append(bool(answer))
+        for v, own in groups.items():
+            rest = [a for w, g in groups.items() if w != v for a in g]
+            if not rest:
+                continue
+            n, k = len(own), sum(own)
+            p = min(max(np.mean(rest), 1 / len(rest)), 1 - 1 / len(rest))
+            chance = [math.comb(n, i) * p**i * (1 - p) ** (n - i) for i in range(n + 1)]
+            if min(sum(chance[: k + 1]), sum(chance[k:])) < rare:
+                out.append((v, name, k / n, float(np.mean(rest))))
+    return out
 
 
 def read(clip, ffmpeg, rate=RATE):
@@ -371,6 +398,8 @@ def main():
         told = [json.loads(x) for x in Path(args.labels).read_text().splitlines()]
         audit = Path(args.audit).read_text().splitlines() if args.audit else []
         rows, audit = travellers(told), [json.loads(x) for x in audit]
+        for v, name, own, rest in odd(rows, QUESTIONS):
+            print(f"!! {v}: {name} {own:.0%}, elsewhere {rest:.0%}; look at its date")
         for name, yes in QUESTIONS.items():
             if s := corrected(rows, audit, yes):
                 half = "-" if s["half"] is None else f"{100 * s['half']:.0f}"
