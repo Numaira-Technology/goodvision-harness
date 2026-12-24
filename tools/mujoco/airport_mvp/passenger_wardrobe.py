@@ -169,7 +169,7 @@ def shirt(suit, sleeve=0.6, loose=1.05, ease=0.016, hem=-0.05, scoop=0.0):
         same = v[:, 0] * shoulder[0] > 0
         arm = same & (abs(v[:, 0]) > abs(shoulder[0]) - 0.01)
         arm &= ((t > 0.12) & (far < 0.1)) | (abs(v[:, 0]) > abs(elbow[0]))
-        wide = far + ease * (1 + 1.4 * np.clip(t, 0, 1))
+        wide = far + ease * (0.8 + 0.8 * np.clip(t, 0, 1))
         worn = arm & (t < 1.1)
         moved[worn] = (bone + away / far[:, None] * wide[:, None])[worn]
         arms |= arm
@@ -237,9 +237,10 @@ def skirt(shapes, points, weights, length=0.55, flare=1.1, rise=0.03):
 def wear(shapes, points, weights, person):
     """The garments of one row of the register."""
     suit = Suit(shapes, points, weights)
-    woman = person["sex"] == "f"
+    woman = person["sex"] == "f" and float(person.get("age", 30)) > 12
     sleeve = {"none": 0.12, "short": 0.45 if woman else 0.62}.get(person["sleeve"], 1.0)
-    top = {"loose": 1.0, "ease": 0.012, "hem": 0.0, "scoop": 0.015} if woman else {}
+    top = {"loose": 1.0, "ease": 0.012, "hem": 0.0, "scoop": 0.02}
+    top = top if woman else {"scoop": 0.008}
     out = [shirt(suit, sleeve=sleeve, **top)]
     if person["bottom"] in ("skirt", "dress"):
         length = 0.6 if person["bottom"] == "dress" else 0.5

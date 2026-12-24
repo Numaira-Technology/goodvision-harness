@@ -89,3 +89,25 @@ def test_only_trousers_have_a_hem_and_it_was_measured(rows):
 def test_the_same_seed_gives_the_same_people():
     one, two = (register.register(labels(80), people=200, seed=5) for _ in range(2))
     assert one == two
+
+
+def test_colours_come_from_people_with_the_same_tone_and_wrong_ones_are_dropped():
+    tones = ("dark", "light", "colour")
+    told = [r | {"top_tone": tones[i % 3]} for i, r in enumerate(labels())]
+    of = {
+        "dark": [0.02, 0.02, 0.03],
+        "light": [0.5, 0.5, 0.45],
+        "colour": [0.1, 0.2, 0.3],
+    }
+    seen = {
+        r["id"]: {"top": of.get(r["top_tone"]), "low": of.get(r["bottom_tone"])}
+        for r in told
+    }
+    odd = next(r["id"] for r in told if r["top_tone"] == "dark")
+    seen[odd]["top"] = [0.8, 0.8, 0.8]  # A white bag before a black shirt.
+    rows = register.register(told, None, 300, 0, seen)
+    for r in rows:
+        rgb = [float(x) for x in r["top_rgb"].split()]
+        assert rgb == pytest.approx(of[r["top_tone"]], rel=0.4)
+        if r["bottom"] == "dress":
+            assert r["low_rgb"] == r["top_rgb"]

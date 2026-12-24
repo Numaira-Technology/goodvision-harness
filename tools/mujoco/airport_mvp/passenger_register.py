@@ -370,6 +370,33 @@ HAIR = {
 SHOES = {"shoes02": 4, "shoes05": 4, "shoes06": 2, "shoes01": 2, "shoes04": 1}
 
 
+# Luminance that agrees with what the labeller called a garment. Anything else came off
+# a bag, an arm or a neighbour.
+TONES = {"dark": (0, 0.1), "colour": (0.012, 0.6), "light": (0.12, 1)}
+BLACK = 0.018  # Cameras crush black cloth to nothing; it reflects about this much.
+
+
+def paints(labels, colours):
+    """Measured linear RGB of shirts and lower garments, by (part, sex, tone)."""
+    out = defaultdict(list)
+    for r in labels:
+        for part, key in (("top", "top_tone"), ("low", "bottom_tone")):
+            rgb = (colours.get(r["id"]) or {}).get(part)
+            if rgb is None or r[key] not in TONES:
+                continue
+            low, high = TONES[r[key]]
+            if low <= float(np.dot(rgb, (0.2126, 0.7152, 0.0722))) <= high:
+                out[part, r.get("sex"), r[key]].append(np.maximum(rgb, BLACK))
+    return out
+
+
+def paint(rng, found, part, sex, tone):
+    """The colour of somebody of that sex and tone, a little washed or faded."""
+    some = found[part, sex, tone] or found[part, "mf".replace(sex, ""), tone]
+    rgb = some[rng.integers(len(some))] * np.exp(rng.normal(0, 0.08))
+    return " ".join(f"{x:.3f}" for x in np.clip(rgb, BLACK, 0.8))
+
+
 def looks(rng, person):
     """Names of MakeHuman's skin, hair and shoes."""
     sex, age = person["sex"], person["age"]
@@ -387,7 +414,7 @@ def looks(rng, person):
     }
 
 
-def register(labels, hems=None, people=3000, seed=0):
+def register(labels, hems=None, people=3000, seed=0, colours=None):
     rng = np.random.default_rng(seed)
     groups = pool(rng, max(4000, 6 * people))
     chosen = pick(rng, groups, weigh(groups), people)
@@ -397,6 +424,7 @@ def register(labels, hems=None, people=3000, seed=0):
     for who, hem in (hems or {}).items():
         if hem is not None and sex_of.get(who) in ("m", "f"):
             cuts[sex_of[who]].append(hem)
+    found = paints(labels, colours or {})
     for number, group in enumerate(chosen):
         size = len(group["people"])
         slowest = min(1.0 if a < 60 else 0.85 for _, a in group["people"])
@@ -415,7 +443,15 @@ def register(labels, hems=None, people=3000, seed=0):
             if person["bottom"] == "trousers" and cuts[person["sex"]]:
                 hem = rng.choice(cuts[person["sex"]]) + rng.normal(0, 0.015)
                 person["hem"] = round(float(np.clip(hem, 0.26, 0.66)), 2)
+            if person["bottom"] == "dress":
+                person["bottom_tone"] = person["top_tone"]
             person |= looks(rng, person)
+            if colours:
+                sex, tones = person["sex"], (person["top_tone"], person["bottom_tone"])
+                for part, tone in zip(("top", "low"), tones, strict=True):
+                    person[f"{part}_rgb"] = paint(rng, found, part, sex, tone)
+                if person["bottom"] == "dress":
+                    person["low_rgb"] = person["top_rgb"]
             rows.append(person)
     return rows
 
@@ -439,6 +475,7 @@ def main():
     parser.add_argument("labels", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--hems", type=Path)
+    parser.add_argument("--colours", type=Path)
     parser.add_argument("--people", type=int, default=3000)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
@@ -446,7 +483,8 @@ def main():
 
     labels = [json.loads(x) for x in args.labels.read_text().splitlines()]
     hems = json.loads(args.hems.read_text()) if args.hems else None
-    rows = register(travellers(labels), hems, args.people, args.seed)
+    colours = json.loads(args.colours.read_text()) if args.colours else None
+    rows = register(travellers(labels), hems, args.people, args.seed, colours)
     keys = [k for k in rows[0] if k not in ("age_band", "alone", "hem")] + ["hem"]
     with args.out.open("w", newline="") as file:
         table = csv.DictWriter(file, keys, extrasaction="ignore")

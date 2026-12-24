@@ -97,6 +97,7 @@ def person(row, kit, seconds, phase=0.0):
     uv, faces, seams = passenger_fitted.mesh(kit / "base.obj")
     inside = np.zeros(len(points), bool)
     inside[shapes.body] = True
+    whole = inside.copy()
     fitted = {}
     for key, folder in FITTED.items():
         if name := row.get(key, "high-poly" if key == "eyes" else ""):
@@ -105,12 +106,15 @@ def person(row, kit, seconds, phase=0.0):
             inside[model.hides] = False
     keep = [i for i, f in enumerate(faces) if inside[list(f)].all()]
     parts = {"skin": (points, rig.weights, [faces[i] for i in keep])}
+    # Cloth creeps into an open mesh and stays there, so it meets the whole body.
+    out["whole_f"], out["whole_n"] = flat([f for f in faces if whole[list(f)].all()])
     out["skin_uv"] = uv[np.concatenate([seams[i] for i in keep])]
     for key, model in fitted.items():
         piece = model.on(points, rig.weights)
         parts[key] = (piece.points, piece.weights, piece.faces)
         out[f"{key}_uv"] = model.uv[np.concatenate(model.seams)]
-        out[f"{key}_picture"] = str(model.texture)
+        if model.texture:
+            out[f"{key}_picture"] = str(model.texture.relative_to(kit))
     pieces = passenger_wardrobe.wear(shapes, points, rig.weights, row)
     for key, piece in zip(("top", "low"), pieces, strict=True):
         parts[key] = (piece.points, piece.weights, piece.faces)
@@ -215,8 +219,10 @@ def drape(source, dest):
     scene.render.fps, scene.frame_start = FPS, 1
     scene.frame_end = len(data["skin"])
     with tempfile.TemporaryDirectory() as folder:
-        body = animated("skin", data["skin"], faces_of(data, "skin"), folder)
-        collide(body)
+        collide(animated("body", data["skin"], faces_of(data, "whole"), folder))
+        if "shoes" in data:
+            shoes = animated("shoes", data["shoes"], faces_of(data, "shoes"), folder)
+            collide(shoes, 0.003, 2)
         for key, stiff in (("low", 15), ("top", 12)):
             piece = animated(key, data[key], faces_of(data, key), folder)
             cloth(piece, data[f"{key}_pin"], stiff)
@@ -229,7 +235,8 @@ def drape(source, dest):
     for key in ("skin", *FITTED, "low", "top"):
         if key in data:
             data[key] = data[key][settle:].astype(np.float32)
-    np.savez_compressed(dest, **data)
+    del data["whole_f"], data["whole_n"]
+    np.savez(dest, **data)
     print("DRAPED", dest, len(data["skin"]), "frames")
 
 
