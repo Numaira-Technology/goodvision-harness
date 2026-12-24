@@ -188,6 +188,8 @@ def in_front(index, depth, reach, *, gap=0.1):
     `gap` metres.
     """
     out = np.zeros(index.shape, bool)
+    if not (index == PERSON).any():
+        return out
     part = area(index == PERSON, reach)
     body = np.where(index[part] == PERSON, depth[part], np.inf)
     for axis in (0, 1):

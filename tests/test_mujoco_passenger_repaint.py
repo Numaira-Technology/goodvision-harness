@@ -363,6 +363,19 @@ def test_case_in_front_of_the_body_stays_rendered(tmp_path, monkeypatch):
     assert np.all(saved[0][12:28, 22:32] == 200)
 
 
+def test_a_frame_with_the_passenger_hidden_stays_rendered(tmp_path, monkeypatch):
+    colour = np.random.default_rng(0).integers(0, 255, (64, 64, 3)).astype(float)
+    index, saved = np.zeros((64, 64), int), []
+    inside = repaint["restore"].__globals__
+    monkeypatch.setitem(inside, "layers", lambda *_: (colour, index, index + 5.0))
+    monkeypatch.setitem(inside, "save_png", lambda _, image: saved.append(image))
+    mask = np.zeros((1, 64, 64), bool)
+    np.savez(tmp_path / "control.npz", mask=mask, windows=[[0, 0, 64, 64]])
+    np.savez(tmp_path / "painted.npz", frames=np.full((1, 64, 64, 3), 200, "u1"))
+    repaint["restore"](Path("frames"), tmp_path, tmp_path)
+    assert np.array_equal(saved[0], colour)
+
+
 def test_long_clip_is_painted_as_a_relay():
     assert repaint["relay"](65, 65) == [(0, 65)]
     assert repaint["relay"](129, 65) == [(0, 65), (64, 129)]
