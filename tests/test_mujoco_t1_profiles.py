@@ -3001,3 +3001,19 @@ def test_first_crossbands_in_axial_views():
             20 * run + 12.12975 * rise
         )
         assert row == pytest.approx(expected, abs=55)
+
+
+def test_outer_skylight_joint_over_the_island_head():
+    """F04 and F02 constrain the ceiling over the column row, not the free tips."""
+    court = importlib.import_module("timber_court")
+    hall = t1.SCENE.hall(random.Random(1))
+    t1.boat(hall)
+    parts = {o["name"]: o for o in hall.objects}
+    rim = court.recorded_rim(parts, False)
+    for side in (-1, 1):
+        assert rim(side * 75)[2] == pytest.approx(22.10, abs=0.003)
+        assert rim(side * 96)[2] == pytest.approx(23.25, abs=0.003)
+    # F04 (1664 x 936), first exposed stretch between the two foreground posts.
+    x, y, z = rim(-90)
+    depth = (x + 102.372) * 0.26125 + (y - 34.324) * 0.96527
+    assert 639.74 - 838.45 * (z - 1.799) / depth == pytest.approx(326, abs=24)

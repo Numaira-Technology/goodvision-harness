@@ -188,6 +188,9 @@ def _bearing_profile(x, rear, axis, length=125.0):
         # ceiling. Spread the change over two bays to avoid a second dip.
         ax = abs(x)
         target = 16.68 + 5.42 * smooth((ax - CENTRE_AXIS) / (72 - CENTRE_AXIS))
+        # F02 and F04 show more daylight above the outer check-in row.
+        # H11 constrains the level joint across the intervening bays.
+        target += 1.15 * smooth((ax - 75) / (96 - 75))
         z = target + (z - target) * smooth((ax - 96) / 18)
     return x, axis + (1 if rear else -1) * reach * scale, z
 
