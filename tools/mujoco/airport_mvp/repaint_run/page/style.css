@@ -1,0 +1,20 @@
+:root { --ink:#1c2429; --soft:#5c6a72; --line:#d5dcdf; --paper:#f4f6f6; --card:#fff; --mark:#0b6e75; }
+@media (prefers-color-scheme: dark) { :root { --ink:#e6ecee; --soft:#9aa8af; --line:#334046;
+  --paper:#12181b; --card:#1a2327; --mark:#57c3cb; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.6 system-ui,"PingFang SC",sans-serif; }
+main { max-width:1400px; margin:0 auto; padding:32px 20px 72px; }
+h1 { font-size:26px; margin:0 0 4px; } h2 { font-size:20px; margin:36px 0 10px; }
+p { margin:0 0 12px; color:var(--soft); max-width:70ch; }
+.bar { position:sticky; top:0; z-index:1; display:flex; flex-wrap:wrap; gap:10px; align-items:center;
+  padding:10px 0; background:var(--paper); }
+button { min-height:40px; padding:0 16px; border:1px solid var(--line); border-radius:6px;
+  background:var(--card); color:var(--ink); font:inherit; cursor:pointer; }
+button:focus-visible { outline:3px solid var(--mark); }
+#time { color:var(--soft); font-variant-numeric:tabular-nums; }
+.row { display:grid; gap:12px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+@media (max-width:760px) { .row { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+figure { margin:0; border:1px solid var(--line); border-radius:6px; overflow:hidden; background:var(--card); }
+video { display:block; width:100%; height:auto; }
+figcaption { padding:8px 10px 10px; font-weight:600; }
+figcaption span { display:block; font-weight:400; font-size:14px; color:var(--soft); }

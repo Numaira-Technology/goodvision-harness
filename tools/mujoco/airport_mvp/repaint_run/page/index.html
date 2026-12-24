@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10 秒场景</title><link rel="stylesheet" href="style.css"></head><body><main>
+<h1>10 秒场景：六位旅客，没有行李</h1>
+<div class="bar"><button id="play">暂停</button><button id="slow">四分之一速</button>
+<button id="back">上一帧</button><button id="next">下一帧</button><span id="time"></span></div>
+<h2>成片</h2>
+<figure><video src="media/scene.mp4" muted autoplay playsinline preload="auto" aria-label="机器狗视角"></video>
+<figcaption>机器狗视角<span>Wan 2.2 重绘人物，大厅是 Blender 渲染。双击可全屏。</span></figcaption></figure>
+<div class="row" style="margin-top:12px">
+<figure><video src="media/scene-camera.mp4" muted autoplay playsinline preload="auto" aria-label="同一段，加上相机的噪声、模糊和压缩"></video>
+<figcaption>同一段，加上相机的噪声、模糊和压缩<span>整幅画面一起处理</span></figcaption></figure>
+<figure><video src="media/scene-3d.mp4" muted autoplay playsinline preload="auto" aria-label="重绘之前的 3D 原片"></video>
+<figcaption>重绘之前的 3D 原片<span>动作和位置由它决定</span></figcaption></figure>
+</div>
+<h2>衣服上的光</h2><p>画面跟着人裁切放大。</p>
+<div class="row">
+<figure><video src="media/light-ada.mp4" muted autoplay playsinline preload="auto" aria-label="迎面走来"></video>
+<figcaption>迎面走来<span>左：模型画出来的。右：换成大厅的光。</span></figcaption></figure>
+<figure><video src="media/light-finn.mp4" muted autoplay playsinline preload="auto" aria-label="并排走近（右）"></video>
+<figcaption>并排走近（右）<span>左：模型画出来的。右：换成大厅的光。</span></figcaption></figure>
+<figure><video src="media/light-eve.mp4" muted autoplay playsinline preload="auto" aria-label="并排走近（左）"></video>
+<figcaption>并排走近（左）<span>左：模型画出来的。右：换成大厅的光。</span></figcaption></figure>
+<figure><video src="media/light-ben.mp4" muted autoplay playsinline preload="auto" aria-label="横穿"></video>
+<figcaption>横穿<span>左：模型画出来的。右：换成大厅的光。</span></figcaption></figure>
+<figure><video src="media/light-cleo.mp4" muted autoplay playsinline preload="auto" aria-label="背对着走远"></video>
+<figcaption>背对着走远<span>左：模型画出来的。右：换成大厅的光。</span></figcaption></figure>
+<figure><video src="media/light-dan.mp4" muted autoplay playsinline preload="auto" aria-label="停在自助机前"></video>
+<figcaption>停在自助机前<span>左：模型画出来的。右：换成大厅的光。</span></figcaption></figure>
+</div>
+</main><script src="script.js"></script></body></html>
