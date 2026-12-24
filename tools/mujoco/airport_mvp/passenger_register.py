@@ -312,7 +312,8 @@ def body(rng, sex, age):
 def tidy(row):
     """A label as the register needs it: every unseen thing is None."""
     out = {k: (None if row.get(k) == "unknown" else row.get(k)) for k in row}
-    out["age_band"] = {"old": "old", None: None}.get(out.get("age"), "adult")
+    # Most ages are unseen. Leaving those people out gave 20 % shorts instead of 15 %.
+    out["age_band"] = "old" if out.get("age") == "old" else "adult"
     party = out.get("party")
     out["alone"] = None if party is None else party == 1
     if out.get("bags") is not None:
@@ -470,6 +471,29 @@ def shares(rows):
     ]
 
 
+def as_labels(rows):
+    """The register's grown-ups as if they had been labelled in a video."""
+    return [
+        r | {"clip": "register-0", "hat": bool(r["hat"]), "bags": list(r["bags"])}
+        for r in rows
+        if band(r["age"]) != "child"
+    ]
+
+
+def against(labels, rows):
+    """Counted and register's share for everything a video shows: (name, counted,
+    half its interval, register's). Age and company come from published shares."""
+    from passenger_census import QUESTIONS, share
+
+    out = []
+    for name, yes in QUESTIONS.items():
+        if name not in ("明显是老人", "一个人走"):
+            told, got = share(labels, yes), share(as_labels(rows), yes)
+            if told and got:
+                out.append((name, told["share"], told["half"], got["share"]))
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("labels", type=Path)
@@ -484,7 +508,8 @@ def main():
     labels = [json.loads(x) for x in args.labels.read_text().splitlines()]
     hems = json.loads(args.hems.read_text()) if args.hems else None
     colours = json.loads(args.colours.read_text()) if args.colours else None
-    rows = register(travellers(labels), hems, args.people, args.seed, colours)
+    labels = travellers(labels)
+    rows = register(labels, hems, args.people, args.seed, colours)
     keys = [k for k in rows[0] if k not in ("age_band", "alone", "hem")] + ["hem"]
     with args.out.open("w", newline="") as file:
         table = csv.DictWriter(file, keys, extrasaction="ignore")
@@ -493,6 +518,9 @@ def main():
             table.writerow(r | {"bags": "+".join(r["bags"])})
     for name, share, got in shares(rows):
         print(f"{name:12} wanted {share:6.1%} got {got:6.1%}")
+    for name, share, half, got in against(labels, rows):
+        off = "  <-- off" if abs(got - share) > max(half or 0, 0.02) else ""
+        print(f"{name}: counted {share:.0%} ±{half or 0:.0%}, got {got:.0%}{off}")
 
 
 if __name__ == "__main__":

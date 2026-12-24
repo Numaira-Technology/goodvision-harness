@@ -156,7 +156,8 @@ def shirt(suit, sleeve=0.6, loose=1.05, ease=0.016, hem=-0.05, scoop=0.0):
     """
     v, joint = suit.points, suit.joint
     middle = joint["spine-2"][1] * np.array([0.0, 1.0, 0.0])
-    low = joint["l-upper-leg"][2] + hem
+    # Metres are meant for an adult; a shirt that is short on a child shows the belly.
+    low = joint["l-upper-leg"][2] + hem * min(1, joint["neck"][2] / 1.4)
     top = joint["neck"]
     chest = joint["spine-1"][2]
     moved, arms, keep = v.copy(), np.zeros(len(v), bool), np.ones(len(v), bool)
@@ -240,7 +241,7 @@ def wear(shapes, points, weights, person):
     woman = person["sex"] == "f" and float(person.get("age", 30)) > 12
     sleeve = {"none": 0.12, "short": 0.45 if woman else 0.62}.get(person["sleeve"], 1.0)
     top = {"loose": 1.0, "ease": 0.012, "hem": 0.0, "scoop": 0.02}
-    top = top if woman else {"scoop": 0.008}
+    top = top if woman else {"scoop": 0.016, "hem": -0.07}
     out = [shirt(suit, sleeve=sleeve, **top)]
     if person["bottom"] in ("skirt", "dress"):
         length = 0.6 if person["bottom"] == "dress" else 0.5

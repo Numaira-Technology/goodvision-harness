@@ -23,7 +23,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 
 FPS = 24
-SETTLE = 24  # Frames from the pose the clothes were cut in to the first of the walk.
+# Frames from the pose the clothes were cut in to the first of the walk. Arms that come
+# down faster than in a second and a half drag the sleeves and the shirt with them.
+SETTLE = 40
 STAND_S = 0.5
 FITTED = {"hair": "hair", "shoes": "clothes", "eyes": "eyes", "brows": "eyebrows"}
 WALKS = ("walk_slow_01", "walk_neutral_01", "walk_fast_01")
@@ -155,7 +157,7 @@ def animated(name, frames, faces, folder):
     return thing
 
 
-def collide(thing, outer=0.004, friction=8):
+def collide(thing, outer=0.004, friction=2):
     thing.modifiers.new("hit", "COLLISION")
     hit = thing.collision
     hit.thickness_outer, hit.thickness_inner = outer, 0.02
@@ -231,7 +233,7 @@ def drape(source, dest):
             bpy.data.objects.remove(piece)
             if key == "low":
                 under = animated("under", data[key], faces, folder)
-                collide(under, 0.003, 5)
+                collide(under, 0.003, 2)
     for key in ("skin", *FITTED, "low", "top"):
         if key in data:
             data[key] = data[key][settle:].astype(np.float32)

@@ -111,3 +111,17 @@ def test_colours_come_from_people_with_the_same_tone_and_wrong_ones_are_dropped(
         assert rgb == pytest.approx(of[r["top_tone"]], rel=0.4)
         if r["bottom"] == "dress":
             assert r["low_rgb"] == r["top_rgb"]
+
+
+def test_people_whose_age_was_not_seen_count_as_well():
+    """The young ones all wear shorts, and the rest is what was counted, too."""
+    told = [
+        r
+        | {"clip": f"{i % 20:02d}-0m00", "sex": "m", "bags": [], "hat": False}
+        | ({"bottom": "shorts"} if i % 5 == 0 else {"bottom": "trousers"})
+        | {"age": "young" if i % 5 == 0 else "unknown"}
+        for i, r in enumerate(labels())
+    ]
+    rows = register.register(told, None, 3000, 0)
+    found = {name: (told, got) for name, told, _, got in register.against(told, rows)}
+    assert found["短裤"][1] == pytest.approx(found["短裤"][0], abs=0.03)
