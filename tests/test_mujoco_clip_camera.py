@@ -110,3 +110,13 @@ def test_a_camera_from_the_next_frame_is_caught():
     index = np.zeros(depth.shape)
     assert passenger_clip.floor_gap(index, depth, now) < 1e-6
     assert passenger_clip.floor_gap(index, depth, then) > 0.002
+
+
+def test_the_wider_view_adds_half_a_picture_around_the_same_one():
+    eye, target = (0.0, 0.0, 0.65), (0.4, 5.0, 1.2)
+    view = clip_camera.look_at(eye, target, 60.0, (1280, 720))
+    points = np.array([[0.5, 4.0, 1.0], [-3.0, 4.0, 1.7], [0.2, 9.0, 0.0]])
+    near, far = view.project(points), view.wider().project(points)
+    assert view.wider().size == (2560, 1440)
+    assert np.allclose(far[:, :2] - near[:, :2], (640, 360))
+    assert np.allclose(far[:, 2], near[:, 2])

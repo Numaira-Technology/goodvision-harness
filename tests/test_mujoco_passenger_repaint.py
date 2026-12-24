@@ -441,3 +441,18 @@ def test_softening_takes_fine_contrast_and_leaves_the_rest():
 def test_peak_memory_is_in_bytes_on_every_system():
     held = np.ones(200_000_000, np.uint8)
     assert held.nbytes < repaint["peak_memory"]() < 64e9
+
+
+def test_a_sleeve_at_the_pictures_edge_is_not_drawn_out_into_a_wall():
+    """The last pixels of the picture were repeated beyond it, body and all."""
+    frame, sleeve = np.full((40, 60, 3), 90.0), np.zeros((40, 60), np.float32)
+    frame[10:20, :12], sleeve[10:20, :12] = (200, 0, 0), 1
+    window, size = np.array([-30.0, 0.0, 30.0, 40.0]), (60, 40)
+    outside = repaint["beyond"](window, (60, 40), size)
+    assert outside[:, :30].all() and not outside[:, 30:].any()
+    video = repaint["resample"](frame, window, size)
+    body = repaint["resample"](sleeve, window, size) > 0.5
+    assert video[15, 5, 0] == 200
+    out = repaint["hall_only"](video, body, outside)
+    assert np.allclose(out[:, :30], 90)
+    assert np.array_equal(out[:, 30:], video[:, 30:])

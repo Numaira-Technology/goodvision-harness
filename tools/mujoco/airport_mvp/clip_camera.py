@@ -35,6 +35,13 @@ class Camera(NamedTuple):
             [w / 2 + self.focal * x / z, h / 2 + self.focal * y / z, z], axis=1
         )
 
+    def wider(self):
+        """The same view, with half a picture more on every side."""
+        tall = 2 * math.tan(math.radians(self.fovy) / 2)
+        w, h = self.size
+        fovy = math.degrees(2 * math.atan(tall))
+        return self._replace(fovy=fovy, size=(2 * w, 2 * h))
+
     def rays(self):
         """Per pixel, the step in metres for one metre of depth."""
         w, h = self.size

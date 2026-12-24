@@ -29,7 +29,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from passenger_reflection import blur, linear
-from passenger_repaint import backdrop, glide
+from passenger_repaint import backdrop, beyond, glide
 from passenger_tone import LUMA
 
 VIEW = "view.json"
@@ -200,7 +200,9 @@ def relight(frames, work, out, target, who, strength):
         with np.load(out / "matte.npz") as found:
             cut, sharp = found["matte"], set(found["frames"].tolist())
     reflects = REFLECTS[who.partition(":")[0]]
-    falls = steadied(lights, bodies[:, ::2, ::2], data["windows"])
+    # Nobody rendered the light beyond the picture's edge.
+    known = [~beyond(at, joints["size"], (w, h)) for at in data["windows"]]
+    falls = steadied(lights, (bodies & known)[:, ::2, ::2], data["windows"])
 
     def lit(i):
         body = bodies[i]

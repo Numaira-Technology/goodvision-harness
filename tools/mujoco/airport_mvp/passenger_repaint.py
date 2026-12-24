@@ -45,6 +45,7 @@ LIGHT = ("Diffuse Direct", "Diffuse Indirect", "Light")
 # halo of wool. The seam must fade out inside this band, or the old passenger
 # shows through.
 SPREAD, FEATHER = 6, 5
+AROUND = "around"  # Folder of a clip with bodies and depths of the wider view.
 PROMPT = (
     "Documentary video from a low camera in a modern airport departure hall. "
     "{look}, {action}. Natural skin, flat even light, muted colours, worn fabric "
@@ -382,18 +383,48 @@ def extent(index, points):
     return (*corners.min(0), *corners.max(0))
 
 
-def layers(folder, i):
+def passes(path):
+    """Object index and depth of a rendered frame."""
     import OpenImageIO as oiio
 
-    path = str(folder / f"{i:04d}.exr")
-    found = {}
+    path, found = str(path), {}
     for part in range(oiio.ImageBuf(path).nsubimages):
         image = oiio.ImageBuf(path, part, 0)
         for k, name in enumerate(image.spec().channelnames):
             if name.endswith(("Depth.Z", "Object Index.X")):
                 found[name.split(".")[-2]] = image.get_pixels(oiio.FLOAT)[..., k]
+    return np.round(found["Object Index"]), found["Depth"]
+
+
+def layers(folder, i):
+    import OpenImageIO as oiio
+
     colour = oiio.ImageBuf(str(folder / f"{i:04d}.png")).get_pixels(oiio.UINT8)
-    return colour[..., :3], np.round(found["Object Index"]), found["Depth"]
+    return colour[..., :3], *passes(folder / f"{i:04d}.exr")
+
+
+def beyond(window, frame, size):
+    """Pixels of a crop, `size` wide and tall, that lie outside the frame."""
+    out = []
+    for low, high, end, n in zip(window[:2], window[2:], frame, size, strict=True):
+        at = low + (np.arange(n) + 0.5) * (high - low) / n
+        out.append((at < 0) | (at > end))
+    return out[1][:, None] | out[0][None]
+
+
+def hall_only(image, body, outside):
+    """Fill what lies beyond the frame with the hall's colours, row by row.
+
+    resample() repeats the frame's last pixel there. Where that pixel was her sleeve,
+    the model saw a red wall and painted a second hand in front of it.
+    """
+    known = ~(body | outside)
+    if not known.any():
+        return image
+    count = known.sum(axis=1, keepdims=True)
+    rows = (image * known[..., None]).sum(axis=1) / np.maximum(count, 1)
+    rows = np.where(count > 0, rows, image[known].mean(axis=0))
+    return np.where((outside & body)[..., None], rows[:, None], image)
 
 
 def light_on(folder, i):
@@ -453,10 +484,18 @@ def prepare(frames, work, spread, height):
         (colour, index, z), window = shots[i], windows[i]
         hers = (index == PERSON).astype(np.float32)
         body = resample(hers, window, size) > 0.5
+        video = resample(colour, window, size)
         near = np.zeros(size[::-1])
+        view = window
+        if (frames / AROUND / f"{i:04d}.exr").is_file():
+            outside = beyond(window, (w, h), size)
+            video = hall_only(video, body, outside)
+            index, z = (np.pad(v, 1) for v in passes(frames / AROUND / f"{i:04d}.exr"))
+            view = window + np.array([w, h, w, h]) / 2 + 1
+            body = resample((index == PERSON).astype(np.float32), view, size) > 0.5
         if body.any():
             far = float(z[index == PERSON].max())
-            z = resample(np.where(index == PERSON, z, far), window, size)
+            z = resample(np.where(index == PERSON, z, far), view, size)
             near = near_depth(z, body) * body * 255
         scale = np.array(
             [size[0] / (window[2] - window[0]), size[1] / (window[3] - window[1])]
@@ -465,7 +504,7 @@ def prepare(frames, work, spread, height):
             k: (*((v[:2] - window[:2]) * scale), v[2]) for k, v in named[i].items()
         }
         out = {
-            "video": resample(colour, window, size).round().astype("u1"),
+            "video": video.round().astype("u1"),
             # The case stays rendered, but her hand must be free to close on it.
             "mask": grow(body, round(spread * zoom)),
             "depth": near.round().astype("u1"),
@@ -711,6 +750,7 @@ def paint(
     reference,
     shift,
     longest,
+    keep,
 ):
     import os
     import time
@@ -725,7 +765,13 @@ def paint(
 
     same_words(work / "prompt.safetensors", who)
     video, mask = control_image(np.load(work / "control.npz"), control, count)
-    parts = relay(len(video), longest)
+    parts, done = relay(len(video), longest), []
+    if keep:
+        parts = [part for part in parts if part[0] >= keep]
+        if not parts or parts[0][0] != keep:
+            raise SystemExit(f"No part of this clip starts on frame {keep}")
+        with np.load(out / "painted.npz") as before:
+            done = [*before["frames"][: keep + 1]]
     device = "cuda" if torch.cuda.is_available() else "mps"
     if device == "cuda":
         # The scheduler solves a small system from step three on. cuSOLVER needs
@@ -734,7 +780,6 @@ def paint(
     pipe = load_painter(model, weights, config, lora, shift, device)
     words = load_file(work / "prompt.safetensors")
     start = time.time()
-    done = []
     for first, last in parts:
         seen, free = video[first:last].copy(), mask[first:last].copy()
         if done:
@@ -847,6 +892,9 @@ def main():
             command.add_argument("--steps", type=int, default=4)
             command.add_argument("--count", type=int, help="Stop early, to preview")
             command.add_argument("--longest", type=int, default=65)
+            command.add_argument(
+                "--keep", type=int, default=0, help="Paint OUT again from this frame on"
+            )
             command.add_argument("--seed", type=int, default=7)
             command.add_argument("--strength", type=float, default=1.0)
             command.add_argument("--guidance", type=float, default=1.0)

@@ -1,7 +1,7 @@
 """Which pixels of a clip belong to whom, and one passenger's clip out of a group.
 
     BLENDER_PYTHON -I passenger_index.py GROUP NUMBER ALONE [--over PAINTED] \
-        [--frames 0 137]
+        [--frames 0 137] [--around WIDER]
 
 Passenger n has object index 2n - 1 and the case 2n, so every case has an owner.
 The repaint knows one passenger, 1 with case 2. ALONE gets such a clip: the others
@@ -68,11 +68,11 @@ def renumbered(path, first, last):
     return data | {"frames": {f"{i:04d}": f for i, f in enumerate(frames)}}
 
 
-def extract(group, passenger, out, over, frames):
+def extract(group, passenger, out, over, frames, around):
     from passenger_light import VIEW
-    from passenger_repaint import layers, light_on
+    from passenger_repaint import AROUND, layers, light_on, passes
 
-    out.mkdir(parents=True, exist_ok=True)
+    (out / AROUND if around else out).mkdir(parents=True, exist_ok=True)
     first, last = frames or (0, len(list(group.glob("*.exr"))))
     person, _ = numbers(passenger)
 
@@ -85,6 +85,9 @@ def extract(group, passenger, out, over, frames):
         name = f"{i - first:04d}"
         save_layers(out / f"{name}.exr", alone(index, passenger), depth, light)
         shutil.copy((over or group) / f"{i:04d}.png", out / f"{name}.png")
+        if around and (around / f"{i:04d}.exr").is_file():
+            index, depth = passes(around / f"{i:04d}.exr")
+            save_layers(out / AROUND / f"{name}.exr", alone(index, passenger), depth)
 
     with ThreadPoolExecutor(6) as pool:
         list(pool.map(one, range(first, last)))
@@ -105,6 +108,9 @@ def main():
     parser.add_argument("passenger", type=int)
     parser.add_argument("out", type=Path)
     parser.add_argument("--over", type=Path, help="Frames with the others repainted")
+    parser.add_argument(
+        "--around", type=Path, help="Folder of passenger_scene surround"
+    )
     parser.add_argument("--frames", type=int, nargs=2, metavar=("FIRST", "END"))
     extract(**vars(parser.parse_args()))
 

@@ -17,6 +17,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 from itertools import combinations, pairwise
 from pathlib import Path
 from typing import NamedTuple
@@ -28,6 +29,7 @@ import clip_camera
 import passenger_index
 import tow_motion as tow
 from camera_track import trace_poses
+from passenger_repaint import passes
 from passenger_tow import Actor, apart, tread
 from passenger_walk import FPS, save_joints, set_camera, shoot, split
 
@@ -335,6 +337,34 @@ def plan(walkers, cameras, out):
     return not bad
 
 
+def surround(walkers, cameras, out, frames):
+    """Bodies and depths of the wider view, for whoever is half out of the picture.
+
+    passenger_repaint.py needs to know where the rest of them is.
+    """
+    import bpy
+    from passenger_queue import setup_gpu
+
+    out.mkdir(parents=True, exist_ok=True)
+    scene = setup_gpu(1)
+    scene.cycles.use_denoising = False
+    scene.cycles.max_bounces = 0
+    with tempfile.TemporaryDirectory(dir=out) as raw:
+        for i in frames:
+            set_camera(scene, cameras[i].wider())
+            layer = scene.view_layers[0]
+            layer.use_pass_diffuse_direct = layer.use_pass_diffuse_indirect = False
+            for walker in walkers:
+                walker.pose(i)
+            settings = scene.render.image_settings
+            settings.media_type = "MULTI_LAYER_IMAGE"
+            settings.file_format = "OPEN_EXR_MULTILAYER"
+            scene.render.filepath = str(Path(raw) / "all.exr")
+            bpy.ops.render.render(write_still=True)
+            index, depth = passes(Path(raw) / "all.exr")
+            passenger_index.save_layers(out / f"{i:04d}.exr", index, depth)
+
+
 def film(walkers, cameras, out, samples, frames):
     from passenger_light import save_view
     from passenger_queue import setup_gpu
@@ -366,12 +396,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("walk").add_argument("name", choices=CAST)
-    for name in ("plan", "film"):
+    for name in ("plan", "film", "surround"):
         command = commands.add_parser(name)
         command.add_argument("trace", type=Path)
         command.add_argument("--out", type=Path, required=True)
         if name == "film":
             command.add_argument("--samples", type=int, default=12)
+        if name != "plan":
             command.add_argument("--frames", type=int, nargs="*", default=range(FRAMES))
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     clips = np.load(WORK / "clips.npz")
@@ -391,6 +422,8 @@ def main():
     if args.command == "plan":
         if not plan(walkers, cameras, args.out.resolve()):
             raise SystemExit(1)
+    elif args.command == "surround":
+        surround(walkers, cameras, args.out.resolve(), args.frames)
     else:
         film(walkers, cameras, args.out.resolve(), args.samples, args.frames)
 
