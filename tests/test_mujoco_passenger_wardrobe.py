@@ -118,6 +118,8 @@ def test_sleeves_end_where_the_register_says(shapes, size, sleeve, reach):
     sleeves = np.linalg.norm(top.points - bone, axis=1) < 0.09
     sleeves &= top.points[:, 2] > np.interp(t, [0, 1, 2], [p[2] for p in arm]) - 0.09
     assert reach[0] < t[sleeves].max() < reach[1]
+    cuff = sleeves & (t > t[sleeves].max() - 0.03)
+    assert (top.pin[cuff].min() > 0.9) == (sleeve == "long")
 
 
 @needs_shapes

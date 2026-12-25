@@ -417,7 +417,10 @@ def looks(rng, person):
     """Names of MakeHuman's skin, hair and shoes."""
     sex, age = person["sex"], person["age"]
 
-    hair = HAIR[sex].get(person["hair_style"]) or HAIR[sex]["short"]
+    style = person["hair_style"]
+    if style == "bald" and age < 35:
+        style = "short"
+    hair = HAIR[sex].get(style) or HAIR[sex]["short"]
     made = person["shoe_kind"], person["shoe_tone"]
     skin = "young" if age < 36 else "middleage" if age < 62 else "old"
     return {

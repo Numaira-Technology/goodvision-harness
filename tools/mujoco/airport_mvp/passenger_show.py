@@ -1,7 +1,7 @@
 """Render draped travellers side by side in an empty room, to look at them.
 
     blender -b --python passenger_show.py -- REGISTER.csv KIT OUT.png DRAPED.npz...
-        [--frame 20] [--size 1800x760] [--far 9.6]
+        [--frame 20] [--size 1800x760] [--far 9.6] [--turn 0]
 
 DRAPED.npz comes from `passenger_drape.py`, named after the row: d716.npz is id 716.
 The camera is as low as the robot dog's.
@@ -21,6 +21,7 @@ EYE = 0.65
 # MakeHuman's old skins are painted orange beside its younger ones. Linear RGB.
 SKIN = {"old_asian_male": (1.15, 1.48, 1.82), "old_asian_female": (1.1, 1.3, 1.45)}
 PARTS = ("skin", "hair", "shoes", "eyes", "brows", "low", "top")
+CLOTH = ("top", "low")
 
 
 def person(path):
@@ -67,25 +68,30 @@ def dressed(part, data, row, kit):
         return made
     if part == "eyes":
         return material(part, kit / "eyes/materials/brown_eye.png", rough=0.15)
-    if part in ("top", "low"):
+    if part in CLOTH:
         rgb = [float(x) for x in row[f"{part}_rgb"].split()]
         return material(part, colour=rgb, rough=0.9)
+    if f"{part}_rgb" in data:
+        return material(part, colour=data[f"{part}_rgb"].tolist(), rough=0.6)
     picture = kit / str(data[f"{part}_picture"])
     return material(part, picture, rough=0.6, holes=part != "shoes")
 
 
-def stand(data, row, kit, x, frame):
+def stand(data, row, kit, x, frame, turn=0.0):
     import bpy
 
     frame = min(frame, len(data["skin"]) - 1)
     middle = data["skin"][frame].mean(0)
-    away = np.array([x - middle[0], -middle[1], 0])
-    for part in PARTS:
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    around = np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]])
+    middle[2] = 0
+    for part in (*PARTS, *(k.removesuffix("_rgb") for k in data if k.endswith("_rgb"))):
         if part not in data:
             continue
         mesh = bpy.data.meshes.new(part)
         faces = split(data[f"{part}_f"], data[f"{part}_n"])
-        mesh.from_pydata((data[part][frame] + away).tolist(), [], faces)
+        points = (data[part][frame] - middle) @ around + [x, 0, 0]
+        mesh.from_pydata(points.tolist(), [], faces)
         mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
         if f"{part}_uv" in data:
             layer = mesh.uv_layers.new(name="uv")
@@ -93,7 +99,7 @@ def stand(data, row, kit, x, frame):
         mesh.materials.append(dressed(part, data, row, kit))
         thing = bpy.data.objects.new(part, mesh)
         bpy.context.scene.collection.objects.link(thing)
-        if part in ("top", "low"):
+        if part in CLOTH:
             finer = thing.modifiers.new("finer", "SUBSURF")
             finer.levels = finer.render_levels = 1
             thick = thing.modifiers.new("thick", "SOLIDIFY")
@@ -137,6 +143,7 @@ def main():
     parser.add_argument("--frame", type=int, default=20)
     parser.add_argument("--size", default="1800x760")
     parser.add_argument("--far", type=float, default=9.6)
+    parser.add_argument("--turn", type=float, default=0.0, help="degrees")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     with args.register.open(newline="") as file:
         rows = {r["id"]: r for r in csv.DictReader(file)}
@@ -145,7 +152,7 @@ def main():
     for i, path in enumerate(args.draped):
         x = (i - (len(args.draped) - 1) / 2) * APART
         with np.load(path, allow_pickle=False) as data:
-            stand(dict(data), rows[person(path)], args.kit, x, args.frame)
+            stand(dict(data), rows[person(path)], args.kit, x, args.frame, args.turn)
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.samples, scene.cycles.use_denoising = 48, True

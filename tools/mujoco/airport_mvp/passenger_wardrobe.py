@@ -169,7 +169,7 @@ def shirt(suit, sleeve=0.6, loose=1.05, ease=0.016, hem=-0.05, scoop=0.0):
     top = joint["neck"]
     chest = joint["spine-1"][2]
     moved, arms, keep = v.copy(), np.zeros(len(v), bool), np.ones(len(v), bool)
-    cuts = []
+    cuts, arms_of = [], []
     for side in "lr":
         shoulder, elbow = joint[f"{side}-shoulder"], joint[f"{side}-elbow"]
         hand = joint[f"{side}-hand"]
@@ -190,6 +190,11 @@ def shirt(suit, sleeve=0.6, loose=1.05, ease=0.016, hem=-0.05, scoop=0.0):
             far = np.linalg.norm(points - bone, axis=1)
             return (t > 0.2) & (far < 0.105 + 0.05 * np.clip(t - 0.8, 0, None))
 
+        def reached(points, near=around, a=shoulder, b=elbow, c=hand):
+            """How far down this arm each point is, 0 for those not on it."""
+            return np.where(near(points), down_the_arm(points, a, b, c)[0], 0)
+
+        arms_of.append(reached)
         start, bone = (
             (elbow, hand - elbow) if sleeve > 1 else (shoulder, elbow - shoulder)
         )
@@ -230,7 +235,12 @@ def shirt(suit, sleeve=0.6, loose=1.05, ease=0.016, hem=-0.05, scoop=0.0):
 
     piece.trim(-beyond(piece.points), lambda p: p[:, 2] > top[2] - 0.14)
     high = piece.points[:, 2] > top[2] - 0.09 - 2 * scoop
-    return piece.held(np.where(high, beyond(piece.points) / BAND, 1))
+    reach = np.where(high, beyond(piece.points) / BAND, 1)
+    if sleeve > 1.5:  # Without a cuff that grips, friction pushes the sleeve up.
+        for reached in arms_of:
+            down = reached(piece.points)
+            reach = np.minimum(reach, np.where(down > 0, (sleeve - down) / 0.12, 1))
+    return piece.held(reach)
 
 
 def skirt(shapes, points, weights, length=0.55, flare=1.1, rise=0.03):

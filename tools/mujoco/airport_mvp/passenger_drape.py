@@ -28,6 +28,7 @@ FPS = 24
 SETTLE = 40
 STAND_S = 0.5
 FITTED = {"hair": "hair", "shoes": "clothes", "eyes": "eyes", "brows": "eyebrows"}
+MOVING = ("skin", *FITTED, "low", "top")
 WALKS = ("walk_slow_01", "walk_neutral_01", "walk_fast_01")
 
 
@@ -79,6 +80,7 @@ def faces_of(data, key):
 
 def person(row, kit, seconds, phase=0.0):
     """Everything a renderer needs of one traveller, as arrays."""
+    import passenger_bags
     import passenger_body
     import passenger_fitted
     import passenger_rig
@@ -121,6 +123,8 @@ def person(row, kit, seconds, phase=0.0):
     for key, piece in zip(("top", "low"), pieces, strict=True):
         parts[key] = (piece.points, piece.weights, piece.faces)
         out[f"{key}_pin"] = piece.pin
+    joint = passenger_wardrobe.Suit(shapes, points, rig.weights).joint
+    bags = passenger_bags.worn(row, joint, pieces[0])
     # Shoes lift their wearer by the thickness of the sole.
     sole = -min(0.0, parts["shoes"][0][:, 2].min()) if "shoes" in parts else 0.0
     for key, (at, weights, some) in parts.items():
@@ -128,6 +132,18 @@ def person(row, kit, seconds, phase=0.0):
         moved[..., 2] += sole
         out[key] = moved
         out[f"{key}_f"], out[f"{key}_n"] = flat(some)
+    lift = np.array([0, 0, sole])
+    for i, bag in enumerate(bags):
+        ends = [strap.ends for strap in bag.straps]
+        held = passenger_bags.carried(bag, body, turn, head, [bag.points, *ends])
+        out[f"bag{i}"] = held[0] + lift
+        out[f"bag{i}_f"], out[f"bag{i}_n"] = flat(bag.faces)
+        out[f"bag{i}_rgb"] = np.array(bag.colour)
+        for j, (strap, end) in enumerate(zip(bag.straps, held[1:], strict=True)):
+            name = f"strap{i}{j}"
+            out[f"{name}_rgb"], out[f"{name}_wide"] = out[f"bag{i}_rgb"], strap.width
+            out[f"{name}_rows"], out[f"{name}_share"] = strap.rows, strap.share
+            out[f"{name}_ends"] = end + lift
     return out
 
 
@@ -207,6 +223,20 @@ def played(thing):
     return np.array(frames), [list(p.vertices) for p in mesh.polygons]
 
 
+def strapped(data):
+    """Lay the straps over the solved shirt."""
+    import passenger_bags
+
+    for name in [k.removesuffix("_rows") for k in data if k.endswith("_rows")]:
+        rows, share, ends, wide = (
+            data.pop(f"{name}_{k}") for k in ("rows", "share", "ends", "wide")
+        )
+        strap = passenger_bags.Strap(rows, share, ends, float(wide))
+        # Subdividing keeps the shirt's own vertices in front.
+        data[name], faces = passenger_bags.follow(strap, data["top"], ends)
+        data[f"{name}_f"], data[f"{name}_n"] = flat(faces)
+
+
 def drape(source, dest):
     """Run in Blender: solve the garments and drop the frames of settling."""
     import tempfile
@@ -234,9 +264,10 @@ def drape(source, dest):
             if key == "low":
                 under = animated("under", data[key], faces, folder)
                 collide(under, 0.003, 2)
-    for key in ("skin", *FITTED, "low", "top"):
-        if key in data:
-            data[key] = data[key][settle:].astype(np.float32)
+    strapped(data)
+    for key, value in data.items():
+        if key in MOVING or (key.startswith(("bag", "strap")) and value.ndim == 3):
+            data[key] = value[settle:].astype(np.float32)
     del data["whole_f"], data["whole_n"]
     np.savez(dest, **data)
     print("DRAPED", dest, len(data["skin"]), "frames")
