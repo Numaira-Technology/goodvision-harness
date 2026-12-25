@@ -15,11 +15,12 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-FPS = 16
+FPS = 16  # Unless the plan has its own.
 VIEW, MAP = (900, 506), 380  # Pixels: the film, and the width of the map.
 MARGIN_M, SIDE = 1.5, 10
 FONT = "/System/Library/Fonts/STHeiti Medium.ttc"
 INKS = "#e0559a #2f6fed #c0392b #444444 #8e44ad #1e9e63 #b9770e #117a8b".split()
+INKS += ["#7a5230", "#5b7f00"]
 PAPER, HALL, SIGHT, ROBOT = "#f7f6f3", "#cfcac0", "#e9eef4", "#22303c"
 # Half as wide as far, for the Go1's 121 degrees across.
 SPREAD, SIGHT_M = 1.78, 14
@@ -76,6 +77,7 @@ def settle(spot, size, taken, room):
 def draw(plan, i, size, font):
     """The map at one film frame."""
     paths, eyes = np.array(plan["paths"]), np.array(plan["eyes"])
+    seconds = i / plan.get("fps", FPS)
     ground = Ground(np.concatenate([*paths, eyes]), size)
     text = ImageFont.truetype(font, 12)
     sheet = Image.new("RGB", size, PAPER)
@@ -97,7 +99,7 @@ def draw(plan, i, size, font):
     pen.line([ground(p) for p in eyes[: i + 1]] * (i > 0), fill="#7a8794", width=2)
 
     spots = [ground(eye), *(ground(path[i]) for path in paths)]
-    words = [ROBOT_NAME, *(told(tells, i / FPS) for tells in plan["tells"])]
+    words = [ROBOT_NAME, *(told(tells, seconds) for tells in plan["tells"])]
     taken = [(x - 6, y - 6, x + 6, y + 6) for x, y in spots]
     # Words must stay off the ways already walked, too.
     walked = np.concatenate([line[: i + 1 : 3] for line in (*paths, eyes)])
@@ -109,7 +111,7 @@ def draw(plan, i, size, font):
         corner = settle((x, y), wide, taken, size)
         pen.text(corner, label, font=text, fill=ink)
         taken.append((*corner, corner[0] + wide[0], corner[1] + wide[1]))
-    pen.text((10, 8), f"俯视图 {i / FPS:.1f} 秒", font=text, fill=ROBOT)
+    pen.text((10, 8), f"俯视图 {seconds:.1f} 秒", font=text, fill=ROBOT)
     return sheet
 
 
@@ -138,7 +140,18 @@ def main():
         )
     size = f"{VIEW[0] + MAP}x{VIEW[1]}"
     command = [args.ffmpeg, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24"]
-    command += ["-s", size, "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-crf", "17"]
+    command += [
+        "-s",
+        size,
+        "-r",
+        str(plan.get("fps", FPS)),
+        "-i",
+        "-",
+        "-c:v",
+        "libx264",
+        "-crf",
+        "17",
+    ]
     command += ["-pix_fmt", "yuv420p", "-movflags", "+faststart", str(args.out)]
     with subprocess.Popen(command, stdin=subprocess.PIPE) as film:
         for i, frame in enumerate(frames):

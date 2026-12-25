@@ -120,16 +120,16 @@ FLARE = 0.25
 ASIDE = 0.05  # Metres that a case nobody holds stands further off.
 
 
-def solve(body, take, heading, thing, sole, rng):
+def solve(body, take, heading, thing, sole, rng, gaze=0.0):
     """`tow.solve` with what is rolled, plus `reach`, `frame` and `gear`.
 
     `gear` is the case or cart at its true height; `axle` and `frame` place it on the
     real floor, for a body that `sole` lifts.
     """
     if thing is None:
-        return tow.solve(body, take, heading, None)
+        return tow.solve(body, take, heading, None, gaze=gaze)
     gear, reach = measure_of(body, thing, sole)
-    out = tow.solve(body, take, heading, gear, flare=FLARE)
+    out = tow.solve(body, take, heading, gear, flare=FLARE, gaze=gaze)
     true = gear._replace(along=gear.along + sole)
     if thing.how == "pulled":
         # Towing it again by the lifted hand leans it as much as that needs.
@@ -137,7 +137,7 @@ def solve(body, take, heading, thing, sole, rng):
         track = tow.tow(grip, heading, true)
         out |= dict(zip(("axle", "case_yaw", "tilt", "rolled"), track, strict=True))
     if thing.how == "beside":
-        free = tow.solve(body, take, heading, None)
+        free = tow.solve(body, take, heading, None, gaze=gaze)
         right = -np.array([math.cos(heading[0]), math.sin(heading[0]), 0])
         still = dict(axle=out["axle"][:1] + ASIDE * right, tilt=out["tilt"][:1])
         still["case_yaw"] = out["case_yaw"][:1] + rng.uniform(-0.15, 0.15)

@@ -106,59 +106,69 @@ def dressed(part, data, row, kit):
     return material(part, picture, tint, rough=0.6, holes=part != "shoes")
 
 
-def roll(data, frame, cases, around, shift):
-    """Put the cases of a draped file next to their traveller."""
-    import passenger_luggage
-    from luggage_spec import SPECS
+class Figure:
+    """A draped traveller with their case, posed by frame of the file."""
 
-    names = [k.removesuffix("_tint") for k in data if k.endswith("_tint")]
-    for key in names:
-        name, reach = str(data[f"{key}_name"]), float(data[f"{key}_reach"])
-        # A handle that is pushed in ends just above the case.
-        pulled = reach or SPECS[name].size[2] + 0.012
-        tint = data[f"{key}_tint"].tolist()
-        case = passenger_luggage.Rolling(name, pulled, cases, tint)
-        at = data[f"{key}_at"][frame] @ around + shift
-        case.place(around.T @ data[f"{key}_frame"][frame], at)
-        if f"{key}_rolled" in data:
-            steer = data.get(f"{key}_castor")
-            steer = () if steer is None else steer[frame]
-            rolled = data[f"{key}_rolled"][frame]
-            case.roll(rolled if len(rolled) > 1 else rolled[0], steer)
+    def __init__(self, data, row, kit, cases=None):
+        import bpy
+        import passenger_luggage
+        from luggage_spec import SPECS
+
+        self.data, self.meshes, self.cases = data, {}, {}
+        coloured = [k.removesuffix("_rgb") for k in data if k.endswith("_rgb")]
+        for part in [p for p in (*PARTS, *coloured) if p in data]:
+            mesh = bpy.data.meshes.new(part)
+            faces = split(data[f"{part}_f"], data[f"{part}_n"])
+            mesh.from_pydata(data[part][0].tolist(), [], faces)
+            mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
+            if f"{part}_uv" in data:
+                layer, uv = mesh.uv_layers.new(name="uv"), data[f"{part}_uv"]
+                layer.data.foreach_set("uv", uv.astype(np.float32).ravel())
+            mesh.materials.append(dressed(part, data, row, kit))
+            thing = bpy.data.objects.new(part, mesh)
+            bpy.context.scene.collection.objects.link(thing)
+            self.meshes[part] = mesh
+            if part in CLOTH:
+                finer = thing.modifiers.new("finer", "SUBSURF")
+                finer.levels = finer.render_levels = 1
+                thick = thing.modifiers.new("thick", "SOLIDIFY")
+                thick.thickness, thick.offset = 0.002, 1
+            elif part.startswith("hat"):
+                thick = thing.modifiers.new("thick", "SOLIDIFY")
+                thick.thickness, thick.offset = 0.002, -1  # Away from the band.
+        for key in [k.removesuffix("_tint") for k in data if k.endswith("_tint")]:
+            name, reach = str(data[f"{key}_name"]), float(data[f"{key}_reach"])
+            # A handle that is pushed in ends just above the case.
+            pulled = reach or SPECS[name].size[2] + 0.012
+            tint = data[f"{key}_tint"].tolist()
+            self.cases[key] = passenger_luggage.Rolling(name, pulled, cases, tint)
+
+    def pose(self, frame, around, shift):
+        """Points of the file become `points @ around + shift`."""
+        data = self.data
+        for part, mesh in self.meshes.items():
+            points = data[part][frame] @ around + shift
+            mesh.vertices.foreach_set("co", points.astype(np.float32).ravel())
+            mesh.update()
+        for key, case in self.cases.items():
+            at = data[f"{key}_at"][frame] @ around + shift
+            case.place(around.T @ data[f"{key}_frame"][frame], at)
+            if f"{key}_rolled" in data:
+                steer = data.get(f"{key}_castor")
+                steer = () if steer is None else steer[frame]
+                rolled = data[f"{key}_rolled"][frame]
+                case.roll(rolled if len(rolled) > 1 else rolled[0], steer)
 
 
 def stand(data, row, kit, x, frame, turn=0.0, cases=None, since=None):
     """One traveller at x, or as far from there as they came since frame `since`."""
-    import bpy
-
     frame = min(frame, len(data["skin"]) - 1)
     middle = data["skin"][frame if since is None else since].mean(0)
     c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
     around = np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]])
     middle[2] = 0
-    roll(data, frame, cases, around, np.array([x, 0, 0]) - middle @ around)
-    for part in (*PARTS, *(k.removesuffix("_rgb") for k in data if k.endswith("_rgb"))):
-        if part not in data:
-            continue
-        mesh = bpy.data.meshes.new(part)
-        faces = split(data[f"{part}_f"], data[f"{part}_n"])
-        points = (data[part][frame] - middle) @ around + [x, 0, 0]
-        mesh.from_pydata(points.tolist(), [], faces)
-        mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
-        if f"{part}_uv" in data:
-            layer = mesh.uv_layers.new(name="uv")
-            layer.data.foreach_set("uv", data[f"{part}_uv"].astype(np.float32).ravel())
-        mesh.materials.append(dressed(part, data, row, kit))
-        thing = bpy.data.objects.new(part, mesh)
-        bpy.context.scene.collection.objects.link(thing)
-        if part in CLOTH:
-            finer = thing.modifiers.new("finer", "SUBSURF")
-            finer.levels = finer.render_levels = 1
-            thick = thing.modifiers.new("thick", "SOLIDIFY")
-            thick.thickness, thick.offset = 0.002, 1
-        elif part.startswith("hat"):
-            thick = thing.modifiers.new("thick", "SOLIDIFY")
-            thick.thickness, thick.offset = 0.002, -1  # Inwards, away from the band.
+    shift = np.array([x, 0, 0]) - middle @ around
+    Figure(data, row, kit, cases).pose(frame, around, shift)
 
 
 def room(far, above=None):

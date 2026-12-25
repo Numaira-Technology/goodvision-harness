@@ -300,13 +300,13 @@ class Walker:
         return self.actor.keypoints(*self.at(i))
 
 
-def robot(trace):
+def robot(trace, count=FRAMES, fps=FPS):
     """The robot's own recorded bob and speed, on this scene's way."""
     moves = clip_camera.ride(
         trace_poses(trace),
         ROBOT["since"],
-        FRAMES,
-        FPS,
+        count,
+        fps,
         np.array(ROBOT["end"]),
         ROBOT["course"],
     )
@@ -358,11 +358,11 @@ def nearest(points, boxes):
     return float(np.linalg.norm(gap, axis=2).min())
 
 
-def review(paths, headings, eyes, boxes, speeds):
+def review(paths, headings, eyes, boxes, speeds, names=None, fps=FPS):
     """Reasons to reject the scene. paths is (people, frames, 2), by film frame."""
     bad = []
     moving = speeds > 0.3
-    names = [*CAST]
+    names = names or [*CAST]
     for name, path in zip(names, paths, strict=True):
         gap = nearest(path, boxes)
         if gap < HALL_M:
@@ -371,7 +371,7 @@ def review(paths, headings, eyes, boxes, speeds):
         if gap < LENS_M:
             bad.append(f"{name} comes within {gap:.2f} m of the camera")
     for name, speed in zip(names, speeds, strict=True):
-        if gait.variety(speed, rate=FPS) < STEADY:
+        if gait.variety(speed, rate=fps) < STEADY:
             bad.append(f"{name} walks at one steady speed")
     rows = [
         in_file(paths[go, i], headings[go, i])
@@ -379,8 +379,8 @@ def review(paths, headings, eyes, boxes, speeds):
         for go in [moving[:, i]]
     ]
     long = sum(row >= 3 for row in rows)
-    if long > FPS // 2:
-        bad.append(f"three or more walk in file for {long / FPS:.1f} s")
+    if long > fps // 2:
+        bad.append(f"three or more walk in file for {long / fps:.1f} s")
     return bad
 
 

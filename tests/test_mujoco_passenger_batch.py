@@ -56,3 +56,9 @@ def test_a_single_frame_is_asked_of_the_solver():
     line = batch.script("root", "run", ["7"], 2.5, 4, still=48)
     assert "d$1.npz 48 >>" in line
     assert "d$1.npz >>" in batch.script("root", "run", ["7"], 2.5, 4)
+
+
+def test_with_ways_only_the_garments_come_back():
+    line = batch.script("root", "run", ["7"], 2.5, 4, ways=True)
+    assert "--ways ways.json" in line and "--seconds" not in line
+    assert "d$1.npz cloth >>" in line
