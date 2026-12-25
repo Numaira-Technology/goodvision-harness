@@ -1,9 +1,11 @@
 """Write the report of a passenger census as one page.
 
-    python passenger_report.py LABELS.jsonl VIDEOS.json OUT.html [--audit A] [--hems H]
+    python passenger_report.py LABELS.jsonl VIDEOS.json OUT.html [--second S] [--hems H]
 
 Only numbers go in, no pictures of people. VIDEOS.json: number -> place, date, basis,
-url, seconds, tracks, near and, if it was left out, the reason in "dropped".
+url, seconds, tracks, near and, if it was left out, the reason in "dropped". SECOND
+holds labels of some of the same people by another model. Neither is the truth, so the
+shares stay as they are and the page tells how often the two agree.
 """
 
 # ruff: noqa: RUF001
@@ -14,7 +16,7 @@ from html import escape
 from pathlib import Path
 
 import numpy as np
-from passenger_census import QUESTIONS, corrected, travellers, video
+from passenger_census import QUESTIONS, share, travellers, video
 
 STYLE = """
 :root { --page: #ffffff; --ink: #191919; --soft: #666666; --line: #e7e7e7;
@@ -89,7 +91,20 @@ def cuts(labels, hems):
     return rows
 
 
-def page(told, videos, audit, hems):
+def agree(people, second):
+    """How often two labellers who both saw an answer gave the same one."""
+    first = {r["id"]: r for r in people}
+    pairs = [
+        (yes(first[r["id"]]), yes(r))
+        for r in second
+        if r["who"] == "adult" and r["id"] in first
+        for yes in QUESTIONS.values()
+    ]
+    pairs = [p for p in pairs if None not in p]
+    return sum(a == b for a, b in pairs) / len(pairs) if pairs else None
+
+
+def page(told, videos, second, hems):
     kept = {k: v for k, v in videos.items() if "dropped" not in v}
     told = [r for r in told if video(r["clip"]) in kept]
     people = travellers(told)
@@ -100,8 +115,8 @@ def page(told, videos, audit, hems):
     several = [r for r in told if r.get("pictures", 1) > 1]
     mixed = sum(len(r["same"]) + 1 < r["pictures"] for r in several)
     status = (
-        f"另外抽 {len(audit)} 人由第二个模型独立复看，比例已按它校正。"
-        if audit
+        f"另抽 {len(second)} 人由 Claude 独立再看一遍，{same:.0%} 的答案一致。"
+        if (same := agree(people, second))
         else "还没有独立复看。"
     )
     rows = [
@@ -120,7 +135,7 @@ def page(told, videos, audit, hems):
     minutes = f"{total['seconds'] / 60:.0f}"
     numbers = (minutes, total["tracks"], total["near"], len(told), len(people))
     rows.append(("合计", "", "", *numbers))
-    shares = {n: corrected(people, audit, yes) for n, yes in QUESTIONS.items()}
+    shares = {n: share(people, yes) for n, yes in QUESTIONS.items()}
     charts = "".join(
         f"<h3>{g}</h3>" + "".join(line(n, shares[n]) for n in names if shares[n])
         for g, names in GROUPS.items()
@@ -183,7 +198,7 @@ def main():
     parser.add_argument("labels", type=Path)
     parser.add_argument("videos", type=Path)
     parser.add_argument("out", type=Path)
-    parser.add_argument("--audit", type=Path)
+    parser.add_argument("--second", type=Path)
     parser.add_argument("--hems", type=Path)
     args = parser.parse_args()
 
@@ -193,7 +208,7 @@ def main():
 
     videos = json.loads(args.videos.read_text())
     hems = json.loads(args.hems.read_text()) if args.hems else {}
-    args.out.write_text(page(lines(args.labels), videos, lines(args.audit), hems))
+    args.out.write_text(page(lines(args.labels), videos, lines(args.second), hems))
 
 
 if __name__ == "__main__":

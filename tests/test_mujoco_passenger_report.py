@@ -34,6 +34,18 @@ def test_a_dropped_video_is_named_and_not_counted():
     assert page.count("0.40") == 10
 
 
+def test_two_labellers_agree_where_both_saw_an_answer():
+    rows = told("01", 10)
+    second = [dict(r) for r in rows]
+    for r in second[:5]:
+        r["sleeve"] = "long"
+    second[9]["hair"] = "unknown"
+    asked = len([1 for yes in report.QUESTIONS.values() if yes(rows[0]) is not None])
+    known = 10 * asked - 2  # Two questions look at the hair.
+    assert report.agree(rows, second) == 1 - 5 / known
+    assert report.agree(rows, []) is None
+
+
 def test_numbers_that_hold_two_people_are_reported():
     videos = {
         v: {"date": "2025", "basis": "", "url": "u", "seconds": 60, "near": 1}
