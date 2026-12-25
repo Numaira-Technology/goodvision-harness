@@ -5,7 +5,7 @@ rays from inside the chest find where it runs while the arms are still out, and 
 follows those spots of the shirt as the cloth solver moves them. A strap bound to the
 body instead sank into the folds.
 
-Cases and carts roll on the floor and pull at the arm: `passenger_tow.py`.
+Cases and carts roll on the floor and pull at the arm: `passenger_wheels.py`.
 """
 
 from dataclasses import dataclass, field
@@ -53,6 +53,8 @@ class Bag:
     colour: tuple
     straps: list = field(default_factory=list)
     hangs: bool = False
+    side: str = "R"  # The hand it hangs from.
+    rides: bool = False  # On the case or cart instead.
 
 
 def block(size, rounded, cells=7):
@@ -288,6 +290,18 @@ def tote(joint, shirt, size, colour, rng):
     return Bag("shoulder", points @ turn.T + at, faces, "Spine", colour, [strap])
 
 
+def set_down(bag):
+    """A worn bag off its wearer: around the origin, broad side to X, no straps."""
+    points = bag.points - (bag.points.min(0) + bag.points.max(0)) / 2
+    if bag.kind == "crossbody":  # It was turned to lie on the hip.
+        way = points[np.linalg.norm(points[:, :2], axis=1).argmax(), :2]
+        points[:, :2] = points[:, :2] @ np.array([[way[0], -way[1]], [way[1], way[0]]])
+        points[:, :2] /= np.linalg.norm(way)
+    if np.ptp(points[:, 0]) > np.ptp(points[:, 1]):
+        points = points @ np.array([[0, 1, 0], [-1, 0, 0], [0, 0, 1.0]])
+    return Bag(bag.kind, points, bag.faces, "", bag.colour, rides=True)
+
+
 def in_hand(kind, size, colour, rng):
     """Around the grip at the origin, its broad side towards the leg."""
     if kind == "plastic":
@@ -323,9 +337,9 @@ def carried(bag, body, turn, head, groups):
         move = turn[:, b] @ body.turn[b].T
         shift = head[:, b] - np.einsum("tij,j->ti", move, body.head[b])
         return [np.einsum("tij,nj->tni", move, g) + shift[:, None] for g in groups]
-    # From the fingers of the right hand straight down, broad side to the leg.
-    grip = head[:, body.names.index("R Finger21")]
-    leg = head[:, body.names.index("R Thigh")]
+    # From the fingers straight down, broad side to the leg.
+    grip = head[:, body.names.index(f"{bag.side} Finger21")]
+    leg = head[:, body.names.index(f"{bag.side} Thigh")]
     out = (grip - leg) * [1, 0, 0]
     out = 0.035 * out / (np.linalg.norm(out, axis=1, keepdims=True) + 1e-9)
     return [(grip + out)[:, None] + g[None] for g in groups]
@@ -337,8 +351,11 @@ def worn(row, joint, shirt):
     person = float(np.clip(float(row["height_cm"]) / 165, 0.7, 1.05))
     kinds, looks = (row.get(k, "").split("+") for k in ("bags", "bag_looks"))
     out = []
+    # A case takes the right hand and a cart both. Two bags go one in each hand.
+    free = ["L", "L"] if "suitcase" in kinds else ["R", "L"]
     for kind, look in zip_longest(kinds, looks, fillvalue=""):
-        tone, big, _ = look.split(":") if look else ("", "", "")
+        tone, big, where = look.split(":") if look else ("", "", "")
+        before = len(out)
         colour = COLOURS.get(tone, COLOURS["black"])
         size = person * SIZES.get(big, 1.0)
         if kind == "backpack":
@@ -347,8 +364,10 @@ def worn(row, joint, shirt):
             out.append(crossbody(joint, shirt, size, colour, rng))
         elif kind == "shoulder":
             out.append(tote(joint, shirt, size, colour, rng))
-        elif kind == "plastic":
-            out.append(in_hand(kind, size, colour, rng))
-        elif kind == "handbag":
-            out.append(in_hand(kind, size, colour, rng))
+        elif kind in ("plastic", "handbag"):
+            bag = in_hand(kind, size, colour, rng)
+            bag.side, bag.rides = free.pop(0), "trolley" in kinds
+            out.append(bag)
+        if where == "on-suitcase" and "suitcase" in kinds:
+            out[before:] = [set_down(bag) for bag in out[before:]]
     return out

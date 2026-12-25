@@ -50,3 +50,9 @@ def test_one_who_fails_is_named_and_does_not_stop_the_others(machine):
     said = go(machine, ["7", "13", "9"])
     assert "13 failed" in said and "no such pose" in said
     assert batch.missing(machine[1], ["7", "13", "9"]) == ["13"]
+
+
+def test_a_single_frame_is_asked_of_the_solver():
+    line = batch.script("root", "run", ["7"], 2.5, 4, still=48)
+    assert "d$1.npz 48 >>" in line
+    assert "d$1.npz >>" in batch.script("root", "run", ["7"], 2.5, 4)

@@ -1,7 +1,7 @@
 """Walk one traveller of a register and let the clothes hang and swing on them.
 
     python passenger_drape.py REGISTER.csv ID KIT OUT.npz [--seconds 6]
-    blender -b --python passenger_drape.py -- OUT.npz DRAPED.npz
+    blender -b --python passenger_drape.py -- OUT.npz DRAPED.npz [FRAME]
 
 The first call poses body, shoes, hair and garments frame by frame. The second lets
 Blender's cloth solver move the garments: lower one first, then the shirt over it. Skin
@@ -29,6 +29,7 @@ SETTLE = 40
 STAND_S = 0.5
 FITTED = {"hair": "hair", "shoes": "clothes", "eyes": "eyes", "brows": "eyebrows"}
 MOVING = ("skin", *FITTED, "low", "top")
+PER_FRAME = [f"case{i}_{k}" for i in range(4) for k in ("at", "rolled", "castor")]
 WALKS = ("walk_slow_01", "walk_neutral_01", "walk_fast_01")
 
 
@@ -43,11 +44,17 @@ def track(points, weights, body, turn, head):
     return out
 
 
-def walk(body, clips, sex, pace, seconds, phase=0.0):
-    """World rotations and joints at FPS: settle, stand, then walk along -Y."""
+def stride(body, clips, row, seconds, phase=0.0, sole=0.0, bend=0.0):
+    """Stand, then walk along -Y with whatever the row rolls along, at tow.RATE.
+
+    From the second second on the way bends by `bend` degrees, to the left if positive.
+    """
     import passenger_gait
     import passenger_rig
+    import passenger_wheels
     import tow_motion as tow
+
+    sex, thing = row["sex"], passenger_wheels.brought(row)
 
     gaits = [
         passenger_gait.gait(body, passenger_rig.clip(clips, f"{sex}_{name}"))
@@ -55,11 +62,29 @@ def walk(body, clips, sex, pace, seconds, phase=0.0):
     ]
     fastest = max(g.speed for g in gaits) * passenger_gait.FASTER
     count = round((STAND_S + seconds) * tow.RATE)
-    marks = [(STAND_S, 0.0), (STAND_S + 1.0, min(pace, 0.98 * fastest))]
-    speed = passenger_gait.ramp(count, marks)
+    pace = 0.0 if thing and thing.stands else min(float(row["pace"]), 0.98 * fastest)
     idle = passenger_rig.clip(clips, f"{sex}_idle_neutral_01")
-    take = passenger_gait.stroll(gaits, idle, speed, phase)
-    solved = tow.solve(body, take, np.zeros(count), None)
+    still = thing and thing.stands
+    turns = [] if still or not bend else [(STAND_S + 1, STAND_S + seconds, bend)]
+    heading = tow.headings(count, turns)
+    # Whose long steps would kick the cart or the case slows down.
+    for slower in (1, 0.9, 0.8, 0.7, 0.6):
+        marks = [(STAND_S, 0.0), (STAND_S + 1.0, slower * pace)]
+        speed = passenger_gait.ramp(count, marks)
+        take = passenger_gait.stroll(gaits, idle, speed, phase)
+        rng = np.random.default_rng([19, int(row["id"])])
+        try:
+            solved = passenger_wheels.solve(body, take, heading, thing, sole, rng)
+            return solved | {"slower": slower}
+        except ValueError as error:
+            reason = error
+    raise reason
+
+
+def settled(body, solved):
+    """World rotations and joints at FPS, after coming from the pose of the clothes."""
+    import tow_motion as tow
+
     step = tow.RATE // FPS
     turn, head = solved["turn"][::step], solved["head"][::step]
     ease = tow.ease(np.arange(SETTLE) / SETTLE)
@@ -78,25 +103,49 @@ def faces_of(data, key):
     return np.split(data[f"{key}_f"], np.cumsum(data[f"{key}_n"])[:-1])
 
 
-def person(row, kit, seconds, phase=0.0):
-    """Everything a renderer needs of one traveller, as arrays."""
-    import passenger_bags
+def shaped(row, kit):
+    """The bodies, the rig, and the points of the one of this row."""
     import passenger_body
-    import passenger_fitted
     import passenger_rig
-    import passenger_wardrobe
 
     kit = Path(kit)
     shapes = passenger_body.Shapes(kit / "shapes.npz")
     rig = passenger_rig.Rig(kit / "rig.npz")
-    clips = np.load(kit / "clips.npz")
     sex, years = row["sex"], float(row["age"])
     wanted = [float(row[k]) for k in ("height_cm", "weight_kg", "waist_cm", "hip_cm")]
     x, _ = passenger_body.fit(shapes, sex, years, wanted)
-    points = shapes.mesh(sex, years, x)
-    body = rig.body(points, sex)
-    turn, head = walk(body, clips, sex, float(row["pace"]), seconds, phase)
+    return shapes, rig, shapes.mesh(sex, years, x)
 
+
+def sole_of(shoes):
+    """Shoes lift their wearer by the thickness of the sole."""
+    return -min(0.0, float(shoes[:, 2].min()))
+
+
+def undressed(row, kit):
+    """The body of a row with its skin and weights, and how far shoes lift it."""
+    import passenger_fitted
+
+    _, rig, points = shaped(row, kit)
+    sole = 0.0
+    if name := row.get("shoes"):
+        path = Path(kit) / FITTED["shoes"] / name / f"{name}.mhclo"
+        sole = sole_of(passenger_fitted.load(path).on(points, rig.weights).points)
+    used = np.flatnonzero(rig.weights.sum(1) > 0)
+    return rig.body(points, row["sex"]), points[used], rig.weights[used], sole
+
+
+def person(row, kit, seconds, phase=0.0, bend=0.0):
+    """Everything a renderer needs of one traveller, as arrays."""
+    import passenger_bags
+    import passenger_fitted
+    import passenger_wardrobe
+    import passenger_wheels
+    import tow_motion as tow
+
+    kit = Path(kit)
+    shapes, rig, points = shaped(row, kit)
+    body = rig.body(points, row["sex"])
     out = {"settle": SETTLE}
     uv, faces, seams = passenger_fitted.mesh(kit / "base.obj")
     inside = np.zeros(len(points), bool)
@@ -125,8 +174,12 @@ def person(row, kit, seconds, phase=0.0):
         out[f"{key}_pin"] = piece.pin
     joint = passenger_wardrobe.Suit(shapes, points, rig.weights).joint
     bags = passenger_bags.worn(row, joint, pieces[0])
-    # Shoes lift their wearer by the thickness of the sole.
-    sole = -min(0.0, parts["shoes"][0][:, 2].min()) if "shoes" in parts else 0.0
+    sole = sole_of(parts["shoes"][0]) if "shoes" in parts else 0.0
+    clips = np.load(kit / "clips.npz")
+    solved = stride(body, clips, row, seconds, phase, sole, bend)
+    turn, head = settled(body, solved)
+    thing, step = passenger_wheels.brought(row), tow.RATE // FPS
+    out |= passenger_wheels.rolling_arrays(thing, solved, step)
     for key, (at, weights, some) in parts.items():
         moved = track(at, weights, body, turn, head)
         moved[..., 2] += sole
@@ -135,7 +188,10 @@ def person(row, kit, seconds, phase=0.0):
     lift = np.array([0, 0, sole])
     for i, bag in enumerate(bags):
         ends = [strap.ends for strap in bag.straps]
-        held = passenger_bags.carried(bag, body, turn, head, [bag.points, *ends])
+        if bag.rides:
+            held = [passenger_wheels.ride(bag, i, thing, solved, step, SETTLE) - lift]
+        else:
+            held = passenger_bags.carried(bag, body, turn, head, [bag.points, *ends])
         out[f"bag{i}"] = held[0] + lift
         out[f"bag{i}_f"], out[f"bag{i}_n"] = flat(bag.faces)
         out[f"bag{i}_rgb"] = np.array(bag.colour)
@@ -237,8 +293,9 @@ def strapped(data):
         data[f"{name}_f"], data[f"{name}_n"] = flat(faces)
 
 
-def drape(source, dest):
-    """Run in Blender: solve the garments and drop the frames of settling."""
+def drape(source, dest, still=None):
+    """Run in Blender: solve the garments and drop the frames of settling, or all
+    frames but the one called `still`."""
     import tempfile
 
     import bpy
@@ -269,8 +326,14 @@ def drape(source, dest):
         if key in MOVING or (key.startswith(("bag", "strap")) and value.ndim == 3):
             data[key] = value[settle:].astype(np.float32)
     del data["whole_f"], data["whole_n"]
+    count = len(data["skin"])
+    if still is not None:
+        # Only what has a row for every frame. A colour or a list of faces has not.
+        for key, value in data.items():
+            if key in PER_FRAME or (value.ndim == 3 and len(value) == count):
+                data[key] = value[int(still)][None]
     np.savez(dest, **data)
-    print("DRAPED", dest, len(data["skin"]), "frames")
+    print("DRAPED", dest, count, "frames")
 
 
 def main():
@@ -280,11 +343,12 @@ def main():
     parser.add_argument("kit", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--seconds", type=float, default=6.0)
+    parser.add_argument("--bend", type=float, default=0.0, help="degrees")
     args = parser.parse_args()
     with args.register.open() as file:
         row = next(r for r in csv.DictReader(file) if r["id"] == args.id)
     phase = np.random.default_rng(int(args.id)).random()
-    np.savez(args.out, **person(row, args.kit, args.seconds, phase))
+    np.savez(args.out, **person(row, args.kit, args.seconds, phase, args.bend))
 
 
 if __name__ == "__main__":

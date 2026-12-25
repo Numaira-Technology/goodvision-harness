@@ -94,3 +94,17 @@ def test_everybody_wears_what_the_register_says():
         b.points.tolist() for b in found
     ]
     assert bags.worn(row | {"bags": ""}, joint, shirt) == []
+
+
+def test_a_hand_that_holds_a_case_carries_no_bag():
+    shirt = barrel()
+    row = {"id": "3", "height_cm": "165"}
+    alone = bags.worn(row | {"bags": "handbag+plastic"}, {}, shirt)
+    assert [b.side for b in alone] == ["R", "L"]
+    beside = bags.worn(row | {"bags": "handbag+suitcase"}, {}, shirt)
+    assert [(b.side, b.rides) for b in beside] == [("L", False)]
+    cart = bags.worn(row | {"bags": "handbag+trolley"}, {}, shirt)
+    assert [b.rides for b in cart] == [True]
+    looks = "black:medium:on-suitcase+grey:small:pushed-beside"
+    row |= {"bags": "handbag+suitcase", "bag_looks": looks}
+    assert [b.rides for b in bags.worn(row, {}, shirt)] == [True]

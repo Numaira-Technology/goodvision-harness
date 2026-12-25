@@ -1,11 +1,12 @@
 """Walk and drape travellers of a register on another machine, many at a time.
 
     python passenger_batch.py REGISTER.csv OUTDIR ID... \\
-        --host USER@HOST --root DIR [--seconds 6]
+        --host USER@HOST --root DIR [--seconds 6] [--still 60]
 
 DIR on that machine holds what does not change from run to run: `drape/kit` (see
 passenger_drape.py), `census/run.sh` (a Python with numpy) and `census/roots/blender`.
-OUTDIR receives d<ID>.npz for passenger_show.py. About 60 s for two people and 90 s for
+OUTDIR receives d<ID>.npz for passenger_show.py: 50 MB each for 4 s, 3 MB if only the
+`still` frame is kept. About 60 s for two people and 90 s for
 eight on 22 threads.
 """
 
@@ -19,17 +20,18 @@ from pathlib import Path
 HERE = Path(__file__).parent
 
 
-def script(root, run, ids, seconds, jobs):
+def script(root, run, ids, seconds, jobs, still=None):
     """What the other machine runs.
 
     Every run has a folder of its own, so that two agents who send work at the same
     time do not delete each other's results.
     """
+    kept = "" if still is None else f" {still}"
     one = (
         f"{root}/census/run.sh code/passenger_drape.py reg.csv $1 {root}/drape/kit"
         f" p$1.npz --seconds {seconds:g} >$1.log 2>&1 &&"
         f" {root}/census/roots/blender/bin/blender -b -t 2 --python-exit-code 1"
-        f" --python code/passenger_drape.py -- p$1.npz d$1.npz >>$1.log 2>&1"
+        f" --python code/passenger_drape.py -- p$1.npz d$1.npz{kept} >>$1.log 2>&1"
         " || { echo $1 failed; tail -5 $1.log; }; rm -f p$1.npz"
     )
     # numpy would start a thread per core in every one of the processes.
@@ -51,6 +53,7 @@ def main():
     parser.add_argument("--host", required=True)
     parser.add_argument("--root", required=True)
     parser.add_argument("--seconds", type=float, default=6.0)
+    parser.add_argument("--still", type=int, help="keep this frame alone")
     parser.add_argument("--jobs", type=int, default=11)
     a = parser.parse_args()
     ids = [str(i) for i in a.ids]
@@ -68,7 +71,7 @@ def main():
             "rsync", "-a", *map(str, sorted(HERE.glob("*.py"))), f"{a.host}:{run}/code/"
         )
         call("rsync", "-a", str(a.register), f"{a.host}:{run}/reg.csv")
-        call("ssh", a.host, script(a.root, run, ids, a.seconds, a.jobs))
+        call("ssh", a.host, script(a.root, run, ids, a.seconds, a.jobs, a.still))
         call(
             "rsync",
             "-a",

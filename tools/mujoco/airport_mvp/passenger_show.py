@@ -1,10 +1,12 @@
 """Render draped travellers side by side in an empty room, to look at them.
 
     blender -b --python passenger_show.py -- REGISTER.csv KIT OUT.png DRAPED.npz...
-        [--frame 20] [--size 1800x760] [--far 9.6] [--turn 0]
+        [--frame 20] [--size 1800x760] [--far 9.6] [--turn 0] [--apart 0.95]
+        [--cases LUGGAGE.blend] [--film] [--above 6]
 
 DRAPED.npz comes from `passenger_drape.py`, named after the row: d716.npz is id 716.
-The camera is as low as the robot dog's.
+The camera is as low as the robot dog's, or looks straight down on `above` metres.
+A film goes to the folder OUT, one picture a frame, and people then get ahead.
 """
 
 import argparse
@@ -15,6 +17,8 @@ import sys
 from pathlib import Path
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).parent))
 
 APART = 0.95  # Metres between two people.
 EYE = 0.65
@@ -89,21 +93,49 @@ def dressed(part, data, row, kit):
         rgb = [float(x) for x in row[f"{part}_rgb"].split()]
         return material(part, colour=rgb, rough=0.9)
     if f"{part}_rgb" in data:
-        return material(part, colour=data[f"{part}_rgb"].tolist(), rough=0.6)
+        made = material(part, colour=data[f"{part}_rgb"].tolist(), rough=0.6)
+        if data.get(f"{part}_metal"):
+            surface = made.node_tree.nodes["Principled BSDF"]
+            surface.inputs["Metallic"].default_value = 1.0
+            surface.inputs["Roughness"].default_value = 0.35
+        return made
     picture, tint = kit / str(data[f"{part}_picture"]), (1, 1, 1)
     if part in ("hair", "brows") and row.get("hair_tone"):
         tint = HAIR[row["hair_tone"]] / np.maximum(mean_colour(picture), 1e-3)
     return material(part, picture, tint, rough=0.6, holes=part != "shoes")
 
 
-def stand(data, row, kit, x, frame, turn=0.0):
+def roll(data, frame, cases, around, shift):
+    """Put the cases of a draped file next to their traveller."""
+    import passenger_luggage
+    from luggage_spec import SPECS
+
+    names = [k.removesuffix("_tint") for k in data if k.endswith("_tint")]
+    for key in names:
+        name, reach = str(data[f"{key}_name"]), float(data[f"{key}_reach"])
+        # A handle that is pushed in ends just above the case.
+        pulled = reach or SPECS[name].size[2] + 0.012
+        tint = data[f"{key}_tint"].tolist()
+        case = passenger_luggage.Rolling(name, pulled, cases, tint)
+        at = data[f"{key}_at"][frame] @ around + shift
+        case.place(around.T @ data[f"{key}_frame"][frame], at)
+        if f"{key}_rolled" in data:
+            steer = data.get(f"{key}_castor")
+            steer = () if steer is None else steer[frame]
+            rolled = data[f"{key}_rolled"][frame]
+            case.roll(rolled if len(rolled) > 1 else rolled[0], steer)
+
+
+def stand(data, row, kit, x, frame, turn=0.0, cases=None, since=None):
+    """One traveller at x, or as far from there as they came since frame `since`."""
     import bpy
 
     frame = min(frame, len(data["skin"]) - 1)
-    middle = data["skin"][frame].mean(0)
+    middle = data["skin"][frame if since is None else since].mean(0)
     c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
     around = np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]])
     middle[2] = 0
+    roll(data, frame, cases, around, np.array([x, 0, 0]) - middle @ around)
     for part in (*PARTS, *(k.removesuffix("_rgb") for k in data if k.endswith("_rgb"))):
         if part not in data:
             continue
@@ -125,7 +157,7 @@ def stand(data, row, kit, x, frame, turn=0.0):
             thick.thickness, thick.offset = 0.002, 1
 
 
-def room(far):
+def room(far, above=None):
     import bpy
 
     scene = bpy.context.scene
@@ -146,14 +178,16 @@ def room(far):
     camera = bpy.data.objects.new("camera", lens)
     camera.location = (0, -far, EYE)
     camera.rotation_euler = (math.radians(92), 0, 0)
+    if above:
+        lens.type, lens.ortho_scale = "ORTHO", above
+        camera.location = (0, -1.2, 12)
+        camera.rotation_euler = (0, 0, 0)
     for thing in (light, camera):
         scene.collection.objects.link(thing)
     scene.camera = camera
 
 
 def main():
-    import bpy
-
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("register", type=Path)
     parser.add_argument("kit", type=Path)
@@ -162,32 +196,61 @@ def main():
     parser.add_argument("--frame", type=int, default=20)
     parser.add_argument("--size", default="1800x760")
     parser.add_argument("--far", type=float, default=9.6)
+    parser.add_argument("--film", action="store_true")
+    parser.add_argument("--above", type=float)
+    parser.add_argument("--apart", type=float, default=APART)
+    parser.add_argument("--cases", type=Path, help="luggage.blend")
     parser.add_argument("--turn", type=float, default=0.0, help="degrees")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     with args.register.open(newline="") as file:
         rows = {r["id"]: r for r in csv.DictReader(file)}
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    room(args.far)
-    for i, path in enumerate(args.draped):
-        x = (i - (len(args.draped) - 1) / 2) * APART
+    people = []
+    for path in args.draped:
         with np.load(path, allow_pickle=False) as data:
-            stand(dict(data), rows[person(path)], args.kit, x, args.frame, args.turn)
+            people.append((dict(data), rows[person(path)]))
+    if not args.film:
+        shoot(args, people, args.frame, args.out)
+        return
+    args.out.mkdir(parents=True, exist_ok=True)
+    for frame in range(args.frame, max(len(data["skin"]) for data, _ in people)):
+        shoot(args, people, frame, args.out / f"{frame:04d}.png", since=args.frame)
+
+
+def shoot(args, people, frame, out, since=None):
+    import bpy
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    room(args.far, args.above)
+    for i, (data, row) in enumerate(people):
+        x = (i - (len(people) - 1) / 2) * args.apart
+        stand(data, row, args.kit, x, frame, args.turn, args.cases, since)
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.samples, scene.cycles.use_denoising = 48, True
     scene.cycles.transparent_max_bounces = 16  # Hair is many sheets with holes.
-    settings = bpy.context.preferences.addons["cycles"].preferences
-    kind = "METAL" if sys.platform == "darwin" else "OPTIX"
-    settings.compute_device_type = kind
-    settings.get_devices()
-    for device in settings.devices:
-        device.use = device.type == kind
-    scene.cycles.device = "GPU"
+    use_gpu(scene)
     wide, tall = map(int, args.size.split("x"))
     scene.render.resolution_x, scene.render.resolution_y = wide, tall
     scene.view_settings.view_transform = "AgX"
-    scene.render.filepath = str(args.out.resolve())
+    scene.render.filepath = str(out.resolve())
     bpy.ops.render.render(write_still=True)
+
+
+def use_gpu(scene):
+    """Render on the graphics card where there is one."""
+    import bpy
+
+    settings = bpy.context.preferences.addons["cycles"].preferences
+    kind = "METAL" if sys.platform == "darwin" else "OPTIX"
+    try:
+        settings.compute_device_type = kind
+    except TypeError:  # This Blender was built without it.
+        return
+    settings.get_devices()
+    for device in settings.devices:
+        device.use = device.type == kind
+    if any(device.use for device in settings.devices):
+        scene.cycles.device = "GPU"
 
 
 if __name__ == "__main__":

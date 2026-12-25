@@ -166,14 +166,15 @@ def handle_for(name, elbow):
 class Rolling:
     """One passenger's luggage, ready to be posed by a solved take."""
 
-    def __init__(self, text, reach, kit=KIT):
+    def __init__(self, text, reach, kit=KIT, tint=None):
+        """`tint` is a linear RGB instead of one of the spec's colours."""
         from mathutils import Matrix
 
         (self.name, colour), *extra = parse(text)
         self.case = handling(self.name, reach)
         spec = SPECS[self.name]
-        self.pivot = (0, 0, 0) if spec.spinner else (spec.castor[0], 0, spec.wheel / 2)
-        self.objects = self.bring(kit, self.name, colour)
+        self.pivot = spec.pivot
+        self.objects = self.bring(kit, self.name, colour, tint=tint)
         self.root = next(o for o in self.objects if part_of(o) == "Root")
         self.pull(reach - spec.reach)
         self.castors = [o for o in self.objects if part_of(o) == "Castor"]
@@ -196,7 +197,7 @@ class Rolling:
         self.parts = [o for o in self.objects if o.type == "MESH"]
 
     @staticmethod
-    def bring(kit, name, colour, without="Sleeve"):
+    def bring(kit, name, colour, without="Sleeve", tint=None):
         """Append one piece and paint it. Colours share a single model."""
         import bpy
         from luggage_look import repaint
@@ -204,7 +205,7 @@ class Rolling:
         col = load(kit, [name])[name]
         for obj in [o for o in col.objects if part_of(o).startswith(without)]:
             bpy.data.objects.remove(obj)
-        rgb = COLOURS[name][colour]
+        rgb = COLOURS[name][colour] if tint is None else tint
         for mat in {
             m for o in col.objects if o.type == "MESH" for m in o.data.materials
         }:

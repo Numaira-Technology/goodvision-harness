@@ -1,7 +1,7 @@
 """Solve a traveller who starts, walks, turns and stops, with a rolling case or none.
 
 A case on two wheels is towed, leaning. A case on four castors stands upright and
-is pushed ahead of the right leg.
+is pushed ahead of the right leg. A baggage cart is pushed with both hands.
 
 Plain NumPy, metres and seconds, Z up. A person at heading 0 faces -Y with the
 left side on +X, as in Microsoft Rocketbox. `solve` returns world rotations and
@@ -33,6 +33,7 @@ STAND_S, ASIDE_M, REST_M = 1.65, 0.15, 0.10
 REST_ROLL = math.radians(45)
 # From the hand bones to the middle of the bar they close around.
 PALM_M, KNUCKLE_M = 0.050, 0.012
+FLARE_M = 0.06  # How far out the elbow of a holding arm is turned, at the shoulder.
 
 
 class Body(NamedTuple):
@@ -71,6 +72,22 @@ class Case(NamedTuple):
     bar: tuple = (0.036, 0.022, 0.163)  # Its oval section, ahead and up, and length.
     half: float = NARROW_M  # Half its width.
     upright: Upright | None = None
+
+
+class Cart(NamedTuple):
+    """A baggage cart. Its origin is on the floor below the rear axle, X points ahead.
+
+    The two rear wheels are fixed, the front ones are castors.
+    """
+
+    ahead: float  # The handle bar's centre, behind the axle and so negative.
+    along: float
+    bar: tuple  # Its section, ahead and up, and length.
+    grip: float  # y of the left hand, the right one's is the opposite.
+    axle: float  # y of the left rear wheel.
+    castors: tuple  # (x, y) of every swivel axis.
+    trail: float
+    walls: tuple  # (x, low, high): what legs meet at x, between two heights.
 
 
 def lineage(body, i):
@@ -587,7 +604,7 @@ def skid(axle, yaw):
     return float(np.abs((move * side).sum(1)).max())
 
 
-def drag(speed, stops, case, *, shoulder, heading, sizes, palm):
+def drag(speed, stops, case, *, shoulder, heading, sizes, palm, flare=FLARE_M):
     """Tow a leaning case, and stand it up beside the traveller at a stop."""
     count = len(shoulder)
     calm = smooth(shoulder, 0.12 * RATE)
@@ -652,6 +669,7 @@ KNEE_M, ANKLE_M, TIP_M, FREE_M = 0.075, 0.055, 0.045, 0.02
 # A pushing hand lies over the bar, a little less than flat. Its elbow is bent
 # about as much as Travelpro advises for spinners, "approximately 90 degrees".
 PUSH_ROLL, ELBOW_DEG, STRAIGHT_DEG = math.radians(68), 100.0, 145.0
+LONG_DEG = 160.0  # For the tall, whose handle ends too low for a bent arm.
 ROLL_RANGE = math.radians(35), math.radians(88)
 # The case stands beside the legs, so the arm reaches outwards. A hand square on
 # the bar would have to make up for that in the wrist.
@@ -659,9 +677,9 @@ SKEW = math.radians(15)
 HAND_M = 0.045  # Half the width of the closed hand.
 
 
-def elbow_hint(shoulder, right, back):
-    """The elbow of either arm position points down and backwards."""
-    return shoulder + 0.06 * right + 0.5 * back - (0, 0, 0.2)
+def elbow_hint(shoulder, aside, back, flare=FLARE_M):
+    """The elbow of either arm position points down and backwards, and `flare` out."""
+    return shoulder + flare * aside + 0.5 * back - (0, 0, 0.2)
 
 
 def askew(roll, skew=SKEW):
@@ -674,13 +692,48 @@ def askew(roll, skew=SKEW):
     return along, side, out
 
 
+def lying(roll, palm, skew=SKEW):
+    """The axes of a pushing hand, and the way from the bar to its wrist."""
+    along, side, out = askew(roll, skew)
+    return along, side, out, -along * (palm * 0.9 + KNUCKLE_M) - out * PALM_M
+
+
+def lay_hand(grip, shoulder, fore, aside, sizes, palm, skew=SKEW, flare=FLARE_M):
+    """The axes of a hand on a bar it pushes, and its wrist. `aside` is the way from
+    the traveller's middle to that hand, so a left hand's axes are a mirror image.
+
+    The hand rolls on the bar as the forearm rises and falls, or the wrist would
+    have to take up all of it.
+    """
+
+    def world(offset):
+        x, y, z = np.moveaxis(np.broadcast_to(offset, fore.shape), -1, 0)
+        up = np.column_stack([0 * z, 0 * z, z])
+        return fore * x[:, None] + aside * y[:, None] + up
+
+    roll = np.full(len(grip), PUSH_ROLL)
+    for _ in range(4):
+        wrist = grip + world(lying(roll, palm, skew)[-1])
+        elbow = np.array(
+            [
+                limb(a, sizes, c, elbow_hint(a, r, -f, flare))
+                for a, c, r, f in zip(shoulder, wrist, aside, fore, strict=True)
+            ]
+        )
+        way = unit(wrist - elbow)
+        rise = np.arctan2((way * fore).sum(1), -way[:, 2])
+        roll = steady(np.clip(rise, *ROLL_RANGE), 0.08 * RATE)
+    *axes, lift = lying(roll, palm, skew)
+    return np.stack([world(axis) for axis in axes], -1), grip + world(lift)
+
+
 def elbow_angle(reach, sizes):
     upper, lower = sizes
     c = (upper**2 + lower**2 - np.asarray(reach) ** 2) / (2 * upper * lower)
     return np.degrees(np.arccos(np.clip(c, -1, 1)))
 
 
-def nook(shoulder, legs, sizes, case, wrist):
+def nook(shoulder, legs, sizes, case, wrist, straight=STRAIGHT_DEG):
     """Where an upright case goes: (ahead, right) of its middle, from the path.
 
     All positions are (T, 3) ahead, right and up. legs lists (track, radius) and
@@ -703,18 +756,20 @@ def nook(shoulder, legs, sizes, case, wrist):
         side = max(inner + case.half, middle[1] + inward)
         hold = np.array([middle[0] + ahead, side - inward, case.along]) + wrist
         reach = np.linalg.norm(hold - shoulder, axis=1)
-        if elbow_angle(reach.max(), sizes) > STRAIGHT_DEG:
+        if elbow_angle(reach.max(), sizes) > straight:
             continue
         bent = elbow_angle(reach.mean(), sizes)
         cost = ((bent - ELBOW_DEG) / 25) ** 2 + ((hold - middle)[1] / 0.10) ** 2
         if cost < best:
             best, place = cost, (middle[0] + ahead + case.ahead, side, inward)
+    if place is None and straight < LONG_DEG:
+        return nook(shoulder, legs, sizes, case, wrist, LONG_DEG)
     if place is None:
         raise ValueError("No place beside the legs is within the arm's reach")
     return place
 
 
-def push(path, legs, case, *, shoulder, heading, sizes, palm):
+def push(path, legs, case, *, shoulder, heading, sizes, palm, flare=FLARE_M):
     """Push an upright case on castors ahead of the right leg.
 
     It weighs more than the arm, so it glides along the mean path and the arm
@@ -729,13 +784,8 @@ def push(path, legs, case, *, shoulder, heading, sizes, palm):
         rel = points - glide
         return np.stack([(rel * fore).sum(1), -(rel * left).sum(1), rel[:, 2]], axis=1)
 
-    def lying(roll):
-        """The axes of the hand, and the way from the bar to its wrist."""
-        along, side, out = askew(roll)
-        return along, side, out, -along * (palm * 0.9 + KNUCKLE_M) - out * PALM_M
-
     tracks = [(seen(track), radius) for track, radius in legs]
-    lift = lying(np.array(PUSH_ROLL))[-1]
+    lift = lying(np.array(PUSH_ROLL), palm)[-1]
     ahead, side, inward = nook(seen(shoulder), tracks, sizes, case, lift)
 
     def world(offset):
@@ -758,26 +808,12 @@ def push(path, legs, case, *, shoulder, heading, sizes, palm):
         _, angle, gone = trailer(pivot, case.upright.trail, way, parts=16)
         castor.append(angle)
         turned.append(gone)
-    # The hand rolls on the bar as the forearm rises and falls, or the wrist
-    # would have to take up all of it.
-    roll = np.full(len(path), PUSH_ROLL)
-    for _ in range(4):
-        wrist = grip + world(lying(roll)[-1])
-        elbow = np.array(
-            [
-                limb(a, sizes, c, elbow_hint(a, -r, -f))
-                for a, c, r, f in zip(shoulder, wrist, left, fore, strict=True)
-            ]
-        )
-        way = unit(wrist - elbow)
-        rise = np.arctan2((way * fore).sum(1), -way[:, 2])
-        roll = steady(np.clip(rise, *ROLL_RANGE), 0.08 * RATE)
-    *axes, lift = lying(roll)
+    hand, wrist = lay_hand(grip, shoulder, fore, -left, sizes, palm, flare=flare)
     moving = np.flatnonzero(pace > 0.0005)
     return dict(
         grip=grip,
-        wrist=grip + world(lift),
-        hand=np.stack([world(axis) for axis in axes], -1),
+        wrist=wrist,
+        hand=hand,
         axle=axle,
         case_yaw=yaw,
         tilt=0 * yaw,
@@ -787,12 +823,114 @@ def push(path, legs, case, *, shoulder, heading, sizes, palm):
     )
 
 
-def solve(body, take, heading, case, *, origin=(0.0, 0.0), stops=None, gaze=0.0):
+STEER_M = 0.12
+CART_SKEW = -math.radians(14)  # The forearms come in from elbows that stand out.
+CART_DEG = 112.0  # Middle of the range that elbows go through behind a cart.
+
+
+def wheel_on(path, legs, cart, *, shoulders, heading, sizes, palm, flare=FLARE_M):
+    """Push a cart with both hands: as near as the legs allow, or where the arms
+    are at their most relaxed.
+
+    The rear axle rolls after a point STEER_M before it, so the fixed wheels never
+    skid. Led by its front, 0.7 m ahead, the bar swung out of the hands in a bend.
+    `shoulders` has a track for "L" and one for "R".
+    """
+    facing = steady(heading, 0.15 * RATE)
+    fore = np.column_stack([ahead_of(facing), 0 * facing])
+    # Smoothed as much as a case, it would run ahead of whoever sets it in motion.
+    # Sideways it does not follow the sway of the steps.
+    calm = steady(path, 0.45 * RATE)
+    surge = ((steady(path, 0.2 * RATE) - calm) * fore[:, :2]).sum(1)
+    glide = np.column_stack([calm, 0 * surge]) + surge[:, None] * fore
+
+    def before(points):
+        return ((points - glide) * fore).sum(1)
+
+    nearest = -math.inf  # Of the bar, ahead of the path.
+    for track, radius in legs:
+        for x, low, high in cart.walls:
+            meets = (track[:, 2] + radius > low) & (track[:, 2] - radius < high)
+            if meets.any():
+                touch = before(track)[meets].max() + radius + FREE_M
+                nearest = max(nearest, touch - (x - cart.ahead))
+    lift = lying(np.array(PUSH_ROLL), palm, CART_SKEW)[-1]
+    middle = np.mean([before(s) for s in shoulders.values()])
+
+    def put(place):
+        """The rear axle's track and both grips, with the bar at `place`."""
+        lead = glide + (place - cart.ahead + STEER_M) * fore
+        axle, yaw, rolled = trailer(lead[:, :2], STEER_M, facing[0])
+        axle = np.column_stack([axle, np.zeros(len(axle))])
+        frame = case_turn(yaw, 0 * yaw)
+        grips = {
+            s: axle + frame @ np.array([cart.ahead, k * cart.grip, cart.along])
+            for s, k in (("L", 1), ("R", -1))
+        }
+        return axle, yaw, rolled, frame, grips
+
+    best, place = math.inf, None
+    for ahead in np.arange(0.16, 0.70, 0.01):
+        if middle + ahead < nearest:
+            continue
+        *_, frame, grips = put(middle + ahead)
+        far = [
+            np.linalg.norm(grips[s] + frame @ (lift * [1, k, 1]) - shoulders[s], axis=1)
+            for s, k in (("L", 1), ("R", -1))
+        ]
+        if np.max(far) > 0.985 * sum(sizes):
+            continue
+        # As far from a folded arm as from a straight one, over the whole walk.
+        folded, stretched = elbow_angle(np.array([np.min(far), np.max(far)]), sizes)
+        cost = abs(folded + stretched - 2 * CART_DEG)
+        if cost < best:
+            best, place = cost, middle + ahead
+    if place is None:
+        raise ValueError("The arms do not reach over the cart's frame")
+
+    axle, yaw, rolled, frame, grips = put(place)
+    castor, turned = [], []
+    for x, y in cart.castors:
+        pivot = (axle + frame @ np.array([x, y, 0]))[:, :2]
+        _, angle, gone = trailer(pivot, cart.trail, facing[0], parts=16)
+        castor.append(angle)
+        turned.append(gone)
+    hands, wrists = {}, {}
+    for s, k in (("L", 1), ("R", -1)):
+        aside = k * frame[..., 1]
+        hands[s], wrists[s] = lay_hand(
+            grips[s], shoulders[s], frame[..., 0], aside, sizes, palm, CART_SKEW, flare
+        )
+    return dict(
+        wrists=wrists,
+        hands=hands,
+        axle=axle,
+        case_yaw=yaw,
+        tilt=0 * yaw,
+        castor=np.stack(castor, 1),
+        rolled=np.stack(turned, 1),
+        # The outer wheel goes further round a bend. Left one first.
+        rear=rolled[:, None] - (yaw - yaw[0])[:, None] * [cart.axle, -cart.axle],
+    )
+
+
+def solve(
+    body,
+    take,
+    heading,
+    case,
+    *,
+    origin=(0.0, 0.0),
+    stops=None,
+    gaze=0.0,
+    flare=FLARE_M,
+):
     """Everything needed to pose the character and the case at every step.
 
     stops is the step at which the stop clip begins. The case is then stood
     upright beside the character while they slow down. Without a case both arms
     swing as in the take. gaze turns the head to the left, in radians per step.
+    flare moves the elbows of the arms that hold something away from the body.
     """
     at = {n: i for i, n in enumerate(body.names)}
     count = len(take)
@@ -921,51 +1059,67 @@ def solve(body, take, heading, case, *, origin=(0.0, 0.0), stops=None, gaze=0.0)
 
     # The case is heavy, so its handle follows the shoulder without the bounce
     # of each step. The hand then follows the handle.
-    arm = ("R UpperArm", "R Forearm", "R Hand")
-    sizes = bones(*arm)
-    shoulder = head[:, at[arm[0]]]
-    knuckle = body.head[at["R Finger2"]] - body.head[at["R Hand"]]
-    across = body.head[at["R Finger4"]] - body.head[at["R Finger1"]]
-    rest = np.stack(
-        [unit(knuckle), unit(np.cross(np.cross(knuckle, across), knuckle))], 1
-    )
-    rest = np.column_stack([rest, np.cross(rest[:, 0], rest[:, 1])])
-    palm = float(np.linalg.norm(knuckle))
-    moving = dict(shoulder=shoulder, heading=heading, sizes=sizes, palm=palm)
-    if case.upright:
-        legs = []
-        for s in "LR":
-            toe, tip = at[f"{s} Toe0"], local[s]["tip"]
-            legs += [
-                (head[:, at[f"{s} Calf"]], KNEE_M),
-                (feet[s]["ankle"], ANKLE_M),
-                (head[:, toe], ANKLE_M),
-                (head[:, toe] + turn[:, toe] @ tip, TIP_M),
-            ]
-        held = push(path, legs, case, **moving)
+    sizes = bones("R UpperArm", "R Forearm", "R Hand")
+    shoulders = {s: head[:, at[f"{s} UpperArm"]] for s in "LR"}
+    _, palm = open_hand(body, at, "R")
+    moving = dict(heading=heading, sizes=sizes, palm=palm, flare=flare)
+    legs = []
+    for s in "LR":
+        toe, tip = at[f"{s} Toe0"], local[s]["tip"]
+        legs += [
+            (head[:, at[f"{s} Calf"]], KNEE_M),
+            (feet[s]["ankle"], ANKLE_M),
+            (head[:, toe], ANKLE_M),
+            (head[:, toe] + turn[:, toe] @ tip, TIP_M),
+        ]
+    if isinstance(case, Cart):
+        held = wheel_on(path, legs, case, shoulders=shoulders, **moving)
+        holds = [(s, held["hands"][s], held["wrists"][s]) for s in "LR"]
     else:
-        held = drag(speed, stops, case, **moving)
-    hand, wrist = held["hand"], held["wrist"]
+        moving["shoulder"] = shoulders["R"]
+        if case.upright:
+            held = push(path, legs, case, **moving)
+        else:
+            held = drag(speed, stops, case, **moving)
+        holds = [("R", held["hand"], held["wrist"])]
     facing = smooth(heading, 0.08 * RATE)
     back = np.stack([-np.sin(facing), np.cos(facing), np.zeros(count)], 1)
     right = np.stack([-np.cos(facing), -np.sin(facing), np.zeros(count)], 1)
-    for t in range(count):
-        hint = elbow_hint(shoulder[t], right[t], back[t])
-        elbow = limb(shoulder[t], sizes, wrist[t], hint)
-        palm_turn = hand[t] @ rest.T @ body.turn[at[arm[2]]]
-        point(t, arm[0], arm[1], elbow - shoulder[t])
-        # Turn the forearm with the hand, or the wrist wrings like a cloth.
-        i = at[arm[1]]
-        turn[t, i] = palm_turn @ body.turn[at[arm[2]]].T @ body.turn[i]
-        point(t, arm[1], arm[2], wrist[t] - elbow)
-        turn[t, at[arm[2]]] = palm_turn
-        ways = THUMB_ASKEW if case.upright else THUMB
-        curl(body, turn[t], at, hand[t], palm_turn, ways)
+    towed = isinstance(case, Case) and not case.upright
+    ways = THUMB if towed else THUMB_ASKEW
+    for s, hand, wrist in holds:
+        shoulder, aside = shoulders[s], right if s == "R" else -right
+        rest, _ = open_hand(body, at, s)
+        arm = [f"{s} {n}" for n in ("UpperArm", "Forearm", "Hand")]
+        sizes = bones(*arm)
+        for t in range(count):
+            hint = elbow_hint(shoulder[t], aside[t], back[t], flare)
+            elbow = limb(shoulder[t], sizes, wrist[t], hint)
+            palm_turn = hand[t] @ rest.T @ body.turn[at[arm[2]]]
+            point(t, arm[0], arm[1], elbow - shoulder[t])
+            # Turn the forearm with the hand, or the wrist wrings like a cloth.
+            i = at[arm[1]]
+            turn[t, i] = palm_turn @ body.turn[at[arm[2]]].T @ body.turn[i]
+            point(t, arm[1], arm[2], wrist[t] - elbow)
+            turn[t, at[arm[2]]] = palm_turn
+            curl(body, turn[t], at, hand[t], palm_turn, ways, s)
     head = forward(body, turn, root)
-    held = {k: v for k, v in held.items() if k != "hand"}
+    held = {k: v for k, v in held.items() if k not in ("hand", "hands", "wrists")}
     return solved | dict(head=head) | held
 
 
+def open_hand(body, at, side):
+    """The axes of a hand at rest, along it, towards the little finger and out of the
+    palm, and the length of the palm. A left hand's axes are a mirror image."""
+    wrist, *fingers = (body.head[at[f"{side} {n}"]] for n in HAND)
+    knuckle, across = fingers[1] - wrist, fingers[2] - fingers[0]
+    along = unit(knuckle)
+    wide = unit(np.cross(np.cross(knuckle, across), knuckle))
+    out = np.cross(along, wide) * (1 if side == "R" else -1)
+    return np.column_stack([along, wide, out]), float(np.linalg.norm(knuckle))
+
+
+HAND = ("Hand", "Finger1", "Finger2", "Finger4")
 # Bend of the finger joints in degrees from the palm's direction, base to tip.
 # Found by a random search over 2500 grips for both characters: these wrap the bar
 # with the fingers at most 6 mm inside it.
@@ -974,15 +1128,15 @@ THUMB = ((0.75, -0.45, 0.5), (0.7, 0.1, 0.7), (0.45, 0.55, 0.7))
 THUMB_ASKEW = ((0.75, -0.45, 0.5), (0.5, 0.0, 0.9), (0.1, 0.5, 0.9))
 
 
-def curl(body, turn, at, hand, palm_turn, ways=THUMB):
-    """Hook the fingers of the right hand around the bar.
+def curl(body, turn, at, hand, palm_turn, ways=THUMB, side="R"):
+    """Hook the fingers of a hand around the bar.
 
     ways are the directions of the thumb's bones in the axes of the hand.
     """
     down, _, palm = hand.T
-    rest_hand = body.turn[at["R Hand"]]
+    rest_hand = body.turn[at[f"{side} Hand"]]
     for finger in range(1, 5):
-        names = [f"R Finger{finger}{k}" for k in ("", "1", "2")]
+        names = [f"{side} Finger{finger}{k}" for k in ("", "1", "2")]
         for k, (name, bend) in enumerate(zip(names, CURL, strict=True)):
             i = at[name]
             turn[i] = palm_turn @ rest_hand.T @ body.turn[i]
@@ -995,7 +1149,7 @@ def curl(body, turn, at, hand, palm_turn, ways=THUMB):
             angle = math.radians(bend)
             aim = math.cos(angle) * down + math.sin(angle) * palm
             turn[i] = between(now, aim) @ turn[i]
-    thumb = [f"R Finger0{k}" for k in ("", "1", "2")]
+    thumb = [f"{side} Finger0{k}" for k in ("", "1", "2")]
     for k, (name, way) in enumerate(zip(thumb, ways, strict=True)):
         i = at[name]
         turn[i] = palm_turn @ rest_hand.T @ body.turn[i]

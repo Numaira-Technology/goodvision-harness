@@ -39,6 +39,13 @@ class Spec(NamedTuple):
         return self.size[0] / 2 - self.wheel / 2, self.body[1] / 2 - 0.030
 
     @property
+    def pivot(self):
+        """What a pose places: the middle on the floor, or the axle of two wheels."""
+        if self.spinner or not self.wheel:
+            return 0.0, 0.0, 0.0
+        return self.castor[0], 0.0, self.wheel / 2
+
+    @property
     def bar(self):
         """Middle of the handle bar, depth and height, handle pulled out."""
         return self.body[0] / 2 - RAIL_IN, self.reach - GRIP[1] / 2
