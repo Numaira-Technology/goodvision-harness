@@ -139,6 +139,8 @@ def person(row, kit, seconds, phase=0.0, bend=0.0):
     """Everything a renderer needs of one traveller, as arrays."""
     import passenger_bags
     import passenger_fitted
+    import passenger_hats
+    import passenger_rig
     import passenger_wardrobe
     import passenger_wheels
     import tow_motion as tow
@@ -160,7 +162,8 @@ def person(row, kit, seconds, phase=0.0, bend=0.0):
     keep = [i for i, f in enumerate(faces) if inside[list(f)].all()]
     parts = {"skin": (points, rig.weights, [faces[i] for i in keep])}
     # Cloth creeps into an open mesh and stays there, so it meets the whole body.
-    out["whole_f"], out["whole_n"] = flat([f for f in faces if whole[list(f)].all()])
+    closed = [f for f in faces if whole[list(f)].all()]
+    out["whole_f"], out["whole_n"] = flat(closed)
     out["skin_uv"] = uv[np.concatenate([seams[i] for i in keep])]
     for key, model in fitted.items():
         piece = model.on(points, rig.weights)
@@ -168,6 +171,16 @@ def person(row, kit, seconds, phase=0.0, bend=0.0):
         out[f"{key}_uv"] = model.uv[np.concatenate(model.seams)]
         if model.texture:
             out[f"{key}_picture"] = str(model.texture.relative_to(kit))
+    if hat := passenger_hats.worn(row, points, closed, parts["eyes"][0].mean(0)):
+        if "hair" in parts:
+            at, weights, some = parts["hair"]
+            pressed = hat.press(at, passenger_hats.edges_of(some))
+            parts["hair"] = (pressed, weights, some)
+        for name, (at, some) in hat.parts.items():
+            weights = np.zeros((len(at), len(passenger_rig.NAMES)))
+            weights[:, passenger_rig.NAMES.index("Head")] = 1
+            parts[f"hat_{name}"] = (at, weights, some)
+            out[f"hat_{name}_rgb"] = np.array(hat.colours[name])
     pieces = passenger_wardrobe.wear(shapes, points, rig.weights, row)
     for key, piece in zip(("top", "low"), pieces, strict=True):
         parts[key] = (piece.points, piece.weights, piece.faces)
@@ -323,7 +336,8 @@ def drape(source, dest, still=None):
                 collide(under, 0.003, 2)
     strapped(data)
     for key, value in data.items():
-        if key in MOVING or (key.startswith(("bag", "strap")) and value.ndim == 3):
+        extra = key.startswith(("bag", "strap", "hat"))
+        if key in MOVING or (extra and value.ndim == 3):
             data[key] = value[settle:].astype(np.float32)
     del data["whole_f"], data["whole_n"]
     count = len(data["skin"])

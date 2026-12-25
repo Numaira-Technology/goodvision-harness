@@ -93,7 +93,8 @@ def dressed(part, data, row, kit):
         rgb = [float(x) for x in row[f"{part}_rgb"].split()]
         return material(part, colour=rgb, rough=0.9)
     if f"{part}_rgb" in data:
-        made = material(part, colour=data[f"{part}_rgb"].tolist(), rough=0.6)
+        rough = 0.9 if part.startswith("hat") else 0.6
+        made = material(part, colour=data[f"{part}_rgb"].tolist(), rough=rough)
         if data.get(f"{part}_metal"):
             surface = made.node_tree.nodes["Principled BSDF"]
             surface.inputs["Metallic"].default_value = 1.0
@@ -155,6 +156,9 @@ def stand(data, row, kit, x, frame, turn=0.0, cases=None, since=None):
             finer.levels = finer.render_levels = 1
             thick = thing.modifiers.new("thick", "SOLIDIFY")
             thick.thickness, thick.offset = 0.002, 1
+        elif part.startswith("hat"):
+            thick = thing.modifiers.new("thick", "SOLIDIFY")
+            thick.thickness, thick.offset = 0.002, -1  # Inwards, away from the band.
 
 
 def room(far, above=None):
