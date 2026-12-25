@@ -20,6 +20,9 @@ APART = 0.95  # Metres between two people.
 EYE = 0.65
 # MakeHuman's old skins are painted orange beside its younger ones. Linear RGB.
 SKIN = {"old_asian_male": (1.15, 1.48, 1.82), "old_asian_female": (1.1, 1.3, 1.45)}
+# MakeHuman's hair comes in one colour each, one bob in white. Mean linear RGB.
+HAIR = {"black": (0.02, 0.016, 0.014), "brown": (0.09, 0.05, 0.03)}
+HAIR["grey"] = (0.28, 0.28, 0.28)
 PARTS = ("skin", "hair", "shoes", "eyes", "brows", "low", "top")
 CLOTH = ("top", "low")
 
@@ -31,6 +34,20 @@ def person(path):
 
 def split(corners, counts):
     return [part.tolist() for part in np.split(corners, np.cumsum(counts)[:-1])]
+
+
+def mean_colour(picture):
+    """Linear RGB of what is not a hole."""
+    import bpy
+
+    image = bpy.data.images.load(str(picture), check_existing=True)
+    at = np.empty(len(image.pixels), np.float32)
+    image.pixels.foreach_get(at)
+    some = at.reshape(-1, 4)[::97]
+    seen = some[some[:, 3] > 0.5][:, :3]
+    return np.where(
+        seen <= 0.04045, seen / 12.92, ((seen + 0.055) / 1.055) ** 2.4
+    ).mean(0)
 
 
 def material(name, picture=None, colour=(1, 1, 1), rough=0.8, holes=False):
@@ -73,8 +90,10 @@ def dressed(part, data, row, kit):
         return material(part, colour=rgb, rough=0.9)
     if f"{part}_rgb" in data:
         return material(part, colour=data[f"{part}_rgb"].tolist(), rough=0.6)
-    picture = kit / str(data[f"{part}_picture"])
-    return material(part, picture, rough=0.6, holes=part != "shoes")
+    picture, tint = kit / str(data[f"{part}_picture"]), (1, 1, 1)
+    if part in ("hair", "brows") and row.get("hair_tone"):
+        tint = HAIR[row["hair_tone"]] / np.maximum(mean_colour(picture), 1e-3)
+    return material(part, picture, tint, rough=0.6, holes=part != "shoes")
 
 
 def stand(data, row, kit, x, frame, turn=0.0):

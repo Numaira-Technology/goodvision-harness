@@ -9,22 +9,29 @@ Cases and carts roll on the floor and pull at the arm: `passenger_tow.py`.
 """
 
 from dataclasses import dataclass, field
+from itertools import zip_longest
 
 import numpy as np
 
 UP = np.array([0.0, 0.0, 1.0])
 BACK = np.array([0.0, 1.0, 0.0])  # People face -Y.
 THICK = 0.004  # Metres of webbing.
-# How often a colour is seen, linear RGB. A guess: the census did not ask.
-COLOURS = {
-    (0.018, 0.018, 0.02): 9,
-    (0.05, 0.05, 0.055): 3,
-    (0.02, 0.03, 0.07): 2,
-    (0.33, 0.25, 0.16): 2,
-    (0.12, 0.06, 0.03): 1,
-    (0.55, 0.52, 0.46): 2,
-    (0.2, 0.03, 0.03): 1,
+COLOURS = {  # Linear RGB of the census's names.
+    "black": (0.018, 0.018, 0.02),
+    "grey": (0.13, 0.13, 0.14),
+    "navy": (0.02, 0.03, 0.07),
+    "blue": (0.06, 0.13, 0.3),
+    "white": (0.6, 0.58, 0.54),
+    "beige": (0.4, 0.31, 0.2),
+    "brown": (0.13, 0.065, 0.03),
+    "red": (0.25, 0.03, 0.03),
+    "pink": (0.5, 0.24, 0.26),
+    "green": (0.07, 0.11, 0.06),
+    "yellow": (0.5, 0.32, 0.05),
+    "purple": (0.13, 0.08, 0.2),
+    "pattern": (0.22, 0.17, 0.13),
 }
+SIZES = {"small": 0.8, "medium": 1.0, "large": 1.2}
 
 
 @dataclass
@@ -254,20 +261,21 @@ def tote(joint, shirt, size, colour, rng):
     wide, tall, deep = 0.34 * size, 0.3 * size, 0.08 * size
     shoulder = joint["l-shoulder"] * [s, 1, 1]
     waist = joint["spine-2"]
+    way = np.array([s * 0.92, 0.39, 0])
     hit, share = meet(
         shirt.points,
         triangles(shirt.faces),
         waist[None] * [0, 1, 1],
-        np.array([[s * 0.8, 0.6, 0]]),
+        way[None],
     )
-    edge = waist + 0.15 * size * np.array([s * 0.8, 0.6, 0])
+    edge = waist + 0.15 * size * way
     if hit[0] >= 0:
         edge = share[0] @ shirt.points[triangles(shirt.faces)[hit[0]]]
-    at = edge + (deep / 2 + 0.01) * np.array([s * 0.8, 0.6, 0])
+    at = edge + (deep / 2 + 0.01) * way
     at[2] = waist[2] - 0.04 * size
     points, faces = block((wide, deep, tall), 0.025 * size)
     points[:, 1] *= 1 - 0.35 * (points[:, 2] / tall + 0.5)  # Flat at the top.
-    turn = np.array([[0.6, s * 0.8, 0], [-s * 0.8, 0.6, 0], [0, 0, 1]])
+    turn = np.array([[way[1], way[0], 0], [-way[0], way[1], 0], [0, 0, 1]])
     center = shoulder * [0.8, 1, 1] - 0.1 * size * UP
     ends = np.array([[-0.3 * wide, 0, tall / 2], [0.3 * wide, 0, tall / 2]])
     ends = ends @ turn.T + at
@@ -326,12 +334,13 @@ def carried(bag, body, turn, head, groups):
 def worn(row, joint, shirt):
     """The bags of one row of the register that are not on wheels."""
     rng = np.random.default_rng([7, int(row["id"])])
-    size = float(np.clip(float(row["height_cm"]) / 165, 0.7, 1.05))
-    kinds = [k for k in row["bags"].split("+") if k]
-    shades, odds = list(COLOURS), np.array(list(COLOURS.values()), float)
+    person = float(np.clip(float(row["height_cm"]) / 165, 0.7, 1.05))
+    kinds, looks = (row.get(k, "").split("+") for k in ("bags", "bag_looks"))
     out = []
-    for kind in kinds:
-        colour = shades[rng.choice(len(shades), p=odds / odds.sum())]
+    for kind, look in zip_longest(kinds, looks, fillvalue=""):
+        tone, big, _ = look.split(":") if look else ("", "", "")
+        colour = COLOURS.get(tone, COLOURS["black"])
+        size = person * SIZES.get(big, 1.0)
         if kind == "backpack":
             out.append(backpack(joint, shirt, size, colour, rng))
         elif kind == "crossbody":
@@ -339,7 +348,7 @@ def worn(row, joint, shirt):
         elif kind == "shoulder":
             out.append(tote(joint, shirt, size, colour, rng))
         elif kind == "plastic":
-            out.append(in_hand(kind, size, (0.62, 0.6, 0.56), rng))
+            out.append(in_hand(kind, size, colour, rng))
         elif kind == "handbag":
             out.append(in_hand(kind, size, colour, rng))
     return out

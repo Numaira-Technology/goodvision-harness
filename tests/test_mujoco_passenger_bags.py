@@ -82,6 +82,12 @@ def test_everybody_wears_what_the_register_says():
     found = bags.worn(row, joint, shirt)
     kinds = [b.kind for b in found]
     assert kinds == ["backpack", "crossbody", "handbag", "plastic", "shoulder"]
+    looks = "red:large:back" + "+black:small:hip-front" * 4
+    larger = bags.worn(row | {"bag_looks": looks}, joint, shirt)[0]
+    assert larger.colour == bags.COLOURS["red"]
+    assert np.ptp(larger.points[:, 0]) == pytest.approx(
+        1.2 * np.ptp(found[0].points[:, 0])
+    )
     back = found[0].points
     assert back[:, 1].min() > 0.14  # Behind the shirt, not in it.
     assert [b.points.tolist() for b in bags.worn(row, joint, shirt)] == [

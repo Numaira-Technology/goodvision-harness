@@ -1,7 +1,7 @@
 """Draw a register of invented travellers from what is known and what was counted.
 
     python passenger_register.py LABELS.jsonl OUT.csv [--hems HEMS.json]
-        [--people 3000] [--seed 0]
+        [--colours COLOURS.json] [--bags BAGS.jsonl] [--people 3000] [--seed 0]
 
 One row is one person. Groups are drawn first, because a child does not fly alone and
 couples are of an age. The groups are weighted until sex, age and group size meet the
@@ -431,7 +431,42 @@ def looks(rng, person):
     }
 
 
-def register(labels, hems=None, people=3000, seed=0, colours=None):
+def hair_tone(labels, row, seed):
+    """black, brown or grey, as often as counted; all the grey goes to the old."""
+    rng = np.random.default_rng([seed, 13, row["id"]])  # As in `bag_looks`.
+    told = [r.get("hair_tone") for r in labels]
+    told = [tone for tone in told if tone in ("black", "brown", "grey")]
+    old = GUESSED_AGES[60, 79] / (1 - GUESSED_AGES[0, 12])
+    if (
+        row["age"] >= 60
+        and told
+        and rng.random() < told.count("grey") / len(told) / old
+    ):
+        return "grey"
+    seen = [r.get("hair_tone") for r in labels if r.get("sex") == row["sex"]]
+    seen = [tone for tone in seen if tone in ("black", "brown")]
+    return str(rng.choice(seen)) if seen and row["age"] > 17 else "black"
+
+
+def bag_looks(seen, row, seed):
+    """Colour, size and place of every bag of `row`, as `black:medium:back+...`.
+
+    Drawn apart from everything else, so that knowing more about bags does not give
+    the register other people.
+    """
+    rng = np.random.default_rng([seed, 11, row["id"]])
+    out = []
+    for kind in row["bags"]:
+        told = [b for b in seen if b["kind"] == kind and b["seen"]]
+        looks = []
+        for key in ("colour", "size", "where"):
+            known = [b[key] for b in told if b[key] != "unknown"]
+            looks.append(str(rng.choice(known)) if known else "")
+        out.append(":".join(looks))
+    return "+".join(out)
+
+
+def register(labels, hems=None, people=3000, seed=0, colours=None, bags=()):
     rng = np.random.default_rng(seed)
     groups = pool(rng, max(4000, 6 * people))
     chosen = pick(rng, groups, weigh(groups), people)
@@ -469,6 +504,8 @@ def register(labels, hems=None, people=3000, seed=0, colours=None):
                     person[f"{part}_rgb"] = paint(rng, found, part, sex, tone)
                 if person["bottom"] == "dress":
                     person["low_rgb"] = person["top_rgb"]
+            person["bag_looks"] = bag_looks(bags, person, seed)
+            person["hair_tone"] = hair_tone(labels, person, seed)
             rows.append(person)
     return rows
 
@@ -518,6 +555,7 @@ def main():
     parser.add_argument("out", type=Path)
     parser.add_argument("--hems", type=Path)
     parser.add_argument("--colours", type=Path)
+    parser.add_argument("--bags", type=Path)
     parser.add_argument("--people", type=int, default=3000)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
@@ -527,7 +565,9 @@ def main():
     hems = json.loads(args.hems.read_text()) if args.hems else None
     colours = json.loads(args.colours.read_text()) if args.colours else None
     labels = travellers(labels)
-    rows = register(labels, hems, args.people, args.seed, colours)
+    told = args.bags.read_text().splitlines() if args.bags else []
+    bags = [json.loads(x) for x in told]
+    rows = register(labels, hems, args.people, args.seed, colours, bags)
     keys = [k for k in rows[0] if k not in ("age_band", "alone", "hem")] + ["hem"]
     with args.out.open("w", newline="") as file:
         table = csv.DictWriter(file, keys, extrasaction="ignore")

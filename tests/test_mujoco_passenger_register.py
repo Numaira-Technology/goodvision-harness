@@ -22,6 +22,7 @@ def labels(count=400):
             | {"bottom_tone": "dark" if man else "light", "top_tone": "light"}
             | {"bags": ["backpack"] if man else ["suitcase", "trolley"]}
             | {"hair": "short" if man else ("long", "bun")[i % 2]}
+            | {"hair_tone": "black" if man else "brown"}
             | {"shoes": "sneakers", "shoe_tone": "light" if man else "dark"}
         )
     return out
@@ -86,6 +87,18 @@ def test_hair_and_shoes_follow_the_labels(rows):
     buns = np.mean([r["hair"] == "ponytail01" for r in women])
     assert buns == pytest.approx(0.5, abs=0.08)
     assert np.mean([r["shoes"] == "shoes05" for r in rows if r["sex"] == "m"]) > 0.9
+    assert {r["hair_tone"] for r in women if 17 < r["age"] < 50} == {"brown"}
+
+
+def test_as_much_grey_hair_as_counted_and_only_on_the_old():
+    told = [
+        r | ({"hair_tone": "grey"} if i % 25 == 0 else {})
+        for i, r in enumerate(labels())
+    ]
+    rows = register.register(told, None, 3000, 0)
+    grey = [r["age"] for r in rows if r["hair_tone"] == "grey"]
+    assert min(grey) >= 60
+    assert len(grey) / len(rows) == pytest.approx(0.04, abs=0.012)
 
 
 def test_only_trousers_have_a_hem_and_it_was_measured(rows):
@@ -120,6 +133,23 @@ def test_colours_come_from_people_with_the_same_tone_and_wrong_ones_are_dropped(
         assert rgb == pytest.approx(of[r["top_tone"]], rel=0.4)
         if r["bottom"] == "dress":
             assert r["low_rgb"] == r["top_rgb"]
+
+
+def test_bags_look_like_the_counted_ones_and_change_nobody():
+    bags = [
+        {"kind": "backpack", "seen": True, "where": "back"} | looks
+        for looks in (
+            {"colour": "black", "size": "unknown"},
+            {"colour": "unknown", "size": "medium"},
+        )
+    ]
+    bags += [bags[0] | {"seen": False, "colour": "red"}]
+    plain = register.register(labels(), None, 200, 0)
+    rows = register.register(labels(), None, 200, 0, None, bags)
+    for before, after in zip(plain, rows, strict=True):
+        assert {**before, "bag_looks": ""} == {**after, "bag_looks": ""}
+        if after["bags"] == ("backpack",):
+            assert after["bag_looks"] == "black:medium:back"
 
 
 def test_people_whose_age_was_not_seen_count_as_well():
