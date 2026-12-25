@@ -37,10 +37,3 @@ def test_the_size_of_the_picture_does_not_matter():
 )
 def test_legs_that_touch_or_hide_are_not_measured(legs):
     assert trousers.leg_width(*standing(**legs)) is None
-
-
-def test_a_strip_falls_apart_at_its_white_bars():
-    views = [np.full((420, w, 3), 90, np.uint8) for w in (150, 170, 160)]
-    bar = np.full((420, 6, 3), 255, np.uint8)
-    strip = np.concatenate([views[0], bar, views[1], bar, views[2]], axis=1)
-    assert [v.shape[1] for v in trousers.panels(strip)] == [150, 170, 160]

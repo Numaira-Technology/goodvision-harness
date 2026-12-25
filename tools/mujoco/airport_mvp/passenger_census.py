@@ -5,10 +5,12 @@ r"""Count the different travellers in walking-tour footage, and tally their labe
     python passenger_census.py draw OUT TASK [--each 22]
     python passenger_census.py tally LABELS.jsonl [--audit AUDIT.jsonl]
 
-`track` writes OUT/people.<clip>.json and one strip of views per person, with all
+`track` writes OUT/people.<clip>.json and up to three pictures per number, with all
 faces hidden. `draw` takes the same number of people from every video at random and
-lays them out for a labeller, who writes one line per person. `tally` turns the
-lines into shares. Clips of one video are one cluster: people filmed together
+lays them out for a labeller, who writes one line per person. Picture 1 says who is
+meant. In a crowd a number can pass to somebody else, so the labeller lists in `same`
+which other pictures show that person, and `pictures` hands out no others. `tally`
+turns the lines into shares. Clips of one video are one cluster: people filmed together
 dress alike, so ten videos of twenty say more than two of a hundred.
 
 A walking camera keeps people who walk its way in view for minutes and passes
@@ -30,9 +32,14 @@ import numpy as np
 RATE = 6  # Frames per second: a walker moves half a body width.
 LOST = 9  # Frames. Longer, and a passer-by takes over the lost one's number.
 SAME = 0.25  # Overlap of the box with where it should be by now.
+# Of 255. In the summer count 100 pictures of 543 showed somebody else than picture 1.
+# This parts 65 of them, and 21 % of the right ones, which were seconds apart; between
+# two frames a coat changes far less. What slips through, the labeller sorts out.
+OTHER = 50
 LINE = 0.30  # Of the picture's height: a grown-up about 6 m from a phone lens.
 SEEN = 0.16  # Smaller than this, a bag strap is under two pixels.
 VIEWS = 3
+TALL = 420  # Pixels of a picture of one person.
 NOSE, CROWN, NECK = 0, 17, 18  # Among the 26 Halpe points.
 SURE = 0.35
 T95 = {
@@ -57,18 +64,45 @@ def overlap(a, b):
     return w * h / (area - w * h)
 
 
-def follow(frames):
-    """People, each a list of (frame, box), from the boxes of every frame."""
+def clothes(picture, box):
+    """Median colour of the shirt and of the thighs, two rows of RGB."""
+    x, y, w, h = box[0], box[1], box[2] - box[0], box[3] - box[1]
+    rows = []
+    for top, bottom in ((0.24, 0.44), (0.55, 0.72)):
+        a, b = max(0, int(y + top * h)), max(0, int(y + bottom * h))
+        c, d = max(0, int(x + 0.35 * w)), max(0, int(x + 0.65 * w))
+        patch = picture[a : max(b, a + 1), c : max(d, c + 1)].reshape(-1, 3)
+        rows.append(np.median(patch, axis=0) if len(patch) else np.full(3, np.nan))
+    return np.array(rows, float)
+
+
+def differ(a, b):
+    """How far two outfits are apart: the shirt or the thighs, whichever is more."""
+    apart = np.abs(a - b).mean(axis=1)
+    return 0.0 if np.isnan(apart).all() else float(np.nanmax(apart))
+
+
+def follow(frames, looks=None):
+    """People, each a list of (frame, box), from the boxes of every frame.
+
+    `looks` holds the `clothes` of every box. Two people who cross share one place for
+    a moment, and without it the one in front takes over the other's number.
+    """
     live, done = [], []
     for n, boxes in enumerate(frames):
         boxes = [np.asarray(b, float) for b in boxes]
+        worn = looks[n] if looks else None
         done += [t for t in live if n - t["at"][-1][0] > LOST]
         live = [t for t in live if n - t["at"][-1][0] <= LOST]
         pairs = []
         for i, t in enumerate(live):
             last, box = t["at"][-1]
             ahead = box + t["pace"] * (n - last)
-            pairs += [(overlap(ahead, b), i, j) for j, b in enumerate(boxes)]
+            pairs += [
+                (overlap(ahead, b), i, j)
+                for j, b in enumerate(boxes)
+                if not worn or differ(t["worn"], worn[j]) < OTHER
+            ]
         taken, busy = set(), set()
         for much, i, j in sorted(pairs, reverse=True):
             if much < SAME or i in busy or j in taken:
@@ -79,8 +113,13 @@ def follow(frames):
             last, box = t["at"][-1]
             t["pace"] = 0.5 * t["pace"] + 0.5 * (boxes[j] - box) / (n - last)
             t["at"].append((n, boxes[j]))
+            t["worn"] = worn[j] if worn else None
         live += [
-            {"at": [(n, b)], "pace": np.zeros(4)}
+            {
+                "at": [(n, b)],
+                "pace": np.zeros(4),
+                "worn": worn[j] if worn else None,
+            }
             for j, b in enumerate(boxes)
             if j not in taken
         ]
@@ -116,7 +155,7 @@ def views(track, others, size):
             chosen.append((n, b))
         if len(chosen) == VIEWS:
             break
-    return sorted(chosen, key=lambda c: c[0])
+    return chosen
 
 
 def face(points, box):
@@ -124,7 +163,8 @@ def face(points, box):
     tall = box[3] - box[1]
     crown, neck, nose = (points[i] for i in (CROWN, NECK, NOSE))
     head = neck[1] - crown[1]
-    if min(crown[2], neck[2]) < SURE or not 0.06 * tall < head < 0.24 * tall:
+    # Somebody close is cut off at the waist, and the head is a third of the box.
+    if min(crown[2], neck[2]) < SURE or not 0.06 * tall < head < 0.6 * tall:
         middle = (box[0] + box[2]) / 2
         return middle - 0.13 * tall, box[1], middle + 0.13 * tall, box[1] + 0.19 * tall
     middle = nose[0] if nose[2] >= SURE else (crown[0] + neck[0]) / 2
@@ -231,29 +271,29 @@ def read(clip, ffmpeg, rate=RATE):
         yield np.frombuffer(raw, np.uint8).reshape(h, w, 3)
 
 
-def strip(pictures, tall=420):
-    """Views of one person side by side at one height."""
+def pictures(folder, row):
+    """RGB arrays of the person `row` is about: picture 1 and those in `same`."""
     from PIL import Image
 
-    parts = [Image.fromarray(p) for p in pictures]
-    parts = [p.resize((max(1, round(p.width * tall / p.height)), tall)) for p in parts]
-    out = Image.new("RGB", (sum(p.width + 6 for p in parts) - 6, tall), "white")
-    x = 0
-    for p in parts:
-        out.paste(p, (x, 0))
-        x += p.width + 6
+    out = []
+    for k in (1, *row["same"]):
+        with Image.open(Path(folder) / f"{row['id']}-{k}.jpg") as image:
+            out.append(np.array(image.convert("RGB")))
     return out
 
 
 def track_clip(clip, detect, pose, ffmpeg, out):
+    from PIL import Image
+
     name = Path(clip).stem
-    boxes, size = [], None
+    boxes, looks, size = [], [], None
     for picture in read(clip, ffmpeg):
         size = picture.shape[1::-1]
         found = np.array(detect(picture[:, :, ::-1])).reshape(-1, 4)
         boxes.append([b.astype(float) for b in found])
+        looks.append([clothes(picture, b) for b in boxes[-1]])
     wanted, people = defaultdict(list), []
-    for t in follow(boxes):
+    for t in follow(boxes, looks):
         others = {n: [b for b in boxes[n] if overlap(b, at) < 0.99] for n, at in t}
         if len(t) >= RATE and (seen := views(t, others, size)):
             who = f"{name}/{len(people):03d}"
@@ -262,10 +302,11 @@ def track_clip(clip, detect, pose, ffmpeg, out):
             people.append(
                 {"id": who, "clip": name, "how": how(t, size[1])}
                 | {"tall": round(float(tall), 3), "from": first, "to": last}
+                | {"pictures": len(seen)}
             )
-            for n, b in seen:
-                wanted[n].append((who, b))
-    cut = defaultdict(list)
+            for k, (n, b) in enumerate(seen, 1):
+                wanted[n].append((f"{who}-{k}", b))
+    (Path(out) / name).mkdir(parents=True, exist_ok=True)
     for n, picture in enumerate(read(clip, ffmpeg)):
         if n not in wanted:
             continue
@@ -277,10 +318,9 @@ def track_clip(clip, detect, pose, ffmpeg, out):
             tall = b[3] - b[1]
             x0, y0 = (int(max(0, v)) for v in (b[0] - 0.08 * tall, b[1] - 0.03 * tall))
             x1, y1 = int(b[2] + 0.08 * tall), int(b[3] + 0.03 * tall)
-            cut[who].append(picture[y0:y1, x0:x1])
-    (Path(out) / name).mkdir(parents=True, exist_ok=True)
-    for who, pictures in cut.items():
-        strip(pictures).save(Path(out) / f"{who}.jpg", quality=90)
+            part = Image.fromarray(picture[y0:y1, x0:x1])
+            wide = max(1, round(part.width * TALL / part.height))
+            part.resize((wide, TALL)).save(Path(out) / f"{who}.jpg", quality=90)
     (Path(out) / f"people.{name}.json").write_text(json.dumps(people))
     ways = [p["how"] for p in people]
     busy = int(np.median([len(b) for b in boxes])) if boxes else 0
@@ -306,26 +346,32 @@ def choose(people, each, seed=0):
 
 
 def lay_out(people, folder, out, wide=1500, tall=1330):
-    """Sheets of strips under their ids, one video to a sheet or more."""
+    """Sheets of numbered pictures under ids, picture 1 in a red frame."""
     from PIL import Image, ImageDraw
 
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     sheet, spot, count = None, [0, 0], defaultdict(int)
     for k, p in enumerate(people):
-        with Image.open(Path(folder) / f"{p['id']}.jpg") as image:
-            part = image.convert("RGB")
-        if spot[0] + part.width > wide:
-            spot = [0, spot[1] + part.height + 22]
+        all_of = p | {"same": range(2, p["pictures"] + 1)}
+        parts = [Image.fromarray(a) for a in pictures(folder, all_of)]
+        width = sum(q.width + 8 for q in parts)
+        if spot[0] + width > wide:
+            spot = [0, spot[1] + TALL + 24]
         fresh = k == 0 or video(p["clip"]) != video(people[k - 1]["clip"])
-        if fresh or spot[1] + part.height + 18 > tall:
+        if fresh or spot[1] + TALL + 20 > tall:
             sheet, spot = Image.new("RGB", (wide, tall), "white"), [0, 0]
             count[video(p["clip"])] += 1
-        sheet.paste(part, (spot[0], spot[1] + 16))
-        ImageDraw.Draw(sheet).text(
-            (spot[0] + 2, spot[1]), p["id"], fill="red", font_size=15
-        )
-        spot[0] += part.width + 14
+        pen, x = ImageDraw.Draw(sheet), spot[0]
+        for n, q in enumerate(parts, 1):
+            sheet.paste(q, (x, spot[1] + 20))
+            name = p["id"] if n == 1 else str(n)
+            pen.text((x + 2, spot[1]), name, fill="red", font_size=15)
+            if n == 1:
+                edge = (x, spot[1] + 20, x + q.width - 1, spot[1] + 19 + TALL)
+                pen.rectangle(edge, outline="red", width=3)
+            x += q.width + 8
+        spot[0] += width + 14
         name = video(p["clip"])
         sheet.save(out / f"sheet-{name}-{count[name]}.jpg", quality=90)
 
@@ -366,6 +412,11 @@ QUESTIONS = {
     "裙子": known("bottom", "skirt", "dress"),
     "下装深色": known("bottom_tone", "dark"),
     "戴帽子": known("hat", True),
+    "长发披着": known("hair", "long"),
+    "扎马尾或盘发": known("hair", "ponytail", "bun"),
+    "运动鞋": known("shoes", "sneakers"),
+    "凉鞋或拖鞋": known("shoes", "sandals"),
+    "浅色鞋": known("shoe_tone", "light"),
     "带着东西": carries(),
     "双肩包": carries("backpack"),
     "斜挎或单肩包": carries("crossbody", "shoulder"),

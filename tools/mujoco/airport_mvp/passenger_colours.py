@@ -1,6 +1,6 @@
-"""Measure the colours that counted travellers wear, from their strips.
+"""Measure the colours that counted travellers wear, from their pictures.
 
-    python passenger_colours.py POSE.onnx STRIPS PEOPLE.json OUT.json [--device cuda]
+    python passenger_colours.py POSE.onnx PICTURES LABELS.jsonl OUT.json [--device cuda]
 
 Clothes coloured by hand came out too bright and too clean beside real footage. Here
 every garment gets one linear RGB value: the median of the shirt's front, or of the
@@ -16,8 +16,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
+from passenger_census import pictures
 from passenger_repaint_check import HALPE
-from passenger_trousers import SURE, panels
+from passenger_trousers import SURE
 
 WHITE = 0.8  # What the brightest surfaces of a hall reflect.
 TOP = ((0.25, 0.75), (0.2, 0.75))  # Across the shoulders and down to the hips.
@@ -63,9 +64,9 @@ def garments(view, points):
     return out
 
 
-def measure(strip, pose):
+def measure(views, pose):
     found = {"top": [], "low": []}
-    for view in panels(strip):
+    for view in views:
         h, w = view.shape[:2]
         points, sure = pose(
             view[:, :, ::-1], bboxes=[[0.05 * w, 0.03 * h, 0.95 * w, h]]
@@ -81,20 +82,18 @@ def measure(strip, pose):
 
 
 def main():
-    from PIL import Image
     from rtmlib import RTMPose
 
     parser = argparse.ArgumentParser(description=__doc__)
-    for place in ("pose", "strips", "people", "out"):
+    for place in ("pose", "folder", "labels", "out"):
         parser.add_argument(place, type=Path)
     parser.add_argument("--device", default="cpu")
     args = parser.parse_args()
     run = {"backend": "onnxruntime", "device": args.device}
     pose = RTMPose(str(args.pose), model_input_size=(192, 256), **run)
     out = {}
-    for p in json.loads(args.people.read_text()):
-        with Image.open(args.strips / f"{p['id']}.jpg") as image:
-            out[p["id"]] = measure(np.array(image.convert("RGB")), pose)
+    for r in map(json.loads, args.labels.read_text().splitlines()):
+        out[r["id"]] = measure(pictures(args.folder, r), pose)
     args.out.write_text(json.dumps(out))
     told = [sum(v[k] is not None for v in out.values()) for k in ("top", "low")]
     print(len(out), "people; shirts and lower garments measured:", *told)

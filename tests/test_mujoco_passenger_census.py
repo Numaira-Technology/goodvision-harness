@@ -27,6 +27,43 @@ def test_two_people_who_pass_each_other_stay_two():
     assert sorted(len(t) for t in census.follow(frames)) == [40, 40]
 
 
+RED, BLUE = (np.array([[c, 40, 40], [30, 30, 30]]) for c in (200, 20))
+
+
+def test_whoever_steps_in_front_gets_a_number_of_their_own():
+    """The detector sees only the one in front, right where the other one stood."""
+    frames = [[person(600 + 4 * n, 480 if n < 20 else 500)] for n in range(40)]
+    looks = [[RED if n < 20 else BLUE] for n in range(40)]
+    assert len(census.follow(frames)) == 1  # What went wrong in the summer count.
+    assert [len(t) for t in census.follow(frames, looks)] == [20, 20]
+
+
+def test_a_shadow_does_not_make_somebody_new():
+    frames = [[person(600 + 4 * n, 480)] for n in range(40)]
+    looks = [[RED * (0.75 if 15 < n < 25 else 1)] for n in range(40)]
+    assert len(census.follow(frames, looks)) == 1
+
+
+def test_clothes_are_the_shirt_and_the_thighs():
+    picture = np.zeros((1080, 1920, 3), np.uint8)
+    box = person(900, 600)
+    picture[500:700, 700:1100] = (200, 10, 10)
+    picture[700:1000, 700:1100] = (10, 10, 90)
+    assert census.clothes(picture, box).tolist() == [[200, 10, 10], [10, 10, 90]]
+    assert census.differ(census.clothes(picture, box), np.zeros((2, 3))) > 70
+
+
+def test_pictures_of_somebody_else_are_never_handed_out(tmp_path):
+    from PIL import Image
+
+    (tmp_path / "01-0m00").mkdir()
+    for k in (1, 2, 3):
+        name = tmp_path / f"01-0m00/007-{k}.jpg"
+        Image.new("RGB", (100 * k, 420)).save(name)
+    row = {"id": "01-0m00/007", "same": [3]}
+    assert [p.shape[1] for p in census.pictures(tmp_path, row)] == [100, 300]
+
+
 def test_somebody_hidden_for_a_second_is_not_counted_twice():
     frames = [[person(300 + 20 * n, 400)] if not 10 < n < 17 else [] for n in range(40)]
     assert len(census.follow(frames)) == 1
@@ -56,9 +93,10 @@ def test_views_are_whole_alone_and_apart():
     beside = person(960, 560)
     others = {n: [beside] if n > 50 else [] for n in range(60)}
     seen = [n for n, _ in census.views(track, others, SIZE)]
+    assert seen[0] == max(seen)  # The largest leads: it says who is meant.
     assert len(seen) == census.VIEWS
     assert max(seen) <= 50
-    assert min(np.diff(seen)) >= 3
+    assert min(np.diff(sorted(seen))) >= 3
 
 
 def test_no_view_of_somebody_cut_off_by_the_frame():
@@ -86,6 +124,12 @@ def test_the_face_is_gone_and_the_clothes_are_not():
     census.hide(picture, census.face(halpe((900, 440), (900, 530)), box))
     assert picture[470:520, 870:930].std() < 0.3 * before[470:520, 870:930].std()
     assert (picture[545:] == before[545:]).all()
+
+
+def test_the_whole_face_goes_where_only_the_upper_body_shows():
+    box = person(900, 600)  # The chin is a third of the way down.
+    x0, y0, x1, y1 = census.face(halpe((900, 410), (900, 610)), box)
+    assert y0 <= 450 and y1 >= 610 and x1 - x0 >= 200
 
 
 def test_a_head_the_pose_model_missed_is_hidden_generously():

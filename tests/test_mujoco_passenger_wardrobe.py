@@ -103,6 +103,25 @@ def test_everybody_is_covered_and_nothing_pokes_through(shapes, size):
 
 @needs_shapes
 @pytest.mark.parametrize("size", SIZES)
+@pytest.mark.parametrize(
+    "sleeve, reach", [("short", (0.4, 0.75)), ("long", (1.8, 2.1))]
+)
+def test_sleeves_end_where_the_register_says(shapes, size, sleeve, reach):
+    sex, years, x = SIZES[size]
+    points = shapes.mesh(sex, years, x)
+    person = {"sex": sex, "sleeve": sleeve, "bottom": "trousers", "hem": 0.42}
+    top = wardrobe.wear(shapes, points, BONES, person)[0]
+    joint = wardrobe.Suit(shapes, points, BONES).joint
+    arm = [joint[f"l-{k}"] for k in ("shoulder", "elbow", "hand")]
+    t, bone = wardrobe.down_the_arm(top.points, *arm)
+    # The side of a loose shirt hangs almost as near to the arm as a sleeve.
+    sleeves = np.linalg.norm(top.points - bone, axis=1) < 0.09
+    sleeves &= top.points[:, 2] > np.interp(t, [0, 1, 2], [p[2] for p in arm]) - 0.09
+    assert reach[0] < t[sleeves].max() < reach[1]
+
+
+@needs_shapes
+@pytest.mark.parametrize("size", SIZES)
 def test_a_shirt_has_a_round_neck_that_the_body_holds(shapes, size):
     points = shapes.mesh(*SIZES[size])
     suit = wardrobe.Suit(shapes, points, BONES)

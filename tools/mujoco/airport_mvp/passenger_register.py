@@ -127,6 +127,9 @@ WORN = {  # What each choice looks at, in the order of drawing.
     "top_tone": ("sex", "bottom_tone"),
     "hat": ("age_band",),
     "bags": ("sex", "alone"),
+    "hair_style": ("sex", "age_band"),
+    "shoe_kind": ("sex",),
+    "shoe_tone": ("sex", "shoe_kind"),
 }
 
 
@@ -316,6 +319,7 @@ def tidy(row):
     out["age_band"] = "old" if out.get("age") == "old" else "adult"
     party = out.get("party")
     out["alone"] = None if party is None else party == 1
+    out["hair_style"], out["shoe_kind"] = out.get("hair"), out.get("shoes")
     if out.get("bags") is not None:
         out["bags"] = tuple(sorted(set(out["bags"])))
     return out
@@ -337,6 +341,8 @@ def learn(labels):
 
 def draw(rng, seen, key, given):
     cells, overall = seen[key]
+    if not overall:
+        return None
     options = sorted(overall, key=str)
     base = np.array([overall[o] for o in options], float)
     here = np.array([cells[given][o] for o in options], float)
@@ -355,20 +361,29 @@ def dress(rng, seen, person):
     return person
 
 
-# Not counted yet, so a guess: MakeHuman's hair and shoes, and how often.
+# What MakeHuman has for a style that was counted. It has no bun, no bald head for
+# women and no sandals: those get the nearest there is.
 HAIR = {
-    ("f", "young"): {
-        "long01": 5,
-        "ponytail01": 4,
-        "bob01": 2,
-        "bob02": 2,
-        "braid01": 1,
+    "f": {
+        "long": ("long01", "braid01"),
+        "ponytail": ("ponytail01",),
+        "bun": ("ponytail01",),
+        "bob": ("bob01", "bob02"),
+        "short": ("short02",),
     },
-    ("f", "old"): {"bob02": 4, "short02": 3, "bob01": 2, "ponytail01": 1},
-    ("m", "young"): {"short01": 3, "short02": 3, "short03": 2, "short04": 3},
-    ("m", "old"): {"short04": 5, "short03": 2, "short01": 2},
+    "m": {"short": ("short01", "short02", "short03", "short04"), "bald": ("",)},
 }
-SHOES = {"shoes02": 4, "shoes05": 4, "shoes06": 2, "shoes01": 2, "shoes04": 1}
+SHOES = {
+    ("sneakers", "light"): "shoes05",
+    ("sneakers", "dark"): "shoes02",
+    ("sneakers", "colour"): "shoes06",
+    ("sandals", "light"): "shoes05",
+    ("sandals", "dark"): "shoes04",
+    ("sandals", "colour"): "shoes01",
+    ("leather", "light"): "shoes05",
+    ("leather", "dark"): "shoes04",
+    ("leather", "colour"): "shoes01",
+}
 
 
 # Luminance that agrees with what the labeller called a garment. Anything else came off
@@ -402,15 +417,13 @@ def looks(rng, person):
     """Names of MakeHuman's skin, hair and shoes."""
     sex, age = person["sex"], person["age"]
 
-    def one(odds):
-        share = np.array(list(odds.values()), float)
-        return str(rng.choice(list(odds), p=share / share.sum()))
-
+    hair = HAIR[sex].get(person["hair_style"]) or HAIR[sex]["short"]
+    made = person["shoe_kind"], person["shoe_tone"]
     skin = "young" if age < 36 else "middleage" if age < 62 else "old"
     return {
         "skin": f"{skin}_asian_{'male' if sex == 'm' else 'female'}",
-        "hair": one(HAIR[sex, "young" if age < 58 else "old"]),
-        "shoes": one(SHOES),
+        "hair": str(rng.choice(hair)),
+        "shoes": SHOES.get(made, SHOES["leather", "dark"]),
         "brows": f"eyebrow{rng.integers(1, 13):03d}",
     }
 
@@ -474,7 +487,9 @@ def shares(rows):
 def as_labels(rows):
     """The register's grown-ups as if they had been labelled in a video."""
     return [
-        r | {"clip": "register-0", "hat": bool(r["hat"]), "bags": list(r["bags"])}
+        r
+        | {"clip": "register-0", "hat": bool(r["hat"]), "bags": list(r["bags"])}
+        | {"hair": r["hair_style"], "shoes": r["shoe_kind"]}
         for r in rows
         if band(r["age"]) != "child"
     ]

@@ -99,6 +99,14 @@ def along(points, a, b):
     return t, a + t[:, None] * bone
 
 
+def down_the_arm(points, shoulder, elbow, hand):
+    """`along` the bent arm: 0 at the shoulder, 1 at the elbow, 2 at the wrist."""
+    t, bone = along(points, shoulder, elbow)
+    s, fore = along(points, elbow, hand)
+    lower = (t > 1) & (s > 0)
+    return np.where(lower, 1 + s, t), np.where(lower[:, None], fore, bone)
+
+
 def outward(points, axis):
     away = points - axis
     away[:, 2] = 0
@@ -150,7 +158,7 @@ def belted(piece):
 
 
 def shirt(suit, sleeve=0.6, loose=1.05, ease=0.016, hem=-0.05, scoop=0.0):
-    """`sleeve` 1 ends at the elbow; `hem` is metres from the hip joint.
+    """`sleeve` 1 ends at the elbow, 2 at the wrist; `hem` is metres from the hip joint.
 
     `scoop` widens the round neckline by as many metres, twice that at the front.
     """
@@ -164,24 +172,28 @@ def shirt(suit, sleeve=0.6, loose=1.05, ease=0.016, hem=-0.05, scoop=0.0):
     cuts = []
     for side in "lr":
         shoulder, elbow = joint[f"{side}-shoulder"], joint[f"{side}-elbow"]
-        t, bone = along(v, shoulder, elbow)
+        hand = joint[f"{side}-hand"]
+        t, bone = down_the_arm(v, shoulder, elbow, hand)
         away = v - bone
         far = np.linalg.norm(away, axis=1) + 1e-9
         same = v[:, 0] * shoulder[0] > 0
         arm = same & (abs(v[:, 0]) > abs(shoulder[0]) - 0.01)
         arm &= ((t > 0.12) & (far < 0.1)) | (abs(v[:, 0]) > abs(elbow[0]))
         wide = far + ease * (0.8 + 0.8 * np.clip(t, 0, 1))
-        worn = arm & (t < 1.1)
+        worn = arm & (t < max(1.1, sleeve + 0.1))
         moved[worn] = (bone + away / far[:, None] * wide[:, None])[worn]
         arms |= arm
         keep &= ~(arm & (t > sleeve + 0.25))
 
-        def around(points, a=shoulder, b=elbow):
-            t, bone = along(points, a, b)
+        def around(points, a=shoulder, b=elbow, c=hand):
+            t, bone = down_the_arm(points, a, b, c)
             far = np.linalg.norm(points - bone, axis=1)
             return (t > 0.2) & (far < 0.105 + 0.05 * np.clip(t - 0.8, 0, None))
 
-        cuts.append((shoulder + sleeve * (elbow - shoulder), elbow - shoulder, around))
+        start, bone = (
+            (elbow, hand - elbow) if sleeve > 1 else (shoulder, elbow - shoulder)
+        )
+        cuts.append((start + (sleeve - (sleeve > 1)) * bone, bone, around))
     trunk = ~arms & (v[:, 2] < joint["neck"][2] + 0.05) & (v[:, 2] > low - 0.1)
     way, far = outward(v, middle)
     turn = np.arctan2(way[:, 1], way[:, 0])
@@ -239,7 +251,9 @@ def wear(shapes, points, weights, person):
     """The garments of one row of the register."""
     suit = Suit(shapes, points, weights)
     woman = person["sex"] == "f" and float(person.get("age", 30)) > 12
-    sleeve = {"none": 0.12, "short": 0.45 if woman else 0.62}.get(person["sleeve"], 1.0)
+    sleeve = {"none": 0.12, "short": 0.45 if woman else 0.62}.get(
+        person["sleeve"], 1.95
+    )
     top = {"loose": 1.0, "ease": 0.012, "hem": 0.0, "scoop": 0.02}
     top = top if woman else {"scoop": 0.016, "hem": -0.07}
     out = [shirt(suit, sleeve=sleeve, **top)]

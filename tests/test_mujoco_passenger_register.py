@@ -21,6 +21,8 @@ def labels(count=400):
             | {"bottom": rng.choice(["trousers", "shorts" if man else "skirt"])}
             | {"bottom_tone": "dark" if man else "light", "top_tone": "light"}
             | {"bags": ["backpack"] if man else ["suitcase", "trolley"]}
+            | {"hair": "short" if man else ("long", "bun")[i % 2]}
+            | {"shoes": "sneakers", "shoe_tone": "light" if man else "dark"}
         )
     return out
 
@@ -77,6 +79,13 @@ def test_clothes_follow_the_labels_of_the_same_sex(rows):
     assert np.mean([r["bottom"] == "skirt" for r in women]) == pytest.approx(
         0.5, abs=0.08
     )
+
+
+def test_hair_and_shoes_follow_the_labels(rows):
+    women = [r for r in rows if r["sex"] == "f"]
+    buns = np.mean([r["hair"] == "ponytail01" for r in women])
+    assert buns == pytest.approx(0.5, abs=0.08)
+    assert np.mean([r["shoes"] == "shoes05" for r in rows if r["sex"] == "m"]) > 0.9
 
 
 def test_only_trousers_have_a_hem_and_it_was_measured(rows):

@@ -12,7 +12,8 @@ def told(video, count):
             **{"id": f"{video}-0m00/{i}", "clip": f"{video}-0m00", "same_as": None},
             **{"who": "adult", "sex": "fm"[i % 2], "age": "adult", "sleeve": "short"},
             **{"top_tone": "dark", "bottom": "trousers", "bottom_tone": "dark"},
-            **{"hat": False, "bags": ["backpack"], "party": 1},
+            **{"hat": False, "bags": ["backpack"], "party": 1, "pictures": 1 + i % 3},
+            **{"same": [2] if i % 3 else [], "hair": "short", "shoes": "sneakers"},
         }
         for i in range(count)
     ]
@@ -31,3 +32,13 @@ def test_a_dropped_video_is_named_and_not_counted():
     assert "<b>40 位成年旅客</b>" in page
     assert "60 个编号" in page and "winter" in page and "777" not in page
     assert page.count("0.40") == 10
+
+
+def test_numbers_that_hold_two_people_are_reported():
+    videos = {
+        v: {"date": "2025", "basis": "", "url": "u", "seconds": 60, "near": 1}
+        | {"place": v, "tracks": 30}
+        for v in ("01", "02")
+    }
+    page = report.page(told("01", 9) + told("02", 9), videos, [], {})
+    assert "12 个有多张" in page and "有 6 个。" in page

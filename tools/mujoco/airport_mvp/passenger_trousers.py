@@ -1,6 +1,6 @@
-"""Measure how wide the legs of counted travellers are cut, from their strips.
+"""Measure how wide the legs of counted travellers are cut, from their pictures.
 
-    python passenger_trousers.py POSE.onnx MATTE.onnx STRIPS PEOPLE.json OUT.json
+    python passenger_trousers.py POSE.onnx MATTE.onnx PICTURES LABELS.jsonl OUT.json
         [--device cuda]
 
 People disagree about "straight" and "wide" on one trouser leg in four, and so do
@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
+from passenger_census import pictures
 from passenger_matte import cut
 from passenger_repaint_check import HALPE
 
@@ -23,15 +24,6 @@ SURE = 0.45
 HEM = (0.72, 0.8, 0.88)  # Of the way from knee to ankle: above the shoe's tongue.
 APART = 0.3  # Of the shin, between the shins. Closer, the outline holds both legs.
 SHORT = 30  # Pixels of shin, below which an edge pixel is a tenth of the width.
-
-
-def panels(strip):
-    """The views of a strip, cut at the white bars between them."""
-    white = (strip.min(axis=(0, 2)) > 240).astype(int)
-    edges = np.flatnonzero(np.diff(np.concatenate([[0], white, [0]])))
-    bars = [(a, b) for a, b in edges.reshape(-1, 2) if 4 <= b - a <= 9]
-    starts, ends = [0] + [b for _, b in bars], [a for a, _ in bars] + [strip.shape[1]]
-    return [strip[:, a:b] for a, b in zip(starts, ends, strict=True) if b - a > 20]
 
 
 def across(matte, middle, side, reach):
@@ -81,9 +73,9 @@ def leg_width(matte, points):
     return float(np.mean(found)) if found else None
 
 
-def measure(strip, pose, matte):
+def measure(views, pose, matte):
     widths = []
-    for view in panels(strip):
+    for view in views:
         h, w = view.shape[:2]
         points, sure = pose(
             view[:, :, ::-1], bboxes=[[0.05 * w, 0.03 * h, 0.95 * w, h]]
@@ -96,11 +88,10 @@ def measure(strip, pose, matte):
 
 def main():
     import onnxruntime
-    from PIL import Image
     from rtmlib import RTMPose
 
     parser = argparse.ArgumentParser(description=__doc__)
-    for place in ("pose", "matte", "strips", "people", "out"):
+    for place in ("pose", "matte", "folder", "labels", "out"):
         parser.add_argument(place, type=Path)
     parser.add_argument("--device", default="cpu")
     args = parser.parse_args()
@@ -113,10 +104,8 @@ def main():
         str(args.matte), options, providers=[wanted[args.device]]
     )
     widths = {}
-    for p in json.loads(args.people.read_text()):
-        with Image.open(args.strips / f"{p['id']}.jpg") as image:
-            strip = np.array(image.convert("RGB"))
-        widths[p["id"]] = measure(strip, pose, matte)
+    for r in map(json.loads, args.labels.read_text().splitlines()):
+        widths[r["id"]] = measure(pictures(args.folder, r), pose, matte)
     args.out.write_text(json.dumps(widths))
     told = [w for w in widths.values() if w is not None]
     print(len(widths), "people,", len(told), "measured, median", np.median(told or [0]))

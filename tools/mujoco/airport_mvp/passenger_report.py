@@ -46,6 +46,7 @@ GROUPS = {
         *("带着东西", "双肩包", "斜挎或单肩包", "手提包或袋子"),
         *("拉杆箱", "推行李车"),
     ),
+    "头发和鞋": ("长发披着", "扎马尾或盘发", "运动鞋", "凉鞋或拖鞋", "浅色鞋"),
     "其他": ("女", "戴帽子"),
 }
 
@@ -96,10 +97,12 @@ def page(told, videos, audit, hems):
     total = {k: sum(v[k] for v in kept.values()) for k in ("seconds", "tracks", "near")}
     who = Counter(r["who"] for r in told)
     twice = sum(bool(r.get("same_as")) for r in told)
+    several = [r for r in told if r.get("pictures", 1) > 1]
+    mixed = sum(len(r["same"]) + 1 < r["pictures"] for r in several)
     status = (
-        f"已由人工核对 {len(audit)} 人，比例已校正。"
+        f"另外抽 {len(audit)} 人由第二个模型独立复看，比例已按它校正。"
         if audit
-        else "人工核对之前的第一版，核对后数字会变。"
+        else "还没有独立复看。"
     )
     rows = [
         (
@@ -155,7 +158,9 @@ def page(told, videos, audit, hems):
 <li>Astra 6.3 看截图贴标签，看不清就写看不清，并指出重复的人。
 它找出 {who["staff"]} 位工作人员、{who["child"]} 个小孩、{who["unclear"]} 个看不清的、
 {twice} 个重复的，都不算进比例。</li>
-<li>你核对其中约 160 人。Astra 错多少，比例就改多少。</li></ol>
+<li>有人交错走过时，程序会跟错人，一个编号下混进别人的截图：{len(several)} 个有多张
+截图的编号里有 {mixed} 个。所以每个编号只认一张主图，Astra 先挑出不是同一个人的截图，
+再贴标签，颜色和裤宽也不用那些截图。</li></ol>
 <h2>结果</h2>
 <p>圆点是比例，横线是 95% 区间，中间的竖线是 50%。看不清的人不算在内。</p>
 {charts}{wide}
