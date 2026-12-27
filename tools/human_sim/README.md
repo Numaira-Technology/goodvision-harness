@@ -1,5 +1,19 @@
 # One simulated person who trips
 
+## By physics (current)
+
+1. `walk_export.py` (Blender): joints of the Rocketbox person in CMU walks.
+2. `person.py`: MuJoCo person with the same bones, masses, joint ranges and strength.
+3. `fall.py`: follows the walk, a real object catches the swinging foot, then
+   rules make him step, reach for the floor, bend and lift his head. A push on
+   the pelvis balances the walk (0.36 to 0.65 body weights on average); it ends
+   at the hit.
+4. `fall_video.py`: four falls side by side.
+
+## From a recording (stopped)
+
+The owner wants falls that need no video. Kept for the readers they share.
+
 Motion from a stereo recording, put on a 3D person and filmed in the hall.
 Everything runs on the local machine. Recordings, assets and output stay out of git.
 
