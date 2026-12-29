@@ -39,6 +39,7 @@ SOURCE_GLOBS = (
     "layouts/*.py",
     "mjcf/*.py",
     "travelers/*.py",
+    "travelers/*.csv",
     "travelers/roster.json",
     "usd_schema/plugInfo.json",
     "usd_schema/generatedSchema.usda",

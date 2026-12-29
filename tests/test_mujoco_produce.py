@@ -176,6 +176,22 @@ def test_source_fingerprint_tracks_code_and_schema_not_output(monkeypatch, tmp_p
     assert produce._source_digest() != second
 
 
+@pytest.mark.parametrize(
+    "filename", ["brace.csv", "shoelaces.csv", "stumble.csv", "trip.csv", "tumble.csv"]
+)
+def test_source_fingerprint_tracks_authored_traveler_motion(
+    monkeypatch, tmp_path, filename
+):
+    monkeypatch.setattr(produce, "TOOL", tmp_path)
+    travelers = tmp_path / "travelers"
+    travelers.mkdir()
+    motion = travelers / filename
+    motion.write_text("time_ms,x,y,z\n0,0,0,0\n", encoding="utf-8")
+    before = produce._source_digest()
+    motion.write_text("time_ms,x,y,z\n0,1,0,0\n", encoding="utf-8")
+    assert produce._source_digest() != before
+
+
 def test_duplicate_cli_inputs_are_built_once(tmp_path, monkeypatch):
     calls = []
 
