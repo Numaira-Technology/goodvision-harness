@@ -481,11 +481,14 @@ class Motion(Protocol):
 class CapsuleBody:
     """Rigid proxy shapes on the joints (PROXIES)."""
 
+    shapes = staticmethod(proxies)
+
     def dress(
         self, writer, root, actor: dict, bind: dict[str, list[float]], looks
     ) -> None:
         parent = str(root.GetPath())
-        for joint, proxy, shape, centre, size, material, rgb in proxies(actor):
+        indices = {name: i for i, name in enumerate(bind)}
+        for joint, proxy, shape, centre, size, material, rgb in self.shapes(actor):
             at = [b + c for b, c in zip(bind[joint], centre, strict=True)]
             if shape == "capsule":
                 gprim = writer.capsule(parent, proxy, at, size[0], size[1])
@@ -497,9 +500,7 @@ class CapsuleBody:
                 gprim = writer.box(parent, proxy, at, size)
             else:
                 raise ValueError(f"{proxy}: no proxy shape {shape!r}; see PROXIES")
-            writer.proxy(
-                root, JOINT_NAMES.index(joint), gprim, looks(material, [*rgb, 1.0])
-            )
+            writer.proxy(root, indices[joint], gprim, looks(material, [*rgb, 1.0]))
 
 
 class ScriptedMotion:

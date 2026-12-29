@@ -7,6 +7,7 @@ import world
 from pxr import Gf, Usd, UsdGeom, UsdSkel
 
 from .geometry import fmt, geom
+from .skins import PROXY_GROUP
 
 
 def person_body(root: Usd.Prim) -> str:
@@ -18,6 +19,7 @@ def person_body(root: Usd.Prim) -> str:
     rest = skel.GetRestTransformsAttr().Get()
     bind = skel.GetBindTransformsAttr().Get()
     geoms: dict[int, list[str]] = {i: [] for i in range(len(joints))}
+    group = PROXY_GROUP if root.GetChild("Appearance") else None
     for prim in root.GetChildren():
         binding = UsdSkel.BindingAPI(prim)
         if not prim.HasAPI(UsdSkel.BindingAPI) or prim.IsA(UsdSkel.Skeleton):
@@ -33,6 +35,7 @@ def person_body(root: Usd.Prim) -> str:
                 local,
                 world.bound_look(prim).GetPrim().GetName(),
                 scale,
+                group=group,
             )
         )
     children: dict[int, list[int]] = {i: [] for i in range(len(joints))}

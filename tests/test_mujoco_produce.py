@@ -23,6 +23,34 @@ def pipeline(monkeypatch, tmp_path):
     return stub.calls, tmp_path / "generated-0"
 
 
+def test_cast_images_survive_publish_and_missing_images_rebuild(
+    tmp_path, pipeline, monkeypatch
+):
+    calls, folder = pipeline
+    original = produce._run
+    cast = tmp_path / "cast.json"
+    cast.write_text("{}", encoding="utf-8")
+
+    def dressed(step, *args):
+        if step == "record_world.py":
+            assert args[-2:] == ("--cast", cast)
+            args = args[:-2]
+            images = args[0] / "avatars"
+            images.mkdir()
+            (images / "skin.png").write_bytes(b"texture")
+        original(step, *args)
+
+    monkeypatch.setattr(produce, "_run", dressed)
+    for i in range(4):
+        if i == 2:
+            (folder / "avatars/skin.png").unlink()
+        if i == 3:
+            cast.write_text('{"walker":{"model":"example"}}', encoding="utf-8")
+        produce.clip(tmp_path, "generated", 0, "train", False, cast=cast)
+        assert (folder / "avatars/skin.png").read_bytes() == b"texture"
+        assert sum(step == "record_world.py" for step, _ in calls) == (1, 1, 2, 3)[i]
+
+
 def test_same_completed_request_is_reused(tmp_path, pipeline):
     calls, _ = pipeline
     a = produce.clip(tmp_path, "generated", 0, "train", False)
@@ -146,6 +174,22 @@ def test_source_fingerprint_tracks_code_and_schema_not_output(monkeypatch, tmp_p
     schema.mkdir(exist_ok=True)
     (schema / "plugInfo.json").write_text("{}", encoding="utf-8")
     assert produce._source_digest() != second
+
+
+@pytest.mark.parametrize(
+    "filename", ["brace.csv", "shoelaces.csv", "stumble.csv", "trip.csv", "tumble.csv"]
+)
+def test_source_fingerprint_tracks_authored_traveler_motion(
+    monkeypatch, tmp_path, filename
+):
+    monkeypatch.setattr(produce, "TOOL", tmp_path)
+    travelers = tmp_path / "travelers"
+    travelers.mkdir()
+    motion = travelers / filename
+    motion.write_text("time_ms,x,y,z\n0,0,0,0\n", encoding="utf-8")
+    before = produce._source_digest()
+    motion.write_text("time_ms,x,y,z\n0,1,0,0\n", encoding="utf-8")
+    assert produce._source_digest() != before
 
 
 def test_duplicate_cli_inputs_are_built_once(tmp_path, monkeypatch):

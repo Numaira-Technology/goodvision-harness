@@ -430,11 +430,68 @@ videos (robot41).
 
 ## People and events
 
-People are an eleven-joint skeleton (`people.SKELETON`). A `people.Body`
-dresses it; today that is capsule, sphere and box proxies. A `people.Motion`
-moves it; today that is scripted walk, stand and event curves.
-`record_world.py` writes both as UsdSkel. Skinned bodies and motion capture
-plug into these two interfaces once their licences are cleared.
+The default body uses eleven joints and proxy shapes. For textured travelers,
+run this after generating the terminal and Go1 trace above. Blender 4.5 only
+runs during preparation. It downloads the selected [MIT Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox/blob/0943055db6ec570bcef9f2c8b41c9e5467c808f9/LICENSE.md)
+assets, verifies their digests and keeps them and the license under `$T/avatars`.
+Pass `--source /path/to/Microsoft-Rocketbox` for an offline checkout.
+
+```sh
+P=tools/mujoco/airport_mvp
+blender -b --factory-startup --python-exit-code 1 --python "$P/fetch_travelers.py" -- "$T/cast.json" --people "$T/people.json" --seed 7
+python "$P/record_world.py" "$T" --trace "$T/go1/robot-trace.csv" --cast "$T/cast.json"
+python "$P/export_traveler.py" "$T/world.usdc" walker_0_0 "$T/walker.usdz" --start 0 --end 5
+```
+
+`--people` creates a new cast using `travelers/roster.json`. Omit it to prepare
+an edited cast. Each key is an actor from `people.json`. A partial cast works.
+For a batch, add `--cast "$T/avatars"` to `produce.py` after preparing the full
+roster once. Each scene uses its own seed and saves its textures beside the
+world. Use `--cast "$T/cast.json"` to keep specific assignments when the
+target scenes share those role names. Omitting the option keeps the old bodies.
+
+A cast can also be a JSON list, assigned by seed. To reuse a fitted T1 traveler,
+set `"skin": "Kavi-T1.usdz"` on its role and put the export in `avatars/` next
+to the JSON with its `LICENSE.md`. Match the model, build, grey and pack.
+Only its surfaces transfer. The new scene controls motion and events. Use a
+new filename in the JSON when revising a skin so batch results refresh.
+
+For example, give a free-standing actor this value:
+
+```json
+{"model":"Male_Adult_10","height_m":1.78,"build":1.1,"grey":0.1,"pack":"ocean",
+ "walk_in_s":1.4,"action":{"type":"laces","start_s":8,"mirror":true}}
+```
+
+The new body adds ankles, wrists and a head joint. MuJoCo draws native skins
+and labels use separate ray proxies. Walkers keep their paths. A staged fall
+keeps its label. Unassigned roles and other events keep the default body.
+Optional actions (`wave`, `watch`, `squat`, `kneel`, `laces`, `kneeling_laces`, `stumble`, `directions`)
+carry no event label. Use `directions` for a five-second open-hand gesture and
+`mirror: true` for the opposite side. Recheck clearance after changing size or path.
+Add a gesture to `travelers/motion.py` in `ACTIONS`. The USDZ carries one
+animated UsdSkel, textures and license, Z up in metres at 50 Hz. Reference
+it in a USD stage such as Isaac Sim and play the timeline.
+
+For a scripted side fall, use `"fall_style": "side"` on a staged fall.
+Pair it with `"action": {"type": "kneeling_laces", "start_s": 8}` on a
+standing actor without an event. With `"walk_in_s": 1.6` both walk four
+steps before the action. Allow 6.6 s after onset to see the recovery.
+The two actions follow video references and use no BVH file.
+
+For a captured backward slip, put `"fall_capture": "90_18"` on a textured
+actor with a staged fall in the cast JSON. Before recording, fetch the
+[CMU](https://mocap.cs.cmu.edu/) BVH next to the prepared skins.
+
+```sh
+curl -fL https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/090/90_18.bvh -o "$T/avatars/90_18.bvh"
+```
+
+The recorder maps the 120 Hz take from sample 48 onto the 50 Hz rig at
+original speed, blends in for 0.10 s and holds the final pose. The cast
+keeps the scenario's fall onset. Other actions, including tying shoes,
+remain scripted. For models already in the studio cache, `fetch_travelers.py`
+also accepts `--source outputs/mujoco/assets/rocketbox` for an offline bake.
 
 Walkers loop beside the patrol corridors; others stand at counters or in
 queue mazes. Each event gets its own straight stretch of the patrol, sits

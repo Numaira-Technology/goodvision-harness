@@ -41,11 +41,18 @@ def _quat_text(q) -> str:
 
 
 def geom(
-    prim: Usd.Prim, name: str, matrix: Gf.Matrix4d, material: str, scale: float = 1.0
+    prim: Usd.Prim,
+    name: str,
+    matrix: Gf.Matrix4d,
+    material: str,
+    scale: float = 1.0,
+    *,
+    group: int | None = None,
 ) -> str:
     kind, size, position, rotation = primitive(prim, matrix, scale)
+    group_attr = f' group="{group}"' if group is not None else ""
     return (
-        f'<geom name="{name}" type="{kind}" pos="{fmt(position)}" '
+        f'<geom name="{name}" type="{kind}"{group_attr} pos="{fmt(position)}" '
         f'quat="{_quat_text(rotation)}" size="{fmt(size)}" material="{material}"/>'
     )
 

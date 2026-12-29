@@ -78,6 +78,10 @@ def sample(stage, control=False, ground_arms=False):
     if event is None or len(event["actors"]) != 1:
         raise ValueError("Expected one actor in the first fall event")
     actor = stage.GetPrimAtPath("/World/People/" + event["actors"][0])
+    # Textured travelers already use their posed mesh to establish contact.
+    # The pilot's arm correction would alter the recorded motion a second time.
+    if actor.GetChild("Appearance"):
+        ground_arms = False
     skel = UsdSkel.Skeleton(actor.GetChild("Skeleton"))
     cache = UsdSkel.Cache()
     cache.Populate(UsdSkel.Root(actor), Usd.PrimDefaultPredicate)

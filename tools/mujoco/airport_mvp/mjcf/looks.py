@@ -6,7 +6,10 @@ floor's (bake.py), and the daylit outdoors through glazing.
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass, replace
+from pathlib import Path
+from xml.sax.saxutils import quoteattr
 
 import lighting
 import world
@@ -108,14 +111,17 @@ class MjMaterial:
         glow = tuple(c * nits for c in self.rgba[:3])
         return replace(self, name=f"{self.name}_lit{step}", glow=glow)
 
-    def xml(self) -> tuple[list[str], str]:
+    def xml(self, relative_to: Path | None = None) -> tuple[list[str], str]:
         """(its textures, its material) as MJCF."""
         textures, layers = [], []
         for role, file, space in self.maps:
+            # Keep a saved XML usable when the clip leaves its build directory.
+            if relative_to and Path(file).drive == relative_to.drive:
+                file = Path(os.path.relpath(file, relative_to)).as_posix()
             texture = f"{self.name}_{role}"
             textures.append(
                 f'<texture name="{texture}" type="2d" colorspace="{space}" '
-                f'file="{file}"/>'
+                f"file={quoteattr(file)}/>"
             )
             layers.append(f'<layer texture="{texture}" role="{role}"/>')
         attrs = [f'name="{self.name}"', f'rgba="{fmt(self.rgba)}"']

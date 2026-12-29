@@ -35,6 +35,7 @@ import mujoco
 import numpy as np
 import sensor
 import world
+from mjcf.skins import PROXY_GROUP
 from PIL import Image
 
 
@@ -73,6 +74,11 @@ class FilamentRenderer:
         self.scene = model_scene.ModelScene(
             self.context, model, self.renderer.scene("scene")
         )
+        # Filament draws every group, including the native renderer's hidden
+        # ray proxies. Only remove those from its scene, never from the model.
+        for index in np.flatnonzero(model.geom_group == PROXY_GROUP):
+            renderable = self.scene.get_renderable(mujoco.mjtObj.mjOBJ_GEOM, index)
+            self.scene.scene.remove_renderable(renderable)
         # Glass lets daylight through: translucent geoms cast no shadow, or the
         # glazed roof and skylights would keep the sun out of the hall.
         rgba = model.geom_rgba.copy()
